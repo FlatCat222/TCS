@@ -1,0 +1,18 @@
+[package]
+name = "tcs-game"
+description = "The Cursed Sea: executable that wires TCS into the engine."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+engine-app.workspace = true
+tcs-sim.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "tcs"
+path = "src/main.rs"

@@ -1,0 +1,54 @@
+# cargo-deny configuration. Run with `cargo deny check`.
+# Policy: permissive licenses only. No GPL, LGPL, or AGPL. MPL-2.0 needs the
+# developer's approval first, so it is not on the allow list.
+
+[graph]
+all-features = true
+
+[advisories]
+# Fail on security vulnerabilities. Unmaintained and yanked crates are reported
+# for workspace crates' direct dependencies.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+]
+confidence-threshold = 0.9
+# The allow list is policy, not an inventory: unused entries are fine.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Our own crates are `publish = false` and have no license field yet.
+ignore = true
+
+[bans]
+# The wgpu/winit ecosystem pulls in duplicate versions of some crates. Report,
+# don't fail.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+# Engine-shaped dependencies are never allowed (CLAUDE.md rule 1).
+deny = [
+    { crate = "bevy", reason = "No existing game engine as a dependency." },
+    { crate = "fyrox", reason = "No existing game engine as a dependency." },
+    { crate = "godot", reason = "No existing game engine as a dependency." },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

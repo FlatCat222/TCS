@@ -49,8 +49,9 @@ Do not build anything from a later phase. Build only what a client game needs no
 cargo build --workspace
 cargo test --workspace
 cargo fmt --check
-cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
+bash tools/check-deps.sh
 ```
 
 Run commands for the executables are added here once they exist.

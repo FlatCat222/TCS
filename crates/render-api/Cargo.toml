@@ -1,0 +1,12 @@
+[package]
+name = "engine-render-api"
+description = "RenderSnapshot, the Renderer trait, and the shared look definition. No GPU types."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+
+[lints]
+workspace = true
