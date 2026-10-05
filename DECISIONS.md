@@ -136,3 +136,8 @@ All criteria from handoff section 9 met:
 **Decision:** `crates/ecs/src/query.rs` allows `unsafe_code`. Fetching `&mut T` for a query creates each `&mut` from a raw pointer into the column, because safe Rust cannot hand out many `&mut` into one `Vec` in data-dependent order. The soundness argument is written at the top of that module. The `QueryData` / `QueryFilter` traits are sealed so outside code cannot add unsound implementations.
 **Check:** CI runs the ECS tests under Miri (`cargo miri test -p engine-ecs`) on every PR.
 **Rejected:** A closure-only API (`query.for_each(|e, (a, b)| ...)`) avoids `unsafe` but loses `for` loops, early `break`, and iterator adapters.
+
+### D-030: Transforms and hierarchy (2026-10-05)
+**Decision:** `Transform` (local) is translation `DVec3` + rotation `Quat` + scale `Vec3`; `GlobalTransform` wraps the same struct in world space. Composition is scale, then rotate, then translate, done in `f64` for translation. Non-uniform parent scale combined with child rotation (shear) is not represented; the greybox uses uniform scale. The renderer gets camera-relative `f32` matrices via `GlobalTransform::relative_matrix(camera_pos)` (D-004).
+`Parent`/`Children` components are changed only through `set_parent`, `remove_parent`, and `despawn_recursive`, which reject cycles and dead entities. `TransformPropagation::run` recomputes globals once per sim tick, depth-first from roots, reusing one buffer (no per-tick allocation after warm-up). Entities without a `Transform` inside a hierarchy count as identity.
+**Spatial hook:** games query through the `SpatialIndex` trait; `LinearIndex` (full scan) is the Phase 1 implementation.
