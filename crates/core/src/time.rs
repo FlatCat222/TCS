@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 /// Settings for the fixed-timestep loop. Loaded from config.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct TimestepConfig {
     /// Simulation ticks per second.
     pub tick_rate_hz: f64,

@@ -5,14 +5,20 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "tcs"
+path = "src/main.rs"
+
+[features]
+# Stream profiling zones to the Tracy profiler: `cargo run -p tcs-game --features tracy`.
+tracy = ["engine-core/tracy"]
+
 [dependencies]
-engine-core.workspace = true
+anyhow.workspace = true
 engine-app.workspace = true
+engine-core.workspace = true
+engine-platform.workspace = true
 tcs-sim.workspace = true
 
 [lints]
 workspace = true
-
-[[bin]]
-name = "tcs"
-path = "src/main.rs"

@@ -11,12 +11,13 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::Layer;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 /// Logging settings. Loaded from config.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct LogConfig {
     /// `tracing` filter directive, e.g. `"info"` or `"info,engine_platform=debug"`.
     pub filter: String,
@@ -79,10 +80,14 @@ pub fn init(config: &LogConfig, app_name: &str, log_dir: Option<&Path>) -> Resul
         _ => None,
     };
 
-    let registry = tracing_subscriber::registry()
-        .with(env_filter)
-        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
-        .with(file_layer);
+    // The filter applies to the log outputs only. Profiling zones are
+    // `trace`-level spans, and Tracy must see all of them regardless of how
+    // quiet the logs are. Without Tracy, filtered-out spans stay near-free.
+    let log_layers = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .and_then(file_layer)
+        .with_filter(env_filter);
+    let registry = tracing_subscriber::registry().with(log_layers);
 
     #[cfg(feature = "tracy")]
     let registry = registry.with(tracing_tracy::TracyLayer::default());

@@ -13,7 +13,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | Folder | Package | Status | Purpose |
 |---|---|---|---|
 | `crates/core` | `engine-core` | Phase 0 done | Math re-exports, ids, handles, time, config, logging, profiling, errors |
-| `crates/platform` | `engine-platform` | Stub | Window, input, gamepad, filesystem, event loop |
+| `crates/platform` | `engine-platform` | Phase 0 done | Window, input, gamepad, filesystem, event loop |
 | `crates/ecs` | `engine-ecs` | Empty until Phase 1 | Own ECS |
 | `crates/scene` | `engine-scene` | Empty until Phase 1 | Transform hierarchy, spatial structures |
 | `crates/assets` | `engine-assets` | Empty until Phase 1 | Typed handles, loaders, versioned formats (CPU only) |
@@ -21,16 +21,17 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/render-wgpu` | `engine-render-wgpu` | Empty until Phase 1 | wgpu renderer and render paths |
 | `crates/presentation` | `engine-presentation` | Empty until Phase 1 | Integer-scaled blit to the window |
 | `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
-| `crates/app` | `engine-app` | Stub | Main loop, fixed timestep, renderer switching |
-| `games/tcs/sim` | `tcs-sim` | Stub | Headless TCS simulation |
-| `games/tcs/game` | `tcs-game` (bin `tcs`) | Stub | TCS executable |
+| `crates/app` | `engine-app` | Phase 0 done | Main loop, fixed timestep, renderer switching |
+| `games/tcs/sim` | `tcs-sim` | Sim clock only | Headless TCS simulation |
+| `games/tcs/game` | `tcs-game` (bin `tcs`) | Opens the window, runs the loop | TCS executable |
 
 ## Dependency graph (current)
 
 ```
-tcs-game ──► engine-app ──► engine-platform ──► engine-core
-   │                                             ▲
-   └──────► tcs-sim ─────────────────────────────┘
+tcs-game        ──► engine-app, engine-platform, engine-core, tcs-sim
+engine-app      ──► engine-platform, engine-core
+engine-platform ──► engine-core   (+ winit, gilrs)
+tcs-sim         ──► engine-core
 
 engine-ecs, engine-assets, engine-render-api,
 engine-presentation, engine-inspector ──► engine-core
@@ -67,3 +68,28 @@ World positions are `f64`; render extraction converts them to camera-relative `f
 | `crash` | `install_panic_hook`: writes a crash log on any panic (D-017) |
 
 Error conventions are documented at the top of `crates/core/src/lib.rs`: `thiserror` enums in libraries, `anyhow` in binaries, panics only for bugs.
+
+## engine-platform
+
+The only engine crate that talks to `winit` (0.30) and `gilrs` directly.
+
+- `run(title, &WindowConfig, impl PlatformApp)` owns the event loop. It creates the window on `resumed`, translates OS events into `InputEvent`s, polls gamepads once per loop iteration, and calls `PlatformApp::frame` on each redraw. Frames are capped by `frame_limit_hz` until a vsync'd renderer exists (D-021).
+- `PlatformApp` callbacks: `started`, `input_event`, `frame`, `resized`, `close_requested` (default: exit), `exiting`. Each gets a `Platform` view (input state, window size, title, `exit()`).
+- `InputState` tracks held keys, mouse buttons, and gamepad buttons and axes, plus per-frame mouse and wheel deltas. Focus loss releases all keys so none stick (D-023 covers per-frame deltas).
+- `paths::user_data_dir`, `paths::find_config_dir` (D-020).
+
+## engine-app
+
+- `run(AppInfo, make_game)` does startup in order: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep), start logging, install the crash hook, build the game, and run the platform loop.
+- The main loop (each frame): advance `FixedTimestep` by real elapsed time, call `Game::tick(dt)` that many times, call `Game::render(alpha)`, mark the Tracy frame. Tracy zones: `frame`, `sim_tick`, `render`.
+- `TimingStats` logs fps, frame time (average and max), ticks per second, tick cost (average and max), and dropped time once per second under the `timing` log target.
+- Input events are logged under the `input` target (`debug`; mouse motion at `trace`).
+
+## Running
+
+```sh
+cargo run -p tcs-game                    # TCS (Phase 0: an empty window and the sim clock)
+cargo run -p tcs-game --features tracy   # same, streaming zones to the Tracy viewer
+```
+
+Logs: `%LOCALAPPDATA%\TCS\logs\TCS.log` on Windows (see D-020 for other OSes). Crash logs: `...\TCS\crashes\`.

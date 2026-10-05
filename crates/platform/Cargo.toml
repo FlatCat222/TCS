@@ -7,6 +7,11 @@ publish.workspace = true
 
 [dependencies]
 engine-core.workspace = true
+gilrs.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+winit.workspace = true
 
 [lints]
 workspace = true

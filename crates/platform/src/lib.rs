@@ -1,2 +1,16 @@
 //! Platform layer: window, input mapping (keyboard, mouse, gamepad),
-//! filesystem access, and the event loop.
+//! filesystem locations, and the event loop.
+//!
+//! This is the only engine crate that talks to `winit` and `gilrs` directly.
+//! Higher layers receive [`InputEvent`]s and read [`InputState`]. Key and
+//! gamepad button enums are re-exported from those libraries rather than
+//! duplicated (DECISIONS.md D-019).
+
+pub mod input;
+pub mod paths;
+mod runner;
+
+pub use input::{
+    GamepadAxis, GamepadButton, GamepadId, InputEvent, InputState, KeyCode, MouseButton,
+};
+pub use runner::{Platform, PlatformApp, PlatformError, WindowConfig, run};

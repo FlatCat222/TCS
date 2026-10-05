@@ -1,0 +1,20 @@
+// Engine-level settings for the app. Any field left out uses its built-in default.
+(
+    log: (
+        // `tracing` filter. `input=debug` logs every key, button, and gamepad event.
+        // The RUST_LOG environment variable overrides this.
+        filter: "info,input=debug",
+        write_file: true,
+    ),
+    window: (
+        width: 1280,
+        height: 720,
+        resizable: true,
+        // Frame cap until a vsync'd renderer exists. 0 means uncapped.
+        frame_limit_hz: 60.0,
+    ),
+    timestep: (
+        tick_rate_hz: 60.0,
+        max_ticks_per_frame: 8,
+    ),
+)
