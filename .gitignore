@@ -1,0 +1,4 @@
+/target
+# Crash logs and runtime output from local runs.
+/logs
+*.tracy

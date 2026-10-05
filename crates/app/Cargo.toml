@@ -1,0 +1,13 @@
+[package]
+name = "engine-app"
+description = "Main loop, fixed timestep, module registration, live renderer switching."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+engine-platform.workspace = true
+
+[lints]
+workspace = true

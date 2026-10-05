@@ -1,0 +1,11 @@
+[package]
+name = "engine-core"
+description = "Math re-exports, ids, handles, time, config loading, logging, profiling, errors."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

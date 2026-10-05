@@ -1,0 +1,62 @@
+# Decisions
+
+A running log of technical decisions and assumptions. Newest entries at the bottom of each phase. Each entry says what was decided, why, and when to revisit it.
+
+Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the reason.
+
+---
+
+## Phase 0
+
+### D-001: Document locations (2026-10-05)
+**Decision:** `README.md` and `ENGINE_HANDOFF.md` live at the repo root. The GDD lives at `docs/tcs/GDD.md`. `ABOUT.md` (player-facing) is a placeholder at the root.
+**Why:** Matches the paths in `CLAUDE.md`, the README, and the handoff. GitHub only shows a root README.
+
+### D-002: Engine crate naming (2026-10-05)
+**Decision:** Folders follow the handoff layout (`crates/core`, `crates/platform`, ...). Package names use an `engine-` prefix (`engine-core`, `engine-platform`, ...), so code reads `engine_core::...`. TCS crates are `tcs-sim` and `tcs-game` (binary name `tcs`).
+**Why:** A crate named plain `core` clashes with Rust's built-in `core` library. The prefix is a placeholder for the engine's eventual name and can be renamed with one search-and-replace.
+**Approved by:** Wayne.
+
+### D-003: Rust edition and toolchain (2026-10-05)
+**Decision:** Edition 2024, workspace resolver 3, latest stable toolchain (not pinned). No MSRV is declared.
+**Why:** One developer, no downstream users. CI uses `stable`, matching local.
+**Revisit:** If a stable release breaks the build, pin with `rust-toolchain.toml`.
+
+### D-004: World-position precision (2026-10-05)
+**Decision:** World positions are `f64` (`glam::DVec3`) in the scene. During render extraction they are converted to **camera-relative `f32`**, so the GPU and the `RenderSnapshot` never see large coordinates. Local-space data (mesh vertices, ship-local player physics) stays `f32`.
+**Why:** Simple to reason about, works for any world size TCS or a later game needs, and does not lock in a chunk scheme before streaming exists. Chunk streaming can later group entities by `f64` position without changing the precision model.
+**Rejected:** Chunk coordinates plus `f32` local offsets (more bookkeeping from day one, no benefit until streaming exists).
+**Approved by:** Wayne.
+
+### D-005: CI cadence (2026-10-05)
+**Decision:** GitHub Actions. On every PR and every push to `main`: fmt, clippy (`--all-targets`, warnings are errors), the dependency-rule check, cargo-deny, and build + test on Windows and Linux. macOS build + test runs only on pushes to `main` and on manual dispatch.
+**Why:** The repo is private, and GitHub bills macOS minutes at 10x. This still catches macOS breakage as soon as it reaches `main`.
+**Approved by:** Wayne.
+
+### D-006: Git workflow (2026-10-05)
+**Decision:** Work lands through branches and PRs, one PR per reviewable chunk. Wayne merges.
+**Approved by:** Wayne.
+
+### D-007: Line endings (2026-10-05)
+**Decision:** `.gitattributes` stores all text files with LF.
+**Why:** CI runs on three platforms. Mixed line endings would make `cargo fmt --check` and future golden files differ per platform.
+
+### D-008: Enforcing dependency rules (2026-10-05)
+**Decision:** `tools/check-deps.sh` runs in CI. It fails if `engine-core`, `engine-ecs`, `engine-scene`, `engine-assets`, `engine-render-api`, or `tcs-sim` pull in (directly or transitively) any GPU, windowing, input, or platform crate, if `tcs-sim` depends on any engine crate other than `engine-core` and `engine-ecs`, or if any engine crate depends on a game crate. `deny.toml` also bans known game engines outright.
+**Why:** CLAUDE.md rules 3 and 4 are easy to break by accident and expensive to untangle later.
+
+### D-009: `unsafe` policy (2026-10-05)
+**Decision:** `unsafe_code = "deny"` at the workspace level. A crate that truly needs `unsafe` (for example the counting global allocator in Phase 1) overrides the lint locally and documents why at each use.
+
+### D-010: Dev build profile (2026-10-05)
+**Decision:** In the `dev` profile, dependencies build at `opt-level = 2`; our own crates stay unoptimized.
+**Why:** Keeps debug builds of a wgpu game playable while our code stays fast to compile and easy to debug.
+
+### D-011: License policy details (2026-10-05)
+**Decision:** `deny.toml` allows MIT, MIT-0, Apache-2.0 (including the LLVM exception), BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, and CC0-1.0. MPL-2.0 is deliberately absent, so it fails the check and forces a conversation. Our own crates are `publish = false` and exempt until the project picks a license.
+
+### D-012: Development and reference hardware (2026-10-05)
+**Note:** The development machine has an Intel UHD 630 and 8 GB RAM, the same as the GPU reference hardware in handoff section 13. Budgets can be measured directly on it.
+
+### D-013: Tracy profiler viewer (2026-10-05)
+**Decision:** The Tracy viewer app is installed after `tracing-tracy` is pinned, matching the Tracy protocol version that crate expects.

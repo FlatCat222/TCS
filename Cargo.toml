@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/platform",
+    "crates/ecs",
+    "crates/scene",
+    "crates/assets",
+    "crates/render-api",
+    "crates/render-wgpu",
+    "crates/presentation",
+    "crates/inspector",
+    "crates/app",
+    "games/tcs/sim",
+    "games/tcs/game",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Engine crates. Package names carry the `engine-` prefix (plain `core` clashes
+# with Rust's built-in crate); folders match the handoff layout.
+engine-core = { path = "crates/core" }
+engine-platform = { path = "crates/platform" }
+engine-ecs = { path = "crates/ecs" }
+engine-scene = { path = "crates/scene" }
+engine-assets = { path = "crates/assets" }
+engine-render-api = { path = "crates/render-api" }
+engine-render-wgpu = { path = "crates/render-wgpu" }
+engine-presentation = { path = "crates/presentation" }
+engine-inspector = { path = "crates/inspector" }
+engine-app = { path = "crates/app" }
+
+# Games.
+tcs-sim = { path = "games/tcs/sim" }
+
+[workspace.lints.rust]
+# Avoid unsafe unless there is a clear reason. A crate that needs it must
+# override this locally and document why.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Keep debug builds playable: optimize dependencies, not our own code.
+[profile.dev.package."*"]
+opt-level = 2

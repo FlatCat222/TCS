@@ -1,0 +1,9 @@
+# Store text with LF everywhere so fmt and golden files match across Windows,
+# Linux, and macOS CI.
+* text=auto eol=lf
+
+# Binary assets (golden images, fonts, audio).
+*.png binary
+*.ttf binary
+*.wav binary
+*.ogg binary

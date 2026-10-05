@@ -1,0 +1,12 @@
+[package]
+name = "engine-ecs"
+description = "The engine's own entity component system."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+
+[lints]
+workspace = true

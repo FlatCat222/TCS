@@ -1,0 +1,12 @@
+[package]
+name = "engine-assets"
+description = "Typed asset handles, loaders, and versioned formats (CPU-side only)."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-core.workspace = true
+
+[lints]
+workspace = true
