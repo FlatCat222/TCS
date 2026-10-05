@@ -109,7 +109,12 @@ cargo test --workspace
 
 ### Run
 
-The run commands are finalized as part of Phase 0 and will be listed here once the executables exist.
+```sh
+cargo run -p tcs-game                    # The Cursed Sea
+cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
+```
+
+Settings live in `config/`. Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
 
 ### Checks used in CI
 

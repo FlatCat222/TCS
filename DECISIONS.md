@@ -74,3 +74,29 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 
 ### D-017: Crash logs (2026-10-05)
 **Decision:** The panic hook writes `crash-<unix seconds>-<pid>.log` with the version, OS, thread, location, message, and a forced backtrace, then chains to the default hook. `engine-core` takes the folder as a parameter; the app chooses it (PR 3).
+
+### D-018: winit 0.30 (2026-10-05)
+**Decision:** Use `winit` 0.30 (0.30.13), the current stable line. 0.31 is still in beta.
+**Revisit:** When 0.31 is stable and `egui-winit` supports it.
+
+### D-019: Input key and button enums (2026-10-05)
+**Decision:** `engine-platform` re-exports `winit::keyboard::KeyCode` (physical key positions, so WASD stays in place on AZERTY) and `gilrs`'s `Button` and `Axis`, instead of defining our own copies. Mouse buttons and all event types are our own. Higher layers import these only through `engine_platform`, so swapping in our own enums later is a local change.
+**Why:** Writing and maintaining a 150-variant key enum is pure overhead today.
+
+### D-020: Filesystem locations (2026-10-05)
+**Decision:** Logs and crash logs go to the per-user data folder: `%LOCALAPPDATA%\TCS` on Windows, `~/Library/Application Support/TCS` on macOS, `$XDG_DATA_HOME/TCS` or `~/.local/share/TCS` on Linux. That folder holds `logs/TCS.log`, overwritten each run, and `crashes/`. The `config/` folder is looked up in the working directory first (so `cargo run` from the repo root works), then next to the executable.
+**Why:** We resolve these from environment variables ourselves. The usual crate (`directories`) pulls in `option-ext`, which is MPL-2.0 and would need approval for about 20 lines of code.
+
+### D-021: Frame limiter (2026-10-05)
+**Decision:** Until a vsync'd renderer exists, the platform loop caps frames at `window.frame_limit_hz` (default 60) using `ControlFlow::WaitUntil`. `0` means uncapped.
+**Why:** Without a GPU surface there is no vsync, and an uncapped empty loop spins a CPU core at 100%.
+
+### D-022: App config file (2026-10-05)
+**Decision:** Engine-level settings (log filter, window, timestep) live in `config/app.ron` as `engine_app::AppConfig`. Game tunables get their own files, loaded with `AppContext::load_config`.
+**Revisit:** When `games/testbed` arrives (late Phase 1), give each game its own config folder so the testbed doesn't read TCS's config.
+
+### D-023: Per-frame vs per-tick input (2026-10-05)
+**Note:** `InputState` mouse and wheel deltas cover one rendered frame and reset after it. A frame can run zero sim ticks, so motion read only inside `Game::tick` can be missed. Phase 1 mouse look should apply per frame (camera) and pass the result to the sim, not read raw deltas per tick.
+
+### D-024: Gamepad init failure is non-fatal (2026-10-05)
+**Decision:** If `gilrs` cannot initialize (for example no udev on a Linux box), the game logs a warning and runs without gamepads.

@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 engine-core.workspace = true
 engine-platform.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true
