@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+This repo contains a reusable Rust game engine and its first game, **The Cursed Sea (TCS)**: a first-person ship-operation strategy game with a deliberate retro low-poly look.
+
+## Read First
+
+- `ENGINE_HANDOFF.md`: architecture, phases, budgets, working rules (source of truth for **technology**)
+- `docs/tcs/GDD.md`: game design (source of truth for **game design**)
+- `DECISIONS.md`: running log of decisions and assumptions
+- `docs/ARCHITECTURE.md`: how the engine is actually built right now
+
+If the GDD and the handoff disagree about game design, the GDD wins. About technology, the handoff wins.
+
+## Current Phase
+
+**Phase 0: Foundations** (update this line as phases complete)
+
+Do not build anything from a later phase. Build only what a client game needs now.
+
+## Non-Negotiable Rules
+
+1. **No existing game engine** as a dependency. Libraries for windowing, math, GPU, UI, audio, and physics are fine.
+2. **Native Rust app.** No browser, Electron, or webview.
+3. **Dependency direction is strictly downward:** games, then `app`, then subsystems, then `core`. The engine never depends on a game.
+4. **`core`, `ecs`, `scene`, `assets`, `render-api`, and `games/tcs/sim` must have no GPU, windowing, or platform dependencies.** `tcs/sim` must build and test headless.
+5. **The renderer never owns or mutates game state.** The game extracts a `RenderSnapshot` (plain data, no GPU types) and a `Renderer` consumes it. Presentation is a separate crate.
+6. **Licenses are permissive only** (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL. Ask before adding anything MPL-2.0. Check `deny.toml`.
+7. **Every feel-related number is a config value** in `config/`, never a hard-coded constant.
+8. **The retro look is a deliberate choice.** One low internal resolution (default 320x180, capped at 640x360), one fixed palette, banded fog and lighting with ordered dithering, integer nearest-neighbor upscaling, one pixel density for art and in-game UI. No smooth gradients, no vertex wobble, no affine texture warping. Higher graphics settings must never break these rules.
+9. **Stay inside `wgpu` downlevel limits** for the default retro path (no compute shaders, no storage buffers) so it runs on the OpenGL backend.
+10. **Comfort is required.** All ship motion effects must respect the comfort slider.
+
+## Working Agreements
+
+- Ask before large architectural changes. Propose, explain tradeoffs briefly, and wait.
+- When something is ambiguous, choose the simplest reasonable default, record it in `DECISIONS.md`, and keep going.
+- Keep the repo buildable and runnable at the end of every commit. Small commits.
+- Write tests for the ECS, wave function, ship motion, asset loading, and golden-image rendering.
+- Prefer clarity over cleverness. This is a one-developer project.
+- Avoid `unsafe` unless there is a clear reason, and document it where used.
+- No per-frame heap allocations in the sim or render extraction.
+- Do not add a dependency that behaves like an engine or scene framework without asking.
+- Keep `docs/ARCHITECTURE.md` current as layers are built.
+- Track performance and memory against the budgets in section 13 of the handoff. Record any miss in `DECISIONS.md` with the reason.
+
+## Commands
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo fmt --check
+cargo clippy --workspace -- -D warnings
+cargo deny check
+```
+
+Run commands for the executables are added here once they exist.
+
+## About the Developer
+
+Wayne is an independent developer who works with Claude as a co-designer. Explain tradeoffs, make recommendations, and be direct when you disagree.

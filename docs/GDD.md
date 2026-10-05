@@ -1,0 +1,867 @@
+# The Cursed Sea (TCS) — Game Design Document
+
+> **Status:** Pre-production (design direction set; engine and greybox in progress)  
+> **Version:** 0.2  
+> **Format:** Markdown  
+> **Genre:** Strategy / Survival / Light Horror / Simulation  
+> **Perspective:** First-person  
+> **Presentation:** Retro low-poly 3D at low resolution (early Doom + Vampire Survivors stylization)  
+> **Core idea:** Operate a strange cargo ship across the Cursed Sea, deliver shipments, maintain the vessel, and deal with skeletons, storms, and Jerry—the fire dragon.  
+> **Shorthand:** TCS
+
+### Revision History
+
+| Version | Summary |
+|---|---|
+| 0.1 | Initial concept: premise, pillars, systems, creatures, tone, progression. |
+| 0.2 | Added presentation direction (retro low-poly), ship layout and ship motion as a core system, VHS-style cameras, voyage length, comfort options, platform and scope notes. Replaced the "custom engine" section with technology direction (a reusable engine built alongside the game). Replaced the prototype section with a phased development plan. Updated open questions. |
+
+---
+
+## 1. High Concept
+
+**The Cursed Sea** is a strategy-focused first-person game about operating a cargo ship across a dangerous, supernatural sea.
+
+The player is a single crew member responsible for an entire shipment. Each journey generally takes one night. The player must keep the ship operating, protect the cargo, manage resources, react to weather, and deal with supernatural problems.
+
+The game takes inspiration from the **gameplay structure** of games such as FNAF—monitoring threats, managing limited attention/resources, and surviving a dangerous period—but is **not a FNAF fan game**.
+
+The ship is not historically accurate. It looks like an old movie-style wooden pirate ship, but it has whatever technology and equipment make the gameplay fun: cameras, autopilot, electrical systems, and other modern conveniences can coexist with boilers, lanterns, candles, flintlocks, and muskets.
+
+The world does not treat this technological mismatch as a mystery.
+
+It is simply how the world works.
+
+The game is presented as a **deliberately retro, low-poly, low-resolution 3D game**. That look is a stylistic choice, not a limitation (see section 18).
+
+---
+
+## 2. Design Pillars
+
+### 2.1 Strategy Comes First
+
+The primary experience should be making decisions.
+
+The player should constantly consider:
+
+- What needs attention right now?
+- What can wait?
+- How much time do I have?
+- Is the cargo safe?
+- Can the ship keep operating?
+- Should I leave the bridge?
+- Is the weather getting worse?
+- Is that skeleton actually a threat?
+- Where is Jerry?
+- Can I afford to spend ammunition or supplies?
+
+The game should not primarily be about being scared.
+
+### 2.2 Horror Through Circumstances
+
+The game contains horror elements, but is **not primarily a horror game**.
+
+Fear should emerge naturally from:
+
+- Darkness
+- Fog
+- Storms
+- Isolation
+- Skeletons
+- Jerry
+- Strange sounds
+- Limited information
+- Being alone on a large ship
+
+The player should occasionally feel genuine tension without the game constantly trying to scare them.
+
+### 2.3 Slightly Funny, Not a Comedy
+
+The world contains absurd situations, but characters generally treat them as normal.
+
+Examples:
+
+- A skeleton knocks on a lower-deck door.
+- A skeleton climbs aboard and then seemingly doesn't know what to do.
+- Everyone casually discusses the fire dragon.
+- A compass company somehow requires periodic updates.
+- Nobody knows why skeletons can appear under the ocean.
+
+The humor should be **deadpan and occasional**.
+
+### 2.4 The Ship Is the Main Gameplay Space
+
+The ship should feel like a machine the player operates.
+
+The player can walk around it and physically deal with:
+
+- Cargo
+- Boiler problems
+- Engine systems
+- Lighting
+- Weapons
+- Cameras
+- Doors
+- Controls
+- Repairs
+
+The ship is not merely a setting.
+
+It is the player's primary tool and responsibility. It is a **real, continuous, multi-deck space**, and it moves with the sea (see sections 6.6 and 6.7).
+
+---
+
+## 3. Setting
+
+The player operates a cargo ship crossing the **Cursed Sea**.
+
+The ship looks like a traditional wooden pirate ship from popular movies, despite having technology from a mixture of eras.
+
+The player is **not a pirate**.
+
+They are simply a crew member doing a cargo transportation job.
+
+### Why Travel at Night?
+
+The ship operates at night because it would overheat during the day.
+
+This is treated as a practical fact rather than a major mystery.
+
+---
+
+## 4. The Player
+
+The player is a single crew member.
+
+They are responsible for the entire night voyage.
+
+Their job is to:
+
+1. Receive/load a shipment.
+2. Operate the ship.
+3. Maintain the ship.
+4. Protect the cargo.
+5. Cross the Cursed Sea.
+6. Deal with threats and environmental problems.
+7. Deliver the shipment.
+8. Return/continue to the next assignment.
+
+The player is not an elite soldier, pirate, or supernatural hunter.
+
+They are essentially a worker who has been given an unusually dangerous job.
+
+---
+
+## 5. Core Gameplay Loop
+
+```text
+Receive Shipment
+      ↓
+Load / Check Cargo
+      ↓
+Depart Dock
+      ↓
+Set Course / Autopilot
+      ↓
+Monitor Ship
+      ↓
+Maintain Systems
+      ↓
+Respond to Threats
+      ↓
+Manage Weather / Sea Conditions
+      ↓
+Protect Cargo
+      ↓
+Arrive at Destination
+      ↓
+Deliver Shipment
+      ↓
+Get Paid / Prepare for Next Voyage
+```
+
+The player should be balancing several systems simultaneously rather than completing a linear sequence of tasks.
+
+### 5.1 Voyage Length
+
+A typical voyage is intended to last about **14 to 18 minutes** of real time.
+
+This is a working target, not a fixed rule. The length is a tunable value, to be adjusted once a full voyage can be played. Event spacing, the night clock, and pacing all derive from it.
+
+---
+
+## 6. Ship Systems
+
+### 6.1 Boiler
+
+The boiler powers the ship.
+
+It can develop minor problems such as leaks.
+
+A boiler issue should generally be a small gameplay interruption rather than a full engineering simulator.
+
+Examples:
+
+- Steam leak
+- Pressure problem
+- Temperature problem
+- Valve issue
+- Cooling problem
+
+The player may need to leave their current position, repair the problem, and return to their previous task.
+
+---
+
+### 6.2 Autopilot
+
+The ship has an autopilot system.
+
+The player can use it to maintain a course while they perform other tasks.
+
+Autopilot should make the ship easier to operate, but not remove the need for the player to manage the voyage.
+
+Potential situations:
+
+- Normal cruising
+- Bad weather
+- Course adjustments
+- Manual override
+- Unexpected obstacles
+
+---
+
+### 6.3 Cameras
+
+The ship has cameras despite its otherwise old-fashioned appearance.
+
+Cameras provide information about areas the player is not currently occupying.
+
+Potential camera locations:
+
+- Bow
+- Stern
+- Port side
+- Starboard side
+- Cargo hold
+- Boiler room
+- Engine room
+- Other important ship areas
+
+Cameras should support strategy rather than simply copying FNAF's camera system.
+
+#### VHS-Style Feeds
+
+Camera feeds look like **old video recordings**: low resolution, a lower frame rate, static, tracking lines, and color bleed.
+
+This is both a style choice and a gameplay mechanic. Because detail is hard to make out, the player has to decide whether a shape is a skeleton or just a barrel.
+
+Possible gameplay hooks:
+
+- Static increases during storms or when the boiler is under stress.
+- A feed can cut out if a skeleton damages the camera.
+- Upgraded cameras give a cleaner picture.
+
+**Fairness rule:** degraded feeds cost the player *detail*, never *information*. A threat's silhouette and motion should always remain readable.
+
+---
+
+### 6.4 Lighting
+
+The ship can contain a mixture of:
+
+- Electric lights
+- Lanterns
+- Candles
+- Other practical lighting
+
+Lighting is a minor world/gameplay element rather than a central mystery.
+
+Some situations may require lights to be turned off, particularly when dealing with Jerry. Turning lights off should be a clear, immediate, meaningful decision.
+
+Lighting also serves readability: lantern glow, darkness, and Jerry's fire should all remain clearly distinguishable in the game's limited-palette look.
+
+---
+
+### 6.5 Cargo
+
+Cargo is the reason the player is making the voyage.
+
+Shipments can consist of different goods, such as:
+
+- Medicine
+- Supplies
+- Equipment
+- Other commercial goods
+
+Cargo can potentially be:
+
+- Damaged
+- Lost
+- Destroyed
+- Successfully delivered
+
+The player is rewarded for successfully delivering the shipment.
+
+---
+
+### 6.6 Ship Layout and Movement
+
+The ship is a single, continuous 3D space with real decks. Floors are actual floors; there is no fading or teleporting between levels.
+
+**Target layout:** about **3 decks**, connected by ladders and/or stairs. The exact layout is still to be decided.
+
+**Travel time is a strategic cost.** Walking between the bridge, the boiler room, and the cargo hold takes real time, so every trip away from a station is a decision ("Do I have time to run down there?").
+
+Walk speed, run speed, and climb speed strongly shape the atmosphere of the game. They will be **tuned by feel** using a simple playable ship rather than decided on paper. A working target is to measure key trips (for example, bridge to boiler room) in seconds and adjust the ship's dimensions and speeds until the pacing feels right.
+
+---
+
+### 6.7 Ship Motion (Sway)
+
+Ship sway is a **vital part of the game**, not decoration.
+
+The ship pitches, rolls, and heaves with the waves, and the player moves and tilts with it.
+
+Effects of ship motion:
+
+- The player's view tilts and shifts slightly with the deck.
+- The player's footing is affected, especially in heavy seas.
+- Large waves can cause stumbles.
+- Weapon aim drifts while the deck moves.
+- Loose objects, hanging lanterns, and cargo respond to the motion.
+- Heavier weather makes everything harder: movement, repairs, and shooting.
+
+Ship motion is driven by the sea state, and the sea state is driven by the weather (see section 10). Calm seas barely move the ship; storms make it genuinely difficult to operate.
+
+All motion effects must be adjustable for comfort (see section 19).
+
+---
+
+## 7. Weapons
+
+The player has weapons for dealing with skeletons.
+
+### Flintlock
+
+Potential characteristics:
+
+- Shorter range
+- Faster handling
+- Limited ammunition
+- Useful against nearby skeletons
+
+### Musket
+
+Potential characteristics:
+
+- Longer range
+- More powerful
+- Slower handling/reload
+- Useful against threats farther away
+
+Weapon use should be strategic.
+
+Ammunition should not be infinite or meaningless.
+
+Aiming is affected by ship motion (see section 6.7).
+
+---
+
+# 8. Skeletons
+
+Skeletons are supernatural creatures that climb up the side of the ship from the sea.
+
+They look like the skeletons from *Pirates of the Caribbean*. When they climb aboard, water drips and falls from them.
+
+They are dangerous, but they should not behave like generic zombies.
+
+They should sometimes be:
+
+- Threatening
+- Strange
+- Inconvenient
+- Slightly funny
+
+### Possible behaviors
+
+A skeleton might:
+
+- Climb onto the ship.
+- Damage cargo.
+- Wander around.
+- Knock on a lower-deck door.
+- Attempt to open something.
+- Fall off the ship.
+- Appear to have no idea what it is doing.
+- Attack the player.
+- Interfere with ship operations.
+
+The player should not always know whether a newly encountered skeleton is going to be a serious problem.
+
+### Tone
+
+Skeletons should be scary enough to create tension but funny enough that the game does not become straight horror.
+
+Their animation is a good vehicle for the humor: chunky, deliberate, and deadpan.
+
+---
+
+# 9. Jerry — The Fire Dragon
+
+Jerry is a large fire dragon that inhabits the Cursed Sea.
+
+The player is warned about Jerry before their first voyage.
+
+### Important Rules
+
+Jerry:
+
+- Does not specifically seek out light.
+- Does not have a special attraction to boats because of their lights.
+- Simply does not like boats.
+- Can attack the ship if he sees it.
+- Can be avoided if he does not see the player/ship.
+- Is easier to spot in fog because his fire is highly visible.
+
+### Fog
+
+Fog should **not** make Jerry harder to find.
+
+Instead, Jerry's fire should make him easier to identify against the fog.
+
+A distant orange glow or silhouette can warn the player that Jerry is nearby.
+
+### Player Response
+
+If Jerry is nearby, the player may need to:
+
+- Turn off lights.
+- Stay out of sight.
+- Avoid exposing themselves.
+- Stop unnecessary activity.
+- Wait for Jerry to leave.
+
+The player does not need to fight Jerry.
+
+Jerry is an environmental threat rather than a conventional boss.
+
+---
+
+# 10. Weather
+
+Storms are a major environmental factor.
+
+They should affect the ship and the player's decision-making.
+
+Potential effects:
+
+- Reduced visibility
+- Larger waves
+- **Stronger ship motion** (see section 6.7)
+- Cargo instability
+- Increased difficulty operating the ship
+- Increased maintenance problems
+- More difficult navigation
+- More dangerous deck movement
+- More static on camera feeds
+
+Storms should not simply be scripted jumpscare events.
+
+They should change how the player operates the ship.
+
+Weather is expressed through a **sea state** (for example calm, moderate, storm), which controls wave size and ship motion. Storms are changes in conditions, not one-off scripted events.
+
+---
+
+# 11. The Cursed Sea
+
+The Cursed Sea is supernatural, but the game does not need to explain every strange thing about it.
+
+Examples of unexplained phenomena may include:
+
+- Skeletons appearing from underwater
+- Jerry
+- Strange weather
+- Unusual navigation
+- Other future supernatural events
+
+The world accepts these things as facts.
+
+### World Rule
+
+> **Not everything needs an explanation.**
+
+If the player asks why something works that way, the answer may simply be:
+
+> "Nobody knows."
+
+---
+
+# 12. Navigation
+
+Navigation should be a strategic system.
+
+The player may use:
+
+- Compass
+- Autopilot
+- Charts
+- Cameras
+- Visual navigation
+- Other ship instruments
+
+### COMPASS™
+
+The game's world can contain a fictional commercial compass system.
+
+Older versions may drift over time, requiring the latest version.
+
+This is intentionally absurd and is not treated as an important mystery.
+
+---
+
+# 13. Example Introduction
+
+The player's employer should be unusually calm about the dangers of the Cursed Sea.
+
+The conversation establishes the game's tone without making the supernatural elements seem mysterious.
+
+Example:
+
+> **Employer:** "Alright, here's your shipment. Twelve packages of medicine. Take them across the Cursed Sea and deliver them."
+>
+> **Player:** "Anything I should know?"
+>
+> **Employer:** "Keep the boiler below 90, watch the weather, keep the skeletons off the boat, and if you see Jerry, turn the lights off."
+>
+> **Player:** "Who is Jerry?"
+>
+> **Employer:** "Oh, Jerry is the dragon thing."
+>
+> **Player:** "...the dragon thing?"
+>
+> **Employer:** "Yeah. You'll be fine. Just don't let him see you."
+>
+> **Player:** "What kind of skeletons?"
+>
+> **Employer:** "Have you seen *Pirates of the Caribbean*?"
+>
+> **Player:** "Yes..."
+>
+> **Employer:** "Then you should know what they look like."
+
+The employer does not behave as though any of this is unusual.
+
+---
+
+# 14. Example Delivery Scene
+
+After completing a voyage, the player arrives at the destination.
+
+> **Player:** "Here is your shipment of medicine."
+>
+> **Receiver:** "Oh, thanks! All twelve packages there?"
+>
+> **Player:** "Before I answer that... why do you have an Australian accent? I went west, not south then east."
+>
+> **Receiver:** "I don't know what you're talking about. Where did you even come from?"
+>
+> **Player:** "Europe."
+>
+> **Receiver:** "Ohhh, Europe. You did go south then east."
+>
+> **Player:** "Hm... alright. Why did I go that way? My compass was fine."
+>
+> **Receiver:** "Eh, every few years you need to get the latest version of COMPASS™ because the older versions drift over time."
+>
+> **Player:** "How does that work?"
+>
+> **Receiver:** "I don't know. Why do skeletons somehow appear under the ocean?"
+>
+> **Player:** "...good point."
+>
+> **Receiver:** "Anyway, yes. All twelve packages are here."
+
+This kind of dialogue establishes the game's deadpan humor without making the game a comedy.
+
+---
+
+# 15. Tone
+
+The target tone is:
+
+**Strategic → Atmospheric → Strange → Occasionally Funny → Occasionally Scary**
+
+Not:
+
+**Horror → Jumpscare → Horror → Jumpscare**
+
+The player should spend most of the game managing the ship and shipment.
+
+The supernatural elements interrupt that routine.
+
+---
+
+# 16. Progression
+
+Each successful shipment can introduce new challenges.
+
+Possible progression:
+
+### Early Voyages
+- Basic ship operation
+- Boiler maintenance
+- Simple cargo
+- Small number of skeletons
+- Basic weather
+- Introduction to Jerry
+
+### Mid Game
+- More complicated routes
+- Larger shipments
+- Stronger storms
+- More skeleton activity
+- More ship maintenance
+- More difficult decisions
+
+### Later Game
+- Multiple simultaneous problems
+- More dangerous weather
+- More demanding cargo
+- More complex routes
+- New supernatural phenomena
+- Greater financial consequences
+
+Progression should primarily increase **decision complexity**, not simply enemy health or enemy count.
+
+---
+
+# 17. Money and Upgrades
+
+Successful deliveries provide income.
+
+Money can be used to improve the ship and equipment.
+
+Possible upgrades:
+
+### Ship
+- Better boiler
+- Better cooling
+- Stronger hull
+- Larger cargo capacity
+- Improved handling
+
+### Equipment
+- Better cameras (cleaner VHS picture, fewer dropouts)
+- Better lighting
+- Improved repair tools
+- Better navigation equipment
+
+### Weapons
+- Better flintlock
+- Better musket
+- Improved reload speed
+- Increased ammunition capacity
+
+Upgrades should provide convenience, reliability, or new strategic options rather than simply making the player unbeatable.
+
+A pick-one-of-several upgrade screen between voyages is a possible presentation (inspired by the stylization of Vampire Survivors, not its horde gameplay).
+
+---
+
+# 18. Presentation
+
+### 18.1 Visual Style
+
+TCS uses a **retro low-poly look at a low resolution**, inspired by **early Doom** (the world, lighting, and sprite-era feel) and **Vampire Survivors** (bold, readable, chunky feedback and UI).
+
+These two are references for the **look only**. They do not describe how the game plays. TCS is a first-person 3D game with a real, continuous ship.
+
+**The style is a deliberate choice, not a limitation.** It should be obvious that the game looks this way on purpose. To achieve that, the look follows a small set of consistent rules:
+
+- **One low internal resolution** for the whole picture, scaled up cleanly with sharp pixels.
+- **One limited color palette**, with each material having a light-to-dark range.
+- **Banded lighting and fog** (stepped, dithered transitions rather than smooth gradients).
+- **Intentionally low-poly models.** Models may be fairly detailed, but it is the low resolution that produces the style. A skeleton is around 500 triangles at most.
+- **One consistent pixel density** for art and in-game UI, including a pixel font and chunky gauges.
+- **Chunky, keyframed animation** rather than smooth, realistic animation.
+- **Deliberate imperfections only.** Accidental shimmer, smooth high-resolution elements, or mixed pixel sizes count as bugs, not style.
+
+Because the style does much of the visual work, development effort can go into making the *systems* great rather than chasing graphical fidelity.
+
+**Readability comes first.** Threats, cargo state, and ship status must stay legible in darkness, fog, and storms. Jerry's fire should read clearly as a glow against fog.
+
+**Hardware range.** The game should run on a wide range of devices, including older integrated graphics. Graphics settings may offer extras for stronger hardware (for example, live lighting, more particle effects, and a higher internal resolution up to a limit), but higher settings must never break the retro style.
+
+### 18.2 Lighting Look
+
+Lights (lanterns, candles, electric lights) should feel distinct and individually meaningful. Switching lights on and off is a core interaction, so the effect must be immediate and clear.
+
+Characters and creatures should be lit consistently with the ship around them.
+
+### 18.3 Audio
+
+The game uses **real, recorded-style sound** rather than chiptune.
+
+Sound carries much of the atmosphere:
+
+- Creaking wood
+- Hissing steam and boiler sounds
+- Waves against the hull
+- Distant thuds and strange noises
+- Skeletons climbing and knocking
+
+Camera feeds can have their own degraded audio to match the VHS look.
+
+Whether to blend in any retro-style sound is still undecided.
+
+### 18.4 In-Game UI
+
+All player-facing UI (gauges, the boiler dial, camera monitors, prompts) uses the same pixel look as the rest of the game, not a separate crisp high-resolution style.
+
+---
+
+# 19. Comfort and Accessibility
+
+A rocking ship is part of the experience, but it should never make anyone feel unwell.
+
+Planned options:
+
+- **Motion comfort setting:** scales camera tilt, view bob, and stumbles from none to full.
+- **Graphics options** covering resolution cap, effects, and lighting quality.
+- **Gamepad support** alongside keyboard and mouse.
+
+Further accessibility options (subtitles, adjustable text size, and so on) can be added as the game develops.
+
+---
+
+# 20. Platforms and Scope
+
+TCS began as a small, non-commercial project, with a small Steam release as the most it was expected to become. That scope remains:
+
+- **Small game, tightly scoped.** One ship, one sea, a focused set of systems.
+- **Desktop first.** Windows, Linux, and macOS are the target platforms. Phone or touch support is possible later but is not a current goal.
+- **Built to commercial standards.** If TCS becomes a real commercial product, the game and its engine should already be solid enough to ship.
+- **Single-player** is assumed for now, though this has not been formally decided.
+
+---
+
+# 21. Technology Direction
+
+TCS is built on a **custom game engine created alongside it**, not on an existing engine such as Godot or Unity.
+
+- Written in **Rust**, as a native application (not browser-based).
+- The engine is designed to be **expandable and reusable** for other games, with the aim of commercial-grade quality, but it only includes features that TCS actually needs.
+- It uses **mature external libraries** wherever they save time.
+- It supports **swapping renderers live**, and includes an in-game **explorer** for inspecting scenes.
+- A **CPU software renderer** is a planned option for very low-end hardware, though it is not a top priority.
+- The game's simulation (boiler, cargo, weather, creatures, Jerry, the clock) is kept separate from rendering, so whole voyages can be tested without drawing anything.
+
+Full technical detail lives in the separate engine handoff document (`ENGINE_HANDOFF.md`). **If this document and the engine handoff disagree about game design, this document wins. If they disagree about technology, the handoff wins.**
+
+---
+
+# 22. Development Plan
+
+### 22.1 Engine Foundations (Phase 0)
+A window, input, a stable game loop, profiling, and automated builds. No game content.
+
+### 22.2 Vertical Slice: Greybox Feel Test (Phase 1)
+A playable, untextured ship built on the engine, answering four questions:
+
+1. Does the low-resolution palette and dither look read as intentional?
+2. Does walking a tilting ship feel good and comfortable?
+3. Does visual shimmer on moving edges bother the player?
+4. What walk and run speeds feel right across three decks?
+
+Contents: a boxy 3-deck ship, an ocean driven by waves, ship sway, a first-person controller, sea-state controls, and a comfort setting. No creatures, boiler, or cargo yet.
+
+### 22.3 First Playable Voyage
+Once the feel questions are answered, the first full voyage adds the original prototype contents:
+
+- One small ship
+- One cargo shipment with simple tracking
+- One working camera (VHS-style)
+- One boiler problem
+- One skeleton
+- One weapon
+- One storm
+- One basic Jerry encounter
+- A night clock
+- One destination
+
+**Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
+
+### 22.4 Milestones After the Greybox
+
+1. **Systems core:** night clock, boiler problem, cargo tracking.
+2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition.
+3. **VHS camera feed.**
+4. **Jerry encounter:** glow in the fog, lights-off response.
+5. **Lighting pass:** per-light lighting and consistent creature lighting.
+6. **Audio pass.**
+7. **Economy and upgrades:** destinations, deliveries, upgrades, and a Steam-ready build.
+
+---
+
+# 23. Design Rules
+
+1. **Strategy is the primary genre.**
+2. **Horror is atmospheric, not constant.**
+3. **Humor is occasional and deadpan.**
+4. **The player is a worker, not a pirate hero.**
+5. **The ship is strange because it is fun, not because the timeline is a mystery.**
+6. **Jerry is a creature, not a boss fight.**
+7. **Skeletons can be scary and stupid at the same time.**
+8. **The player should have multiple problems competing for their attention.**
+9. **Not every strange thing needs an explanation.**
+10. **The game should feel like its own game, not a FNAF clone.**
+11. **Small maintenance problems should add texture without becoming a full ship-engineering simulator.**
+12. **The game should reward good decisions rather than constant combat.**
+13. **The retro look is a deliberate choice, not a limitation.** It follows consistent rules and never breaks them by accident.
+14. **Ship motion is a feature with an off switch.** It shapes gameplay, and it must be adjustable for comfort.
+15. **Degraded information costs detail, never fairness.** Threats stay readable even through static, fog, and darkness.
+16. **Travel time on the ship is a real cost.** Walking between stations is part of the strategy.
+
+---
+
+# 24. Open Design Questions
+
+These are intentionally undecided and should be resolved during development.
+
+**Ship and movement**
+- Exact ship layout (target: about 3 decks)
+- Exact walk, run, and climb speeds (to be tuned by feel)
+- Exact number and placement of cameras
+
+**Systems**
+- Exact cargo system
+- How navigation works
+- Exact storm mechanics beyond sea-state-driven motion
+- Skeleton types and behaviors
+- Jerry's exact visual design and detection behavior
+- Number of voyages
+- Upgrade system details
+
+**World and story**
+- Story and lore depth
+- Whether the game has a defined ending
+- Additional supernatural creatures
+
+**Presentation and audio**
+- Final palette and art direction details
+- Audio sourcing and whether any retro-style sound is mixed in
+- Final title (TCS is a working shorthand)
+
+**Scope**
+- Final voyage length (working target: 14 to 18 minutes)
+- Multiplayer or single-player only (single-player assumed)
+- Phone/touch support (possible later, not a current goal)
+
+**Resolved since 0.1:** perspective (first-person), art direction (retro low-poly, Doom + Vampire Survivors stylization), engine direction (custom, Rust, reusable), ship structure (continuous multi-deck, real floors), ship motion (vital, procedural), camera style (VHS-like), audio direction (real sounds), voyage length target, and platform direction (desktop first).
+
+---
+
+# 25. One-Sentence Pitch
+
+> **Operate a strangely modern wooden cargo ship across the Cursed Sea, keep the shipment intact, maintain the vessel, survive storms and skeletons, and make sure Jerry doesn't see you.**
