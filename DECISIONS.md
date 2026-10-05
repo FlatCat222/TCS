@@ -60,3 +60,17 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 
 ### D-013: Tracy profiler viewer (2026-10-05)
 **Decision:** The Tracy viewer app is installed after `tracing-tracy` is pinned, matching the Tracy protocol version that crate expects.
+
+### D-014: Tracy integration (2026-10-05)
+**Decision:** Profiling zones are plain `tracing` spans (`engine_core::profile_scope!`). The `tracy` cargo feature on `engine-core` adds a `tracing-tracy` 0.12 layer that streams them to Tracy. The feature is off by default. Tracy client features: `enable`, `broadcast`, `only-localhost`, `ondemand` (collects nothing until a viewer connects, so memory doesn't grow). Tracy's own crash handler is off, because our panic hook writes crash logs.
+**Why:** One instrumentation API for both logs and profiling. No cost and no network listener in normal builds.
+
+### D-015: Config file semantics (2026-10-05)
+**Decision:** Each tunable group is a `serde` struct with `#[serde(default)]` and a `Default` impl. A RON file only needs the fields it changes. A **missing** file falls back to defaults with a warning. An **invalid** file (syntax error, or an unknown field where the struct uses `deny_unknown_fields`) is an error, never a silent fallback. `engine-core` reads only paths the caller passes, so it stays free of platform code.
+**Revisit:** Hot reload in Phase 1, if practical (handoff section 10).
+
+### D-016: Fixed-timestep spiral-of-death guard (2026-10-05)
+**Decision:** At most `max_ticks_per_frame` sim ticks run per rendered frame (default 8). Time beyond that is dropped and counted in `FixedTimestep::dropped_time`, so a stall (debugger, window drag) slows the sim instead of freezing the game.
+
+### D-017: Crash logs (2026-10-05)
+**Decision:** The panic hook writes `crash-<unix seconds>-<pid>.log` with the version, OS, thread, location, message, and a forced backtrace, then chains to the default hook. `engine-core` takes the folder as a parameter; the app chooses it (PR 3).

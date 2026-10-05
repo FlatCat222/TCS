@@ -5,7 +5,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Streams tracing spans to the Tracy profiler as zones. Off by default.
+tracy = ["dep:tracing-tracy"]
+
 [dependencies]
+glam.workspace = true
+ron.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-tracy = { workspace = true, optional = true }
 
 [lints]
 workspace = true
