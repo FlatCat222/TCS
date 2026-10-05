@@ -59,7 +59,7 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 **Note:** The development machine has an Intel UHD 630 and 8 GB RAM, the same as the GPU reference hardware in handoff section 13. Budgets can be measured directly on it.
 
 ### D-013: Tracy profiler viewer (2026-10-05)
-**Decision:** The Tracy viewer app is installed after `tracing-tracy` is pinned, matching the Tracy protocol version that crate expects.
+**Decision:** The Tracy viewer app is installed after `tracing-tracy` is pinned, matching the Tracy protocol version that crate expects. (Done: see D-026.)
 
 ### D-014: Tracy integration (2026-10-05)
 **Decision:** Profiling zones are plain `tracing` spans (`engine_core::profile_scope!`). The `tracy` cargo feature on `engine-core` adds a `tracing-tracy` 0.12 layer that streams them to Tracy. The feature is off by default. Tracy client features: `enable`, `broadcast`, `only-localhost`, `ondemand` (collects nothing until a viewer connects, so memory doesn't grow). Tracy's own crash handler is off, because our panic hook writes crash logs.
@@ -100,3 +100,12 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 
 ### D-024: Gamepad init failure is non-fatal (2026-10-05)
 **Decision:** If `gilrs` cannot initialize (for example no udev on a Linux box), the game logs a warning and runs without gamepads.
+
+### D-025: Reflection library (2026-10-05)
+**Decision:** `bevy_reflect` 0.19 (standalone, `default-features = false`, features `std` and `glam`), re-exported from `engine-core` as `engine_core::reflect` when Phase 1 first needs it. To match it, the workspace pins **`glam` to 0.32** (was 0.34).
+**Why:** In the spike it covered every need (field listing, edit by path, RON round-trip, create by type name, glam types) with no custom code. `facet` lacks glam support, a RON format, and a type registry, and needs `unsafe` for manual impls. A custom derive would cost 1 to 2 days plus ongoing edge cases. Full comparison: `docs/spikes/reflection.md`.
+**Cost:** glam upgrades follow `bevy_reflect` releases (about every four months), and each upgrade may bring API changes. We pin the exact version and upgrade on purpose.
+**Approved by:** Wayne.
+
+### D-026: Tracy viewer installed (2026-10-05)
+**Note:** Tracy viewer 0.14.1 (matching `tracy-client-sys` 0.30) is unzipped to `C:\Users\POS\Tools\tracy\`, outside the repo. If `tracing-tracy` is upgraded, check the Tracy version in `tracy-client-sys`'s `TracyVersion.hpp` and update the viewer to match.

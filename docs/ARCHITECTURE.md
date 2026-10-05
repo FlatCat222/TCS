@@ -59,7 +59,7 @@ World positions are `f64`; render extraction converts them to camera-relative `f
 
 | Module | What it provides |
 |---|---|
-| `math` | Re-export of `glam` (the one math library) |
+| `math` | Re-export of `glam` 0.32 (the one math library; version pinned by D-025) |
 | `handle` | `Handle<T>`: a typed, generational, `Copy` id. `HandleAllocator<T>` issues and recycles them; stale handles are detectable. |
 | `time` | `FixedTimestep`: accumulates real frame time, reports how many fixed sim ticks to run, and gives the interpolation `alpha`. Pure arithmetic, no clock reads. `TimestepConfig` (default 60 Hz, max 8 ticks per frame). |
 | `config` | `load_ron`, `load_ron_or_default`, `parse_ron`, `ConfigError` (D-015) |
@@ -93,3 +93,7 @@ cargo run -p tcs-game --features tracy   # same, streaming zones to the Tracy vi
 ```
 
 Logs: `%LOCALAPPDATA%\TCS\logs\TCS.log` on Windows (see D-020 for other OSes). Crash logs: `...\TCS\crashes\`.
+
+## Reflection
+
+Chosen: `bevy_reflect` 0.19 (D-025, spike in `docs/spikes/reflection.md`). Not yet a dependency: it is added to `engine-core` and re-exported as `engine_core::reflect` when the Phase 1 ECS and inspector need it.
