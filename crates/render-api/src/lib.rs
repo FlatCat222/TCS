@@ -1,4 +1,21 @@
-//! The render boundary: `RenderSnapshot` (plain data), the `Renderer` trait,
-//! and the shared retro look definition (palette, banding, dither, upscale rules).
+//! The render boundary (ENGINE_HANDOFF.md section 6). Plain data only: no GPU
+//! types ever appear here.
 //!
-//! Empty in Phase 0. Built in Phase 1. Must never contain GPU types.
+//! - [`look`]: the retro look as **data plus a specified algorithm**: palette,
+//!   material ramps, banded lighting and fog, ordered dithering. The CPU
+//!   functions here are the reference; GPU shaders must match them, and a
+//!   future software renderer can call them directly.
+//! - [`upscale`]: integer nearest-neighbor scaling and letterboxing rules.
+//! - [`snapshot`]: [`RenderSnapshot`], what the game hands the renderer each
+//!   frame.
+//! - [`renderer`]: the [`Renderer`] trait every renderer implements.
+
+pub mod look;
+pub mod renderer;
+pub mod snapshot;
+pub mod upscale;
+
+pub use look::{Look, LookConfig, LookError, RampId};
+pub use renderer::{RenderError, Renderer};
+pub use snapshot::{Camera, DirectionalLight, DrawItem, Fog, Lighting, RenderSnapshot};
+pub use upscale::{MAX_INTERNAL_RESOLUTION, Viewport, clamp_internal_resolution, integer_viewport};
