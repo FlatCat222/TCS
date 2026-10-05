@@ -1,0 +1,340 @@
+//! Meshes: a compact vertex format and procedural shapes.
+//!
+//! # Vertex format (16 bytes, D-033)
+//! - `position`: three `u16`, quantized within the mesh's [`Aabb`]. Decode as
+//!   `bounds.min + q / 65535 * bounds.extent()`. A 50 m ship gets < 1 mm steps.
+//! - `normal`: `i8` x4 (snorm, `w` unused). Flat-shaded meshes repeat the face
+//!   normal on each of its three vertices.
+//! - `color`: RGBA8. The renderer quantizes final colors to the palette.
+//!
+//! Mesh data has no GPU types; `Vertex` is `bytemuck::Pod` so a renderer can
+//! upload `vertices` directly.
+
+use bytemuck::{Pod, Zeroable};
+use engine_core::Handle;
+use engine_core::math::Vec3;
+use serde::{Deserialize, Serialize};
+
+/// One packed vertex. See the module docs for the encoding.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Pod, Zeroable, Serialize, Deserialize)]
+pub struct Vertex {
+    pub position: [u16; 3],
+    pub _pad: u16,
+    pub normal: [i8; 4],
+    pub color: [u8; 4],
+}
+
+/// Axis-aligned bounding box in mesh space.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Aabb {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Aabb {
+    pub fn extent(&self) -> Vec3 {
+        self.max - self.min
+    }
+
+    /// Smallest box containing all `points`. `None` if there are none.
+    pub fn from_points(points: impl IntoIterator<Item = Vec3>) -> Option<Self> {
+        let mut iter = points.into_iter();
+        let first = iter.next()?;
+        Some(iter.fold(
+            Self {
+                min: first,
+                max: first,
+            },
+            |b, p| Self {
+                min: b.min.min(p),
+                max: b.max.max(p),
+            },
+        ))
+    }
+}
+
+/// A lower-detail stand-in used beyond `min_distance` (D-033: the field exists
+/// from the start, no renderer uses it yet).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshLod {
+    pub min_distance: f32,
+    pub mesh: Handle<Mesh>,
+}
+
+/// An indexed triangle mesh.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mesh {
+    pub vertices: Vec<Vertex>,
+    /// Triangle list. `u16` keeps index buffers small; low-poly meshes stay
+    /// under 65,536 vertices.
+    pub indices: Vec<u16>,
+    /// Quantization range for `Vertex::position`.
+    pub bounds: Aabb,
+    /// Lower-detail versions, nearest first. Saved files reference LODs by
+    /// path later, so handles are not serialized.
+    #[serde(skip)]
+    pub lods: Vec<MeshLod>,
+}
+
+impl Mesh {
+    pub fn triangle_count(&self) -> usize {
+        self.indices.len() / 3
+    }
+
+    /// Decodes a vertex position back to mesh space.
+    pub fn decode_position(&self, v: &Vertex) -> Vec3 {
+        let q = Vec3::new(
+            v.position[0] as f32,
+            v.position[1] as f32,
+            v.position[2] as f32,
+        );
+        self.bounds.min + q / 65535.0 * self.bounds.extent()
+    }
+
+    /// CPU memory used by vertex and index data, for the memory budget.
+    pub fn byte_size(&self) -> usize {
+        std::mem::size_of_val(self.vertices.as_slice())
+            + std::mem::size_of_val(self.indices.as_slice())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MeshError {
+    #[error("mesh has no vertices")]
+    Empty,
+    #[error("mesh has {0} vertices; the limit is 65,536")]
+    TooManyVertices(usize),
+}
+
+/// Builds meshes from `f32` positions, then quantizes them.
+#[derive(Debug, Default, Clone)]
+pub struct MeshBuilder {
+    positions: Vec<Vec3>,
+    normals: Vec<Vec3>,
+    colors: Vec<[u8; 4]>,
+    indices: Vec<u32>,
+}
+
+impl MeshBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds one vertex and returns its index.
+    pub fn vertex(&mut self, position: Vec3, normal: Vec3, color: [u8; 4]) -> u32 {
+        self.positions.push(position);
+        self.normals.push(normal);
+        self.colors.push(color);
+        (self.positions.len() - 1) as u32
+    }
+
+    pub fn triangle(&mut self, a: u32, b: u32, c: u32) {
+        self.indices.extend([a, b, c]);
+    }
+
+    /// Adds a flat-shaded triangle (its own three vertices, face normal).
+    /// Counter-clockwise winding faces the viewer.
+    pub fn flat_triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [u8; 4]) {
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        let i = self.vertex(a, normal, color);
+        self.vertex(b, normal, color);
+        self.vertex(c, normal, color);
+        self.triangle(i, i + 1, i + 2);
+    }
+
+    /// Adds a flat-shaded quad `a b c d` (counter-clockwise) as two triangles.
+    pub fn flat_quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: [u8; 4]) {
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        let i = self.vertex(a, normal, color);
+        self.vertex(b, normal, color);
+        self.vertex(c, normal, color);
+        self.vertex(d, normal, color);
+        self.triangle(i, i + 1, i + 2);
+        self.triangle(i, i + 2, i + 3);
+    }
+
+    /// Quantizes and packs into a [`Mesh`].
+    pub fn build(self) -> Result<Mesh, MeshError> {
+        let bounds = Aabb::from_points(self.positions.iter().copied()).ok_or(MeshError::Empty)?;
+        if self.positions.len() > u16::MAX as usize + 1 {
+            return Err(MeshError::TooManyVertices(self.positions.len()));
+        }
+        // Flat axes (a quad lying in a plane) have zero extent; avoid dividing by 0.
+        let extent = bounds.extent().max(Vec3::splat(f32::MIN_POSITIVE));
+        let vertices = self
+            .positions
+            .iter()
+            .zip(&self.normals)
+            .zip(&self.colors)
+            .map(|((&p, &n), &color)| {
+                let q = ((p - bounds.min) / extent * 65535.0).round();
+                Vertex {
+                    position: [q.x as u16, q.y as u16, q.z as u16],
+                    _pad: 0,
+                    normal: [snorm8(n.x), snorm8(n.y), snorm8(n.z), 0],
+                    color,
+                }
+            })
+            .collect();
+        Ok(Mesh {
+            vertices,
+            indices: self.indices.into_iter().map(|i| i as u16).collect(),
+            bounds,
+            lods: Vec::new(),
+        })
+    }
+}
+
+fn snorm8(v: f32) -> i8 {
+    (v.clamp(-1.0, 1.0) * 127.0).round() as i8
+}
+
+/// A flat-shaded box centered on the origin.
+pub fn cuboid(size: Vec3, color: [u8; 4]) -> Mesh {
+    let h = size / 2.0;
+    let corner = |x: f32, y: f32, z: f32| Vec3::new(x * h.x, y * h.y, z * h.z);
+    let mut b = MeshBuilder::new();
+    // Each face counter-clockwise when seen from outside.
+    b.flat_quad(
+        corner(-1., -1., 1.),
+        corner(1., -1., 1.),
+        corner(1., 1., 1.),
+        corner(-1., 1., 1.),
+        color,
+    ); // +Z
+    b.flat_quad(
+        corner(1., -1., -1.),
+        corner(-1., -1., -1.),
+        corner(-1., 1., -1.),
+        corner(1., 1., -1.),
+        color,
+    ); // -Z
+    b.flat_quad(
+        corner(1., -1., 1.),
+        corner(1., -1., -1.),
+        corner(1., 1., -1.),
+        corner(1., 1., 1.),
+        color,
+    ); // +X
+    b.flat_quad(
+        corner(-1., -1., -1.),
+        corner(-1., -1., 1.),
+        corner(-1., 1., 1.),
+        corner(-1., 1., -1.),
+        color,
+    ); // -X
+    b.flat_quad(
+        corner(-1., 1., 1.),
+        corner(1., 1., 1.),
+        corner(1., 1., -1.),
+        corner(-1., 1., -1.),
+        color,
+    ); // +Y
+    b.flat_quad(
+        corner(-1., -1., -1.),
+        corner(1., -1., -1.),
+        corner(1., -1., 1.),
+        corner(-1., -1., 1.),
+        color,
+    ); // -Y
+    b.build().expect("a box has 24 vertices")
+}
+
+/// A flat grid in the XZ plane, centered on the origin, with shared vertices
+/// (`(cols + 1) * (rows + 1)` of them). Used for the ocean, which is displaced
+/// in the vertex shader and flat-shaded per face there.
+pub fn grid(cols: u32, rows: u32, cell_size: f32, color: [u8; 4]) -> Result<Mesh, MeshError> {
+    let mut b = MeshBuilder::new();
+    let origin = Vec3::new(cols as f32 * cell_size, 0.0, rows as f32 * cell_size) / -2.0;
+    for z in 0..=rows {
+        for x in 0..=cols {
+            let p = origin + Vec3::new(x as f32 * cell_size, 0.0, z as f32 * cell_size);
+            b.vertex(p, Vec3::Y, color);
+        }
+    }
+    let stride = cols + 1;
+    for z in 0..rows {
+        for x in 0..cols {
+            let i = z * stride + x;
+            // Counter-clockwise seen from above (+Y).
+            b.triangle(i, i + stride, i + 1);
+            b.triangle(i + 1, i + stride, i + stride + 1);
+        }
+    }
+    b.build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED: [u8; 4] = [200, 30, 30, 255];
+
+    #[test]
+    fn vertex_is_sixteen_bytes() {
+        assert_eq!(std::mem::size_of::<Vertex>(), 16);
+    }
+
+    #[test]
+    fn cuboid_is_closed_and_flat_shaded() {
+        let mesh = cuboid(Vec3::new(2.0, 4.0, 6.0), RED);
+        assert_eq!(mesh.triangle_count(), 12);
+        assert_eq!(mesh.vertices.len(), 24);
+        assert_eq!(mesh.bounds.min, Vec3::new(-1.0, -2.0, -3.0));
+
+        // Every face normal points away from the center (outward winding).
+        for tri in mesh.indices.chunks(3) {
+            let [a, b, c] =
+                [0, 1, 2].map(|k| mesh.decode_position(&mesh.vertices[tri[k] as usize]));
+            let normal = (b - a).cross(c - a);
+            let centroid = (a + b + c) / 3.0;
+            assert!(
+                normal.dot(centroid) > 0.0,
+                "inward-facing triangle at {centroid}"
+            );
+            let stored = mesh.vertices[tri[0] as usize].normal;
+            let stored = Vec3::new(stored[0] as f32, stored[1] as f32, stored[2] as f32) / 127.0;
+            assert!(stored.dot(normal.normalize()) > 0.99);
+        }
+    }
+
+    #[test]
+    fn quantization_error_is_below_one_step() {
+        let size = Vec3::new(50.0, 12.0, 9.0);
+        let mesh = cuboid(size, RED);
+        let step = size / 65535.0;
+        for v in &mesh.vertices {
+            let p = mesh.decode_position(v);
+            let ideal = (p / (size / 2.0)).round() * (size / 2.0);
+            let error = (p - ideal).abs();
+            assert!(error.cmple(step).all(), "error {error} > step {step}");
+        }
+    }
+
+    #[test]
+    fn grid_counts_and_winding() {
+        let mesh = grid(4, 3, 2.0, RED).unwrap();
+        assert_eq!(mesh.vertices.len(), 5 * 4);
+        assert_eq!(mesh.triangle_count(), 4 * 3 * 2);
+        assert_eq!(mesh.bounds.min, Vec3::new(-4.0, 0.0, -3.0));
+        for tri in mesh.indices.chunks(3) {
+            let [a, b, c] =
+                [0, 1, 2].map(|k| mesh.decode_position(&mesh.vertices[tri[k] as usize]));
+            assert!((b - a).cross(c - a).y > 0.0, "grid triangle faces down");
+        }
+    }
+
+    #[test]
+    fn too_many_vertices_is_an_error() {
+        assert_eq!(
+            grid(256, 256, 1.0, RED),
+            Err(MeshError::TooManyVertices(257 * 257))
+        );
+    }
+
+    #[test]
+    fn empty_builder_is_an_error() {
+        assert_eq!(MeshBuilder::new().build(), Err(MeshError::Empty));
+    }
+}

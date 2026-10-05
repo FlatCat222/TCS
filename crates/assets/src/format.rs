@@ -1,0 +1,178 @@
+//! The versioned binary asset container (D-032).
+//!
+//! Layout: an 8-byte header, then a `postcard`-encoded body.
+//!
+//! | Bytes | Field |
+//! |---|---|
+//! | 0..4 | magic `b"ENGA"` |
+//! | 4..6 | asset kind (`u16`, little-endian) |
+//! | 6..8 | format version of that kind (`u16`, little-endian) |
+//! | 8.. | body |
+//!
+//! Each asset kind versions independently. Readers accept every version they
+//! know and upgrade old bodies in [`read_mesh`]; files from a newer engine are
+//! rejected with a clear error instead of being misread.
+
+use serde::Serialize;
+
+use crate::mesh::Mesh;
+
+pub const MAGIC: [u8; 4] = *b"ENGA";
+const HEADER_LEN: usize = 8;
+
+/// What a file contains.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
+pub enum AssetKind {
+    Mesh = 1,
+}
+
+impl AssetKind {
+    fn from_u16(v: u16) -> Option<Self> {
+        match v {
+            1 => Some(Self::Mesh),
+            _ => None,
+        }
+    }
+
+    /// The version this build writes.
+    pub const fn current_version(self) -> u16 {
+        match self {
+            Self::Mesh => 1,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FormatError {
+    #[error("not an engine asset file (bad magic)")]
+    BadMagic,
+    #[error("file is truncated")]
+    Truncated,
+    #[error("unknown asset kind {0}")]
+    UnknownKind(u16),
+    #[error("expected a {expected:?} file, found {found:?}")]
+    WrongKind {
+        expected: AssetKind,
+        found: AssetKind,
+    },
+    #[error("{kind:?} format version {version} is newer than this build supports ({supported})")]
+    TooNew {
+        kind: AssetKind,
+        version: u16,
+        supported: u16,
+    },
+    #[error("corrupt asset body")]
+    Body(#[from] postcard::Error),
+}
+
+/// Encodes a mesh in the current format.
+pub fn write_mesh(mesh: &Mesh) -> Result<Vec<u8>, FormatError> {
+    write(AssetKind::Mesh, mesh)
+}
+
+/// Decodes a mesh, upgrading older format versions.
+pub fn read_mesh(bytes: &[u8]) -> Result<Mesh, FormatError> {
+    let (version, body) = read_header(bytes, AssetKind::Mesh)?;
+    match version {
+        1 => Ok(postcard::from_bytes(body)?),
+        // Future: `0 => upgrade_mesh_v0(postcard::from_bytes(body)?)`.
+        _ => unreachable!("read_header rejects unknown versions"),
+    }
+}
+
+fn write<T: Serialize>(kind: AssetKind, body: &T) -> Result<Vec<u8>, FormatError> {
+    let mut out = Vec::with_capacity(HEADER_LEN);
+    out.extend_from_slice(&MAGIC);
+    out.extend_from_slice(&(kind as u16).to_le_bytes());
+    out.extend_from_slice(&kind.current_version().to_le_bytes());
+    Ok(postcard::to_extend(body, out)?)
+}
+
+fn read_header(bytes: &[u8], expected: AssetKind) -> Result<(u16, &[u8]), FormatError> {
+    if bytes.len() < HEADER_LEN {
+        return Err(FormatError::Truncated);
+    }
+    if bytes[0..4] != MAGIC {
+        return Err(FormatError::BadMagic);
+    }
+    let kind_raw = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let found = AssetKind::from_u16(kind_raw).ok_or(FormatError::UnknownKind(kind_raw))?;
+    if found != expected {
+        return Err(FormatError::WrongKind { expected, found });
+    }
+    let version = u16::from_le_bytes([bytes[6], bytes[7]]);
+    let supported = found.current_version();
+    if version > supported {
+        return Err(FormatError::TooNew {
+            kind: found,
+            version,
+            supported,
+        });
+    }
+    Ok((version, &bytes[HEADER_LEN..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::cuboid;
+    use engine_core::math::Vec3;
+
+    fn sample() -> Mesh {
+        cuboid(Vec3::new(1.0, 2.0, 3.0), [10, 20, 30, 255])
+    }
+
+    #[test]
+    fn mesh_round_trips() {
+        let mesh = sample();
+        let bytes = write_mesh(&mesh).unwrap();
+        assert_eq!(&bytes[0..4], b"ENGA");
+        assert_eq!(read_mesh(&bytes).unwrap(), mesh);
+    }
+
+    #[test]
+    fn rejects_bad_magic_and_truncation() {
+        let mut bytes = write_mesh(&sample()).unwrap();
+        assert!(matches!(
+            read_mesh(&bytes[..5]),
+            Err(FormatError::Truncated)
+        ));
+        bytes[0] = b'X';
+        assert!(matches!(read_mesh(&bytes), Err(FormatError::BadMagic)));
+    }
+
+    #[test]
+    fn rejects_newer_version() {
+        let mut bytes = write_mesh(&sample()).unwrap();
+        bytes[6..8].copy_from_slice(&99u16.to_le_bytes());
+        let err = read_mesh(&bytes).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                FormatError::TooNew {
+                    version: 99,
+                    supported: 1,
+                    ..
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_kind() {
+        let mut bytes = write_mesh(&sample()).unwrap();
+        bytes[4..6].copy_from_slice(&500u16.to_le_bytes());
+        assert!(matches!(
+            read_mesh(&bytes),
+            Err(FormatError::UnknownKind(500))
+        ));
+    }
+
+    #[test]
+    fn rejects_corrupt_body() {
+        let bytes = write_mesh(&sample()).unwrap();
+        assert!(matches!(read_mesh(&bytes[..20]), Err(FormatError::Body(_))));
+    }
+}

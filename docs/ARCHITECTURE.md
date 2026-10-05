@@ -16,7 +16,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/platform` | `engine-platform` | Phase 0 done | Window, input, gamepad, filesystem, event loop |
 | `crates/ecs` | `engine-ecs` | Built (Phase 1) | Own ECS |
 | `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
-| `crates/assets` | `engine-assets` | Empty until Phase 1 | Typed handles, loaders, versioned formats (CPU only) |
+| `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed handles, loaders, versioned formats (CPU only) |
 | `crates/render-api` | `engine-render-api` | Empty until Phase 1 | `RenderSnapshot`, `Renderer` trait, look definition |
 | `crates/render-wgpu` | `engine-render-wgpu` | Empty until Phase 1 | wgpu renderer and render paths |
 | `crates/presentation` | `engine-presentation` | Empty until Phase 1 | Integer-scaled blit to the window |
@@ -118,3 +118,10 @@ Inspector hooks: `world.components(e)` (reflected values with type paths) and `w
 - `GlobalTransform::relative_matrix(camera_pos)` gives the camera-relative `f32` matrix for rendering (D-004).
 - `SpatialIndex` trait plus `LinearIndex`. A grid or BVH replaces it later without changing callers.
 - Decisions: D-030.
+
+## engine-assets
+
+CPU-side asset data only (no GPU types).
+- `Assets<T>`: typed generational handles; `insert`, `get`, `remove` (unload), and async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
+- `mesh`: 16-byte `Vertex` (quantized `u16` position, `i8` normal, RGBA8 color), `u16` indices, `Aabb` bounds, unused `lods` (D-033). `MeshBuilder` (flat triangles and quads), `cuboid`, and `grid` (shared vertices, for the ocean).
+- `format`: versioned container, an 8-byte header plus `postcard` body (D-032). `write_mesh` / `read_mesh`.
