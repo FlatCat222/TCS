@@ -117,3 +117,22 @@ All criteria from handoff section 9 met:
 - The fixed-timestep loop runs with measurable timing: 60.0 fps and 60.0 ticks/s, 16.67 ms average frame, 0 dropped time, on the UHD 630 reference machine.
 - A Tracy zone is visible: `frame`, `sim_tick`, and `render` captured with Tracy 0.14.1 at about 60 per second (`sim_tick` about 1.8 µs).
 - CI green on Windows, Linux, and macOS (main, run 37385755263).
+
+---
+
+## Phase 1
+
+### D-027: How crates depend on bevy_reflect (2026-10-05)
+**Decision:** `bevy_reflect` is declared once in `[workspace.dependencies]` (exact pin `=0.19.1`, `std` + `glam` features). Every crate that defines components or other reflected types lists it directly (`bevy_reflect.workspace = true`). The `engine_core::reflect` re-export planned in the spike is dropped.
+**Why:** The `Reflect` derive resolves its own paths from the deriving crate's `Cargo.toml`. It needs a direct `bevy_reflect` (or `bevy`) dependency, so a re-export does not work. The workspace entry still keeps the version in one place.
+
+### D-028: ECS design (2026-10-05)
+**Decision:** Sparse-set storage (one packed column per component type), components are any `Reflect` type (blanket `Component` impl), tuple queries of up to 4 elements with `With`/`Without` filters (up to 4), resources stored by type, no scheduler (systems are plain functions). Columns and resources sit behind `RefCell`, so conflicting borrows panic with a message naming the type.
+**Why:** Simplest storage to get right, and cheap add/remove for live inspector edits. Requiring `Reflect` makes every component visible to the inspector and scene files. Fine at TCS scale (hundreds to low thousands of entities).
+**Approved by:** Wayne.
+**Revisit:** If a later game needs tens of thousands of entities with wide queries, swap in archetype storage behind the same `World` / `Query` API.
+
+### D-029: `unsafe` in ECS queries (2026-10-05)
+**Decision:** `crates/ecs/src/query.rs` allows `unsafe_code`. Fetching `&mut T` for a query creates each `&mut` from a raw pointer into the column, because safe Rust cannot hand out many `&mut` into one `Vec` in data-dependent order. The soundness argument is written at the top of that module. The `QueryData` / `QueryFilter` traits are sealed so outside code cannot add unsound implementations.
+**Check:** CI runs the ECS tests under Miri (`cargo miri test -p engine-ecs`) on every PR.
+**Rejected:** A closure-only API (`query.for_each(|e, (a, b)| ...)`) avoids `unsafe` but loses `for` loops, early `break`, and iterator adapters.

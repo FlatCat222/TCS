@@ -36,6 +36,8 @@ engine-app = { path = "crates/app" }
 
 # Third-party.
 anyhow = "1"
+# Reflection (D-025, D-027). Exact pin: upgraded on purpose with each Bevy release.
+bevy_reflect = { version = "=0.19.1", default-features = false, features = ["std", "glam"] }
 gilrs = "0.11"
 glam = { version = "0.32", features = ["serde"] }
 ron = "0.12"
