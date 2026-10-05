@@ -12,7 +12,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 
 | Folder | Package | Status | Purpose |
 |---|---|---|---|
-| `crates/core` | `engine-core` | Stub | Math re-exports, ids, handles, time, config, logging, profiling, errors |
+| `crates/core` | `engine-core` | Phase 0 done | Math re-exports, ids, handles, time, config, logging, profiling, errors |
 | `crates/platform` | `engine-platform` | Stub | Window, input, gamepad, filesystem, event loop |
 | `crates/ecs` | `engine-ecs` | Empty until Phase 1 | Own ECS |
 | `crates/scene` | `engine-scene` | Empty until Phase 1 | Transform hierarchy, spatial structures |
@@ -53,3 +53,17 @@ World positions are `f64`; render extraction converts them to camera-relative `f
 - `cargo build --workspace`, `cargo test --workspace`
 - CI (`.github/workflows/ci.yml`): fmt, clippy with warnings as errors, dependency rules, cargo-deny, build + test on Windows and Linux; macOS on `main` and manual dispatch (D-005).
 - Dev profile optimizes dependencies only (D-010).
+
+## engine-core
+
+| Module | What it provides |
+|---|---|
+| `math` | Re-export of `glam` (the one math library) |
+| `handle` | `Handle<T>`: a typed, generational, `Copy` id. `HandleAllocator<T>` issues and recycles them; stale handles are detectable. |
+| `time` | `FixedTimestep`: accumulates real frame time, reports how many fixed sim ticks to run, and gives the interpolation `alpha`. Pure arithmetic, no clock reads. `TimestepConfig` (default 60 Hz, max 8 ticks per frame). |
+| `config` | `load_ron`, `load_ron_or_default`, `parse_ron`, `ConfigError` (D-015) |
+| `log` | `log::init`: `tracing` subscriber to stderr plus `<app>.log`. `RUST_LOG` overrides the configured filter. |
+| `profiling` | `profile_scope!` (a `tracing` span), `frame_mark()`. Tracy via the `tracy` feature (D-014). |
+| `crash` | `install_panic_hook`: writes a crash log on any panic (D-017) |
+
+Error conventions are documented at the top of `crates/core/src/lib.rs`: `thiserror` enums in libraries, `anyhow` in binaries, panics only for bugs.
