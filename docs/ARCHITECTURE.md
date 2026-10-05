@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md`.
 
-**Current phase:** Phase 0 (Foundations), in progress.
+**Current phase:** Phase 0 (Foundations) complete as of 2026-10-05. Phase 1 (Vertical Slice) next.
 
 ---
 

@@ -131,8 +131,8 @@ cargo deny check
 
 | Phase | Focus | Status |
 |---|---|---|
-| 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Not started |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Not started |
+| 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Next |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, economy | Planned |
 
