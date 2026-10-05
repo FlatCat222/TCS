@@ -109,3 +109,11 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 
 ### D-026: Tracy viewer installed (2026-10-05)
 **Note:** Tracy viewer 0.14.1 (matching `tracy-client-sys` 0.30) is unzipped to `C:\Users\POS\Tools\tracy\`, outside the repo. If `tracing-tracy` is upgraded, check the Tracy version in `tracy-client-sys`'s `TracyVersion.hpp` and update the viewer to match.
+
+### Phase 0 acceptance (2026-10-05)
+All criteria from handoff section 9 met:
+- Window opens and closes cleanly (`shut down cleanly` logged on close).
+- Input events are logged: keys (including repeat), mouse buttons, and focus changes, checked by hand by Wayne. Gamepad translation is unit-tested but has not been tried with a physical controller yet.
+- The fixed-timestep loop runs with measurable timing: 60.0 fps and 60.0 ticks/s, 16.67 ms average frame, 0 dropped time, on the UHD 630 reference machine.
+- A Tracy zone is visible: `frame`, `sim_tick`, and `render` captured with Tracy 0.14.1 at about 60 per second (`sim_tick` about 1.8 µs).
+- CI green on Windows, Linux, and macOS (main, run 37385755263).

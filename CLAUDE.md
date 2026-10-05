@@ -13,7 +13,7 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 ## Current Phase
 
-**Phase 0: Foundations** (update this line as phases complete)
+**Phase 1: Vertical Slice** (update this line as phases complete). Phase 0 completed 2026-10-05.
 
 Do not build anything from a later phase. Build only what a client game needs now.
 
