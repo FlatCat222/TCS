@@ -1,0 +1,11 @@
+# About The Cursed Sea
+
+> Placeholder. This page will be expanded into a proper player-facing description as the game takes shape.
+
+**Operate a strangely modern wooden cargo ship across the Cursed Sea, keep the shipment intact, maintain the vessel, survive storms and skeletons, and make sure Jerry doesn't see you.**
+
+You are a lone crew member on a night voyage. The ship looks like something out of an old pirate movie, but it has cameras, an autopilot, and a boiler that needs looking after. Your job is to get the cargo across.
+
+Along the way you will keep the boiler healthy, watch the weather, keep the skeletons off the deck, and, if you see Jerry the fire dragon, turn the lights off.
+
+Nobody knows why the sea is like this. Everyone just deals with it.
