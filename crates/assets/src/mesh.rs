@@ -28,6 +28,11 @@ pub struct Vertex {
     pub _reserved: [u8; 3],
 }
 
+/// The raw bytes of a vertex slice, for uploading to a GPU.
+pub fn vertex_bytes(vertices: &[Vertex]) -> &[u8] {
+    bytemuck::cast_slice(vertices)
+}
+
 /// Axis-aligned bounding box in mesh space.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Aabb {

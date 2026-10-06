@@ -277,10 +277,7 @@ impl<G: Game> MainLoop<G> {
         tracing::info!(gpu = %gpu.describe(), "graphics ready");
         let presenter = Presenter::new(&gpu, surface, platform.window_size(), &settings.gpu);
         presenter.set_palette(&gpu, self.look.palette());
-        let mut renderer = WgpuRenderer::new(&gpu, settings.internal_resolution);
-        if let Err(e) = renderer.set_look(&self.look) {
-            tracing::error!("renderer rejected the look: {e}");
-        }
+        let renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
         Some(Graphics {
             gpu,
             presenter,

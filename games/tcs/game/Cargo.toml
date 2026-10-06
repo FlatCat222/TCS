@@ -16,9 +16,11 @@ tracy = ["engine-core/tracy"]
 [dependencies]
 anyhow.workspace = true
 engine-app.workspace = true
+engine-assets.workspace = true
 engine-core.workspace = true
 engine-platform.workspace = true
 engine-render-api.workspace = true
+serde.workspace = true
 tcs-sim.workspace = true
 
 [lints]

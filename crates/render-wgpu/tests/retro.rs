@@ -1,10 +1,19 @@
 //! GPU tests for the wgpu renderer. They skip on machines with no GPU and no
-//! software fallback adapter. Set ENGINE_GPU_BACKEND=gl to test the OpenGL path.
+//! software fallback adapter. Set ENGINE_GPU_BACKEND=gl to test the OpenGL
+//! path. Set UPDATE_GOLDEN=1 to rewrite golden images after an intended change.
 
-use engine_assets::Assets;
+use std::path::{Path, PathBuf};
+
+use engine_assets::{Assets, Mesh, MeshBuilder, mesh::cuboid};
+use engine_core::math::{Mat4, Quat, Vec3};
 use engine_presentation::{Gpu, readback};
-use engine_render_api::{RenderSnapshot, Renderer};
+use engine_render_api::look::fog_factor;
+use engine_render_api::{
+    Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, LookConfig, RenderSnapshot, Renderer,
+};
 use engine_render_wgpu::WgpuRenderer;
+
+const SIZE: (u32, u32) = (320, 180);
 
 fn gpu() -> Option<Gpu> {
     let gpu = Gpu::headless();
@@ -15,24 +24,39 @@ fn gpu() -> Option<Gpu> {
     gpu
 }
 
+fn fallback_look() -> Look {
+    Look::new(&LookConfig::fallback()).unwrap()
+}
+
+/// The real TCS look from `config/look.ron`.
+fn tcs_look() -> Look {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/look.ron");
+    let config: LookConfig = engine_core::config::load_ron(&path).unwrap();
+    Look::new(&config).unwrap()
+}
+
+fn render(gpu: &Gpu, look: &Look, snapshot: &RenderSnapshot, meshes: &Assets<Mesh>) -> Vec<u8> {
+    let mut renderer = WgpuRenderer::new(gpu, look, SIZE);
+    renderer.render(snapshot, meshes).unwrap();
+    readback::read_texture(gpu, renderer.frame_texture(), 1)
+}
+
 #[test]
 fn empty_scene_is_entirely_the_clear_color() {
     let Some(gpu) = gpu() else { return };
-    let mut renderer = WgpuRenderer::new(&gpu, (320, 180));
     let snapshot = RenderSnapshot {
-        clear_color: 7,
+        clear_color: 3,
         ..Default::default()
     };
-    renderer.render(&snapshot, &Assets::new()).unwrap();
-    let pixels = readback::read_texture(&gpu, renderer.frame_texture(), 1);
-    assert_eq!(pixels.len(), 320 * 180);
-    assert!(pixels.iter().all(|&p| p == 7));
+    let pixels = render(&gpu, &fallback_look(), &snapshot, &Assets::new());
+    assert_eq!(pixels.len(), (SIZE.0 * SIZE.1) as usize);
+    assert!(pixels.iter().all(|&p| p == 3));
 }
 
 #[test]
 fn internal_resolution_is_capped() {
     let Some(gpu) = gpu() else { return };
-    let mut renderer = WgpuRenderer::new(&gpu, (1920, 1080));
+    let mut renderer = WgpuRenderer::new(&gpu, &fallback_look(), (1920, 1080));
     assert_eq!(renderer.frame().1, (640, 360));
     renderer.set_internal_resolution(160, 90);
     assert_eq!(
@@ -45,7 +69,186 @@ fn internal_resolution_is_capped() {
 #[test]
 fn unknown_path_is_rejected() {
     let Some(gpu) = gpu() else { return };
-    let mut renderer = WgpuRenderer::new(&gpu, (320, 180));
+    let mut renderer = WgpuRenderer::new(&gpu, &fallback_look(), SIZE);
     assert!(renderer.set_path("retro").is_ok());
     assert!(renderer.set_path("raytraced").is_err());
+}
+
+/// The GPU retro path must produce the same palette index as the CPU
+/// reference (`Look::shade`) for every pixel of a camera-facing plane,
+/// across dithered ramp steps and all fog bands.
+#[test]
+fn matches_cpu_reference_on_a_facing_plane() {
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let wood = look.ramp_id("wood").unwrap();
+    let fog_color = 3;
+    let distance = 10.0;
+
+    let mut b = MeshBuilder::new();
+    let h = 500.0;
+    b.flat_quad(
+        Vec3::new(-h, -h, 0.0),
+        Vec3::new(h, -h, 0.0),
+        Vec3::new(h, h, 0.0),
+        Vec3::new(-h, h, 0.0),
+        wood,
+    );
+    let mut meshes = Assets::new();
+    let plane = meshes.insert(b.build().unwrap());
+
+    let lighting = Lighting {
+        ambient: 0.3,
+        // Light travels away from the camera, straight onto the plane:
+        // light = 0.3 + 0.4 = 0.7, so s = 0.3 * 5 = 1.5 (a dithered half step).
+        directional: Some(DirectionalLight {
+            direction: Vec3::NEG_Z,
+            intensity: 0.4,
+        }),
+    };
+    let fog = Fog {
+        start: 10.0,
+        end: 15.0,
+        color: fog_color,
+    };
+    let camera = Camera::default();
+    let snapshot = RenderSnapshot {
+        camera,
+        draws: vec![DrawItem {
+            mesh: plane,
+            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
+        }],
+        lighting,
+        fog,
+        clear_color: 0,
+    };
+    let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
+
+    let light = engine_render_api::look::light_level(Vec3::Z, &lighting);
+    let tan = (camera.fov_y / 2.0).tan();
+    let aspect = SIZE.0 as f32 / SIZE.1 as f32;
+    let mut mismatches = 0;
+    for y in 0..SIZE.1 {
+        for x in 0..SIZE.0 {
+            let ndc_x = 2.0 * (x as f32 + 0.5) / SIZE.0 as f32 - 1.0;
+            let ndc_y = 1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32;
+            let ray = Vec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0);
+            let dist = distance * ray.length();
+            let expected = look.shade(wood, light, fog_factor(dist, &fog), fog_color, x, y);
+            if gpu_pixels[(y * SIZE.0 + x) as usize] != expected {
+                mismatches += 1;
+            }
+        }
+    }
+    let total = SIZE.0 * SIZE.1;
+    eprintln!("CPU/GPU mismatches: {mismatches} of {total} pixels");
+    assert!(
+        mismatches * 200 <= total,
+        "{mismatches} of {total} pixels differ from the CPU reference (allowed 0.5%)"
+    );
+}
+
+/// A small scene compared against a stored golden frame.
+#[test]
+fn golden_cube_scene() {
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let mut meshes = Assets::new();
+    let wood = meshes.insert(cuboid(
+        Vec3::new(2.0, 2.0, 2.0),
+        look.ramp_id("wood").unwrap(),
+    ));
+    let lantern = meshes.insert(cuboid(Vec3::splat(0.4), look.ramp_id("lantern").unwrap()));
+    let snapshot = RenderSnapshot {
+        camera: Camera::default(),
+        draws: vec![
+            DrawItem {
+                mesh: wood,
+                model: Mat4::from_rotation_translation(
+                    Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),
+                    Vec3::new(-0.6, 0.0, -5.0),
+                ),
+            },
+            DrawItem {
+                mesh: lantern,
+                model: Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0)),
+            },
+        ],
+        lighting: Lighting::default(),
+        fog: Fog {
+            start: 4.0,
+            end: 9.0,
+            color: 2,
+        },
+        clear_color: 1,
+    };
+    let pixels = render(&gpu, &look, &snapshot, &meshes);
+    compare_golden("cube_scene", &pixels);
+}
+
+#[test]
+fn missing_meshes_are_skipped_and_unloaded_meshes_freed() {
+    let Some(gpu) = gpu() else { return };
+    let look = fallback_look();
+    let mut meshes = Assets::new();
+    let a = meshes.insert(cuboid(Vec3::ONE, 0));
+    let b = meshes.insert(cuboid(Vec3::ONE, 0));
+    let draw = |mesh| DrawItem {
+        mesh,
+        model: Mat4::from_translation(Vec3::new(0.0, 0.0, -5.0)),
+    };
+    let mut snapshot = RenderSnapshot {
+        draws: vec![draw(a), draw(b)],
+        ..Default::default()
+    };
+    let mut renderer = WgpuRenderer::new(&gpu, &look, SIZE);
+    renderer.render(&snapshot, &meshes).unwrap();
+    assert_eq!(renderer.gpu_mesh_count(), 2);
+
+    meshes.remove(b);
+    snapshot.draws = vec![draw(a), draw(b)];
+    renderer.render(&snapshot, &meshes).unwrap();
+    assert_eq!(
+        renderer.gpu_mesh_count(),
+        1,
+        "the unloaded mesh's GPU copy is freed"
+    );
+}
+
+// ---- Golden images -----------------------------------------------------------
+
+fn golden_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(format!("{name}.bin"))
+}
+
+/// Compares a palette-indexed frame with `tests/golden/<name>.bin`. Different
+/// GPUs rasterize triangle edges slightly differently, so up to 1% of pixels
+/// may differ. With `UPDATE_GOLDEN=1` the file is rewritten instead.
+fn compare_golden(name: &str, pixels: &[u8]) {
+    let path = golden_path(name);
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, pixels).unwrap();
+        eprintln!("updated golden {}", path.display());
+        return;
+    }
+    let golden = std::fs::read(&path).unwrap_or_else(|_| {
+        panic!(
+            "golden image {} is missing; run with UPDATE_GOLDEN=1 to create it",
+            path.display()
+        )
+    });
+    assert_eq!(golden.len(), pixels.len(), "golden image size changed");
+    let differing = golden.iter().zip(pixels).filter(|(a, b)| a != b).count();
+    eprintln!(
+        "golden {name}: {differing} of {} pixels differ",
+        pixels.len()
+    );
+    assert!(
+        differing * 100 <= pixels.len(),
+        "{differing} of {} pixels differ from golden {name} (allowed 1%)",
+        pixels.len()
+    );
 }
