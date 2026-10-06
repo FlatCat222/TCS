@@ -117,6 +117,10 @@ cargo test --workspace
 
 ### Run
 
+On Windows, **double-click `run.cmd`** in the repo root. It builds the game if needed (the first build takes a few minutes) and starts it. From a terminal: `.\run.cmd` (optimized, with developer tools), `.\run.cmd debug`, or `.\run.cmd ship` (no developer tools).
+
+With cargo directly, on any platform:
+
 ```sh
 cargo run -p tcs-game                    # The Cursed Sea
 cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
@@ -127,7 +131,7 @@ Right now this shows a temporary look-test scene: a placeholder ship on the nigh
 
 | Key | Action |
 |---|---|
-| **F1** | Open the inspector (developer builds): scene tree, component editing, performance, render path |
+| **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
 | **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
 
 Settings live in `config/`:
@@ -162,7 +166,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–6 of 9 done; the inspector (7) mostly built |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–7 of 9 done (through the inspector) |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
@@ -183,8 +187,8 @@ These are starting targets, measured as Phase 1 progresses.
 |---|---|---|
 | Frame rate, retro path | steady 60 fps | 60 fps on DX12 and OpenGL |
 | GPU time per frame, retro path on UHD 630 | 4 ms or less | not yet measured |
-| TCS game-owned memory (release build) | 64 MB or less | not yet measured (needs the counting allocator) |
-| Process total, GPU path | 250 MB or less | about 140–170 MB (DX12), about 80 MB (OpenGL) |
+| TCS game-owned memory (release build) | 64 MB or less | 1.2 MB (counting allocator, inspector Memory window) |
+| Process total, GPU path | 250 MB or less | 145–164 MB (DX12), 83–93 MB (OpenGL) |
 | Process total, software renderer path | 100 MB or less | no software renderer yet |
 | Raspberry Pi Zero, headless sim | steady ≥ 30 Hz, ≤ 64 MB, ≤ 10 s from intro to sea | builds for the Pi in CI; voyage runner not built yet |
 

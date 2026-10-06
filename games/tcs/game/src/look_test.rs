@@ -11,6 +11,7 @@ use engine_assets::mesh::cuboid;
 use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
 use engine_core::math::{Mat4, Quat, Vec3};
+use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
     Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot, Sky, Stars, Water,
@@ -145,7 +146,10 @@ impl LookTest {
         for (name, size, material, offset) in parts {
             let offset = Vec3::from(offset).as_dvec3();
             let part = spawn(&mut world, name, Transform::from_translation(offset));
-            let mesh = meshes.insert(cuboid(Vec3::from(size), ramp(material)));
+            let mesh = {
+                let _memory = memory::scope(Category::Meshes);
+                meshes.insert(cuboid(Vec3::from(size), ramp(material)))
+            };
             world.insert(part, MeshInstance { mesh });
             set_parent(&mut world, part, ship).expect("freshly spawned entities");
         }
@@ -297,6 +301,39 @@ mod tests {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/look_test.ron");
         let _: LookTestConfig = engine_core::config::load_ron(&path).unwrap();
+    }
+
+    /// Handoff section 13: no per-frame heap allocations in the sim or render
+    /// extraction. Uses the real counting allocator (installed by `main.rs`
+    /// in dev-tools builds), counting this thread's allocations under a
+    /// category nothing else uses, so tests on other threads don't interfere.
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn ticks_and_extraction_do_not_allocate_after_warm_up() {
+        use engine_render_api::LookConfig;
+        use tcs_sim::sea::{SeaStates, SeaStatesConfig};
+
+        let look = Look::new(&LookConfig::fallback()).unwrap();
+        let mut scene = LookTest::new(LookTestConfig::default(), &look);
+        let seas = SeaStates::new(&SeaStatesConfig::default()).unwrap();
+        let mut snapshot = RenderSnapshot::default();
+        let mut frame = |scene: &mut LookTest, i: u32| {
+            let t = f64::from(i) / 60.0;
+            scene.tick(t);
+            snapshot.clear();
+            scene.extract(0.5, t, seas.initial(), &mut snapshot);
+        };
+        for i in 0..10 {
+            frame(&mut scene, i);
+        }
+
+        let counted = || memory::snapshot().unwrap().get(Category::Audio).allocations;
+        let _audio = memory::scope(Category::Audio);
+        let before = counted();
+        for i in 10..250 {
+            frame(&mut scene, i);
+        }
+        assert_eq!(counted() - before, 0, "allocations in tick or extract");
     }
 
     #[test]

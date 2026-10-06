@@ -7,3 +7,6 @@
 *.ttf binary
 *.wav binary
 *.ogg binary
+
+# Windows batch files need CRLF: cmd.exe misreads some LF-only scripts.
+*.cmd text eol=crlf

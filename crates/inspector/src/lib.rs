@@ -22,7 +22,9 @@ use std::sync::Arc;
 
 use egui::epaint::{ClippedPrimitive, textures::TexturesDelta};
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
+use engine_core::memory::{self, Category, MemorySnapshot};
 use engine_ecs::{Entity, World};
+use engine_platform::memory::ProcessMemory;
 use engine_platform::winit::event::WindowEvent;
 use engine_platform::winit::window::Window;
 use engine_presentation::{Gpu, Overlay, OverlayTarget};
@@ -58,6 +60,10 @@ pub struct InspectorInput<'a> {
     pub render_paths: &'a [&'static str],
     pub active_path: &'static str,
     pub internal_resolution: (u32, u32),
+    /// Game-owned memory by category; `None` without the counting allocator.
+    pub memory: Option<MemorySnapshot>,
+    /// What the OS reports for the whole process (sampled once a second).
+    pub process_memory: Option<ProcessMemory>,
     /// The game's world, if it has one.
     pub world: Option<&'a mut World>,
 }
@@ -74,6 +80,10 @@ struct UiState {
     selected: Option<Entity>,
     frame_ms: Vec<f32>,
     next_frame: usize,
+    /// Allocations per second by category, from the last full second.
+    alloc_rates: [f64; Category::COUNT],
+    /// When the current one-second window started, and the counters then.
+    rate_window: Option<(std::time::Instant, MemorySnapshot)>,
 }
 
 /// One frame's tessellated UI, waiting to be drawn.
@@ -95,6 +105,7 @@ pub struct Inspector {
 
 impl Inspector {
     pub fn new(window: &Window) -> Self {
+        let _memory = memory::scope(Category::Tools);
         let ctx = egui::Context::default();
         let mut fonts = egui::FontDefinitions::empty();
         fonts.font_data.insert(
@@ -147,6 +158,7 @@ impl Inspector {
         if !self.open {
             return false;
         }
+        let _memory = memory::scope(Category::Tools);
         self.winit.on_window_event(window, event).consumed
     }
 
@@ -163,6 +175,7 @@ impl Inspector {
         if !self.open {
             return requests;
         }
+        let _memory = memory::scope(Category::Tools);
         let raw = self.winit.take_egui_input(window);
         let ui_state = &mut self.ui;
         let full = self.ctx.run_ui(raw, |ui| {
@@ -205,6 +218,7 @@ impl Overlay for Inspector {
         encoder: &mut wgpu::CommandEncoder,
         target: &OverlayTarget<'_>,
     ) -> Vec<wgpu::CommandBuffer> {
+        let _memory = memory::scope(Category::Tools);
         let Some(mut output) = self.output.take() else {
             return Vec::new();
         };

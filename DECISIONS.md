@@ -281,3 +281,23 @@ All thresholds and rates are in `config/app.ron` (`timestep.fallback`); `mode: N
 - **Builds:** `tcs-game`'s default `dev-tools` feature turns it on. Shipping builds use `--no-default-features`; CI lints that build and fails if `egui` or `engine-inspector` appears in its dependency tree.
 - **Licenses (Wayne):** egui's default fonts (`epaint_default_fonts`: OFL-1.1, Ubuntu-font-1.0) and its clipboard support (`arboard`, `clipboard-win`: BSL-1.0) are not on our license list, so both features are off. The inspector embeds **ProggyClean** (MIT, Tristan Grimmer; `crates/inspector/fonts/`, from github.com/bluescan/proggyfonts, `ProggyOriginal/ProggyClean.ttf`, commit `26a451f`) at its native 13 px. ProggyVector was rejected because it derives from Bitstream Vera. Roboto Mono was rejected because it is now OFL. No copy and paste in the inspector.
 **Verified:** on the UHD 630, both DX12 and OpenGL run at 60 fps with the inspector open. The render path switches live from the panel, and component edits apply live. Opening the inspector adds 0 ms of dropped time. A headless test runs the full UI over a scene, with every component kind going through the editor.
+
+### D-059: Counting allocator and memory measurement (2026-10-06)
+**Decision:** `engine_core::memory` counts game-owned memory by the handoff's budget categories (meshes, textures, audio, render, sim, other) plus **tools** (the inspector; not game-owned). Code marks what it allocates for with `memory::scope(Category::…)` (a guard; nests; per thread). Untagged allocations count as **other**. The app tags sim ticks as sim and graphics setup, rendering, and path switches as render; the inspector tags itself as tools; TCS tags its setup as sim and its meshes as meshes.
+- **`CountingAllocator`** (feature `alloc-stats`) wraps the system allocator. Each block gets a small header (`max(align, 8)` bytes) holding its category, so a free credits the category it was *allocated* in, on any thread. Counted sizes are the requested sizes, not including headers. This is the counting allocator D-009 anticipated: `crates/core/src/memory/counting.rs` allows `unsafe_code` locally and documents the safety argument, and CI runs its test under Miri. The game binary installs it only with `dev-tools` (on by default), so shipping builds use the plain system allocator and pay nothing.
+- **Process memory** (working set and committed, as the OS reports them) comes from `engine_platform::memory`, using the `memory-stats` crate (MIT/Apache; one small OS call; adds a second `windows-sys` version). It is sampled once a second with the timing report, and the `timing` log line now includes `working_set_mb` and `game_owned_mb`.
+- **Inspector Memory window:** current, peak, budget, and allocations per second for each category; game-owned total against 64 MiB; process working set against 250 MB.
+- **No per-frame allocations, tested:** with the real counting allocator, 240 ticks plus extractions of the look-test scene allocate nothing after warm-up (a test, verified to fail on a single injected allocation). Live, the sim category shows 0 allocations per second.
+
+**Measured (Intel UHD 630, release build, look-test scene, handoff section 13):**
+
+| Moment | DX12 working set | OpenGL working set | Game-owned |
+|---|---|---|---|
+| Startup | 144.7 MB | 83.4 MB | 1.2 MB |
+| After switching to the forward path | 163.4 MB | 93.2 MB | 1.1 MB |
+| After switching back to retro | 163.8 MB | 92.8 MB | 1.2 MB |
+
+All within budget: 250 MB process (GPU path) and 64 MB game-owned (also under the 16 MB "engine alone" target). After a path switch the driver keeps 10 to 20 MB it doesn't return. **Render-category churn:** about 170 allocations per frame (about 10,000 per second), almost all inside wgpu (command encoders, passes, views); our extraction allocates nothing. That is within the rule (which covers the sim and extraction), but it is recorded here to revisit if it ever shows in a profile. The inspector itself makes about 30,000 allocations per second while open (tools; excluded).
+
+### D-060: Launcher script (2026-10-06)
+**Decision (Wayne asked for a way to launch the game):** `run.cmd` at the repo root builds if needed and starts TCS: double-click it, or run `run` (optimized, with developer tools), `run debug`, or `run ship` (no developer tools). On failure it pauses and points to the logs folder. `.gitattributes` checks out `*.cmd` with CRLF, because cmd.exe misreads some LF-only batch files.

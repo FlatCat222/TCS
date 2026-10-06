@@ -1,7 +1,10 @@
 //! The inspector's windows: performance and rendering, and the scene.
 
 use bevy_reflect::TypePath;
+use std::time::Instant;
+
 use egui::{Color32, Context, Pos2, Sense, Stroke, Ui, Vec2};
+use engine_core::memory::{Category, GAME_BUDGET, MemorySnapshot};
 use engine_ecs::{Entity, World};
 use engine_scene::{Children, GlobalTransform, Name, Parent, PreviousGlobalTransform};
 
@@ -20,6 +23,11 @@ pub(crate) fn show(
         .default_pos([12.0, 12.0])
         .resizable(false)
         .show(ctx, |ui| performance(ui, state, input, requests));
+
+    egui::Window::new("Memory")
+        .default_pos([380.0, 12.0])
+        .resizable(false)
+        .show(ctx, |ui| memory_panel(ui, state, input));
 
     egui::Window::new("Scene")
         .default_pos([12.0, 300.0])
@@ -76,6 +84,98 @@ fn performance(ui: &mut Ui, state: &UiState, input: &InspectorInput<'_>, request
             }
         }
     });
+}
+
+/// Game-owned memory by category against the handoff budgets (section 13),
+/// and what the OS reports for the whole process.
+fn memory_panel(ui: &mut Ui, state: &mut UiState, input: &InspectorInput<'_>) {
+    let Some(snapshot) = input.memory else {
+        ui.label("Counting allocator not installed");
+        ui.label("(build with the dev-tools feature).");
+        process_rows(ui, input);
+        return;
+    };
+    update_alloc_rates(state, &snapshot, Instant::now());
+
+    egui::Grid::new("memory")
+        .num_columns(5)
+        .striped(true)
+        .show(ui, |ui| {
+            for heading in ["", "now", "peak", "budget", "allocs/s"] {
+                ui.label(heading);
+            }
+            ui.end_row();
+            for category in Category::ALL {
+                let stats = snapshot.get(category);
+                ui.label(category.name());
+                let now = bytes(stats.current);
+                match category.budget() {
+                    Some(budget) if stats.current > budget => {
+                        ui.colored_label(Color32::LIGHT_RED, now);
+                    }
+                    _ => {
+                        ui.label(now);
+                    }
+                }
+                ui.label(bytes(stats.peak));
+                ui.label(category.budget().map_or("-".to_owned(), bytes));
+                ui.label(format!("{:.0}", state.alloc_rates[category as usize]));
+                ui.end_row();
+            }
+        });
+    ui.separator();
+    let game = snapshot.game_owned();
+    let text = format!("game-owned {} of {}", bytes(game), bytes(GAME_BUDGET));
+    if game > GAME_BUDGET {
+        ui.colored_label(Color32::LIGHT_RED, text);
+    } else {
+        ui.label(text);
+    }
+    process_rows(ui, input);
+}
+
+fn process_rows(ui: &mut Ui, input: &InspectorInput<'_>) {
+    match input.process_memory {
+        Some(p) => {
+            ui.label(format!(
+                "process working set {} (budget 250 MB)",
+                bytes(p.working_set)
+            ));
+            ui.label(format!("process committed {}", bytes(p.committed)));
+        }
+        None => {
+            ui.label("process memory not reported yet");
+        }
+    }
+}
+
+/// Recomputes allocations per second once a full second has passed.
+fn update_alloc_rates(state: &mut UiState, snapshot: &MemorySnapshot, now: Instant) {
+    let Some((start, then)) = state.rate_window else {
+        state.rate_window = Some((now, *snapshot));
+        return;
+    };
+    let seconds = now.duration_since(start).as_secs_f64();
+    if seconds < 1.0 {
+        return;
+    }
+    for category in Category::ALL {
+        let i = category as usize;
+        let count = snapshot.categories[i].allocations - then.categories[i].allocations;
+        state.alloc_rates[i] = count as f64 / seconds;
+    }
+    state.rate_window = Some((now, *snapshot));
+}
+
+/// Bytes with a unit that keeps small numbers readable.
+fn bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b < KIB * KIB {
+        format!("{:.1} KiB", b / KIB)
+    } else {
+        format!("{:.2} MiB", b / (KIB * KIB))
+    }
 }
 
 /// The last few seconds of frame times, oldest on the left, with a line at
@@ -269,6 +369,7 @@ mod tests {
             selected: Some(part),
             frame_ms: vec![16.7; crate::HISTORY],
             next_frame: 0,
+            ..UiState::default()
         };
         for _ in 0..2 {
             let mut requests = Requests::default();
@@ -278,6 +379,11 @@ mod tests {
                 render_paths: &["retro", "forward"],
                 active_path: "retro",
                 internal_resolution: (320, 180),
+                memory: Some(MemorySnapshot::default()),
+                process_memory: Some(engine_platform::memory::ProcessMemory {
+                    working_set: 100 << 20,
+                    committed: 200 << 20,
+                }),
                 world: Some(&mut world),
             };
             let output = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -303,6 +409,35 @@ mod tests {
             "Handle<Mesh>"
         );
         assert_eq!(short_name("f32"), "f32");
+    }
+
+    #[test]
+    fn allocation_rates_cover_whole_seconds() {
+        let mut state = UiState::default();
+        let start = Instant::now();
+        let mut snapshot = MemorySnapshot::default();
+        update_alloc_rates(&mut state, &snapshot, start);
+
+        snapshot.categories[Category::Sim as usize].allocations = 30;
+        update_alloc_rates(
+            &mut state,
+            &snapshot,
+            start + std::time::Duration::from_millis(500),
+        );
+        assert_eq!(
+            state.alloc_rates,
+            [0.0; Category::COUNT],
+            "not a full second yet"
+        );
+
+        snapshot.categories[Category::Sim as usize].allocations = 120;
+        update_alloc_rates(
+            &mut state,
+            &snapshot,
+            start + std::time::Duration::from_secs(2),
+        );
+        assert_eq!(state.alloc_rates[Category::Sim as usize], 60.0);
+        assert_eq!(state.alloc_rates[Category::Meshes as usize], 0.0);
     }
 
     #[test]

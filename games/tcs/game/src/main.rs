@@ -4,6 +4,7 @@ mod look_test;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
+use engine_core::memory::{self, Category};
 use engine_ecs::World;
 use engine_platform::InputState;
 use engine_render_api::RenderSnapshot;
@@ -21,6 +22,7 @@ struct Tcs {
 
 impl Tcs {
     fn new(ctx: &AppContext) -> anyhow::Result<Self> {
+        let _memory = memory::scope(Category::Sim);
         let seas: SeaStatesConfig = ctx.load_config("sea_states.ron")?;
         let seas = SeaStates::new(&seas)?;
         tracing::info!(sea_state = %seas.initial().name, "sea");
@@ -55,6 +57,12 @@ impl Game for Tcs {
         Some(self.scene.world_mut())
     }
 }
+
+/// Counts game-owned memory by category for the inspector (developer builds
+/// only, D-059).
+#[cfg(feature = "dev-tools")]
+#[global_allocator]
+static ALLOC: memory::CountingAllocator = memory::CountingAllocator;
 
 fn main() -> anyhow::Result<()> {
     let info = AppInfo {
