@@ -27,7 +27,11 @@
 //!   current category is a `const`-initialized thread-local `Cell` with no
 //!   destructor, so neither allocates or re-enters the allocator.
 //!
-//! CI runs this module's test under Miri.
+//! CI runs this module's test under Miri with **Tree Borrows**
+//! (`-Zmiri-tree-borrows`). Reading the header goes just outside the range
+//! of the pointer the caller hands back (a `Box` or `Vec` pointer is retagged
+//! for its own bytes only). Stacked Borrows rejects that; Tree Borrows, the
+//! newer aliasing model, allows it, like other `container_of`-style code.
 
 #![allow(unsafe_code)]
 

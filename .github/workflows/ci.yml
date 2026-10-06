@@ -65,7 +65,12 @@ jobs:
           components: miri
       - uses: Swatinem/rust-cache@v2
       - run: cargo miri test -p engine-ecs
+      # The allocator reads its header just before the pointer it was handed
+      # (out of that pointer's range). Tree Borrows permits this pattern;
+      # Stacked Borrows does not (D-059).
       - run: cargo miri test -p engine-core --features alloc-stats --test counting_alloc
+        env:
+          MIRIFLAGS: -Zmiri-tree-borrows
 
   build-test:
     name: build + test (${{ matrix.os }})
