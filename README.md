@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. The design is set, and the engine and greybox are being built. Nothing here is playable yet.
+> **Status:** Pre-production, Phase 1 (vertical slice) in progress. The engine renders the retro look in 3D: a night sea with waves out to the horizon, a banded sky with stars, and a placeholder ship. There is no gameplay yet; the walkable greybox ship comes next.
 
 ---
 
@@ -11,7 +11,7 @@ A first-person strategy and survival game about operating a strangely modern woo
 This repository holds two things:
 
 1. **The engine:** a reusable, native game engine written in Rust, with no dependency on any existing game engine. It is built only as far as its client games need, but structured so it can support other games later.
-2. **The Cursed Sea (TCS):** the first game built on the engine. You are a lone crew member on a night voyage, keeping the boiler healthy, the cargo safe, and the skeletons off the deck, and making sure Jerry the fire dragon never sees you.
+2. **The Cursed Sea (TCS):** the first game built on the engine. You are a lone crew member on a night voyage, keeping the boiler healthy, the cargo safe, and the skeletons off the deck, and making sure Jerry the fire dragon never sees you. Deliver enough cargo intact and you move on to the next delivery; the nights never end, and each one is harder.
 
 For the player-facing description of the game, see [`ABOUT.md`](ABOUT.md).
 
@@ -26,6 +26,8 @@ For the player-facing description of the game, see [`ABOUT.md`](ABOUT.md).
 | [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md) | Engine architecture, phases, budgets, and working rules (the source of truth for technology) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Living description of the engine as it is actually built |
 | [`DECISIONS.md`](DECISIONS.md) | Running log of technical decisions and assumptions |
+| [`CLAUDE.md`](CLAUDE.md) | Working rules and commands for Claude Code sessions |
+| [`docs/spikes/`](docs/spikes/) | Short technical investigations (for example, choosing the reflection library) |
 
 If the design document and the engine handoff disagree about game design, the design document wins. If they disagree about technology, the handoff wins.
 
@@ -34,8 +36,9 @@ If the design document and the engine handoff disagree about game design, the de
 ## Goals
 
 - **A real, reusable engine.** Good enough for commercial use, structured in layers with strict one-way dependencies.
-- **Runs on a lot of hardware.** The reference target is Intel UHD 630-class integrated graphics, with a CPU software renderer planned as a fallback for machines where the GPU path can't run.
+- **Runs on anything, like Doom.** The reference target is Intel UHD 630-class integrated graphics. The engine falls back instead of crashing: through graphics backends (DX12 / Vulkan / Metal, then OpenGL), from 60 to 30 simulation ticks per second on weak devices, and later to a CPU software renderer. The original Raspberry Pi Zero is a stress target for the headless simulation.
 - **Swappable renderers.** Both the renderer implementation and the render path (the look) can be switched live while the game runs.
+- **Multiplayer-ready architecture.** Host-authoritative from the start, even though TCS is single-player.
 - **An explorer.** An in-game inspector with a scene tree, component inspector, and performance and memory panels.
 - **Build only what the games need.** TCS is the first client, and a small second test project keeps the engine from becoming TCS-shaped.
 
@@ -47,8 +50,10 @@ If the design document and the engine handoff disagree about game design, the de
 - **Windowing and input:** `winit`, `gilrs` for gamepads
 - **Graphics:** `wgpu` (Vulkan, Metal, DX12, OpenGL), shaders in WGSL
 - **Math:** `glam`
-- **Developer tools:** `egui` for the inspector, `tracing` with Tracy for profiling
-- **Own implementations:** the ECS and the render boundary
+- **Reflection:** `bevy_reflect`, used standalone (powers the inspector and, later, scene files)
+- **Data:** `serde` with `ron` (config files) and `postcard` (binary assets)
+- **Developer tools:** `tracing` with Tracy for profiling; `egui` for the inspector (next)
+- **Own implementations:** the ECS, the render boundary, and the retro look
 - **Planned:** `kira` for audio, `rapier` for physics, `steamworks` for Steam
 
 The full dependency list, the reasoning behind it, and the license policy are in [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md).
@@ -58,7 +63,7 @@ The full dependency list, the reasoning behind it, and the license policy are in
 ## Repository Layout
 
 ```
-engine/
+(repo root)
 ├── Cargo.toml              Workspace root
 ├── deny.toml               License and advisory rules (cargo-deny)
 ├── DECISIONS.md            Decision log
@@ -79,9 +84,11 @@ engine/
 │   ├── tcs/
 │   │   ├── sim/            Headless simulation (no platform or GPU code)
 │   │   └── game/           The TCS executable
-│   └── testbed/            Small second project that uses the engine without TCS code
-└── tools/                  Headless voyage runner, light baker, asset tools (later)
+│   └── testbed/            Small second project without TCS code (not yet created)
+└── tools/                  CI scripts now; headless voyage runner and asset tools later
 ```
+
+The inspector crate is still empty, and `games/testbed` doesn't exist yet; both are later Phase 1 items. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes what each crate contains today.
 
 ### Dependency rules
 
@@ -97,8 +104,9 @@ engine/
 ### Requirements
 
 - A current stable Rust toolchain (install with [rustup](https://rustup.rs))
-- A graphics driver with Vulkan, Metal, DX12, or OpenGL 3.3-level support
-- On Linux, the usual windowing development packages for your distribution (X11 or Wayland)
+- A graphics driver with DX12, Vulkan, Metal, or OpenGL 3.3 / OpenGL ES 3.0 support
+- On Windows, the Visual Studio C++ build tools (for the MSVC linker)
+- On Linux, the usual windowing development packages for your distribution (X11 or Wayland), plus `libudev-dev` for gamepads
 
 ### Build and test
 
@@ -114,16 +122,36 @@ cargo run -p tcs-game                    # The Cursed Sea
 cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
 ```
 
-Settings live in `config/`. Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
+Right now this shows a temporary look-test scene: a placeholder ship on the night sea under the stars, with a fixed camera.
+
+| Key | Action |
+|---|---|
+| **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
+
+Settings live in `config/`:
+
+| File | What you can change |
+|---|---|
+| `app.ron` | Window, graphics backend and vsync, internal resolution, tick rate and its fallback, water detail, logging |
+| `look.ron` | The palette, material ramps, dither strength, fog bands |
+| `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
+| `look_test.ron` | The temporary scene: camera, moonlight, ship roll, sky gradient, stars |
+
+Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
+
+If the game won't start on a machine, `cargo run -p engine-presentation --example gpu_probe` reports which graphics backends work there.
 
 ### Checks used in CI
 
 ```sh
 cargo fmt --check
-cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check
+bash tools/check-deps.sh
 ```
+
+CI also runs the ECS tests under Miri, GPU tests on software renderers, and a build of the simulation for the Raspberry Pi Zero.
 
 ---
 
@@ -132,7 +160,7 @@ cargo deny check
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Next |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–6 of 9 done (everything up to live render-path switching) |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
@@ -147,14 +175,16 @@ Phase 1 exists to answer four feel questions about the game before more is built
 
 ## Performance and Memory Targets
 
-These are starting targets, to be measured in Phase 1.
+These are starting targets, measured as Phase 1 progresses.
 
-| Target | Budget |
-|---|---|
-| GPU time per frame, retro path on UHD 630 | 4 ms or less |
-| TCS game-owned memory (release build) | 64 MB or less |
-| Process total, GPU path | 250 MB or less |
-| Process total, software renderer path | 100 MB or less |
+| Target | Budget | Measured so far (UHD 630, look-test scene) |
+|---|---|---|
+| Frame rate, retro path | steady 60 fps | 60 fps on DX12 and OpenGL |
+| GPU time per frame, retro path on UHD 630 | 4 ms or less | not yet measured |
+| TCS game-owned memory (release build) | 64 MB or less | not yet measured (needs the counting allocator) |
+| Process total, GPU path | 250 MB or less | about 140–170 MB (DX12), about 80 MB (OpenGL) |
+| Process total, software renderer path | 100 MB or less | no software renderer yet |
+| Raspberry Pi Zero, headless sim | steady ≥ 30 Hz, ≤ 64 MB, ≤ 10 s from intro to sea | builds for the Pi in CI; voyage runner not built yet |
 
 Details and the full breakdown are in section 13 of [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md).
 
@@ -166,6 +196,7 @@ Details and the full breakdown are in section 13 of [`ENGINE_HANDOFF.md`](ENGINE
 - **Strategy comes first.** The game is about decisions, not constant scares.
 - **Simulation is separate from rendering.** Whole voyages can be tested without drawing a pixel.
 - **Every feel-related number is a config value,** not a hard-coded constant.
+- **Runs on anything.** Fall back rather than crash; developer tools cost nothing in normal play.
 - **Permissive licenses only** for dependencies (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL.
 
 ---

@@ -90,6 +90,7 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 ### D-021: Frame limiter (2026-10-05)
 **Decision:** Until a vsync'd renderer exists, the platform loop caps frames at `window.frame_limit_hz` (default 60) using `ControlFlow::WaitUntil`. `0` means uncapped.
 **Why:** Without a GPU surface there is no vsync, and an uncapped empty loop spins a CPU core at 100%.
+**Note:** Still applies with the GPU renderer; with vsync on, presentation also paces frames.
 
 ### D-022: App config file (2026-10-05)
 **Decision:** Engine-level settings (log filter, window, timestep) live in `config/app.ron` as `engine_app::AppConfig`. Game tunables get their own files, loaded with `AppContext::load_config`.
@@ -103,6 +104,7 @@ Budget misses (ENGINE_HANDOFF.md section 13) are recorded here too, with the rea
 
 ### D-025: Reflection library (2026-10-05)
 **Decision:** `bevy_reflect` 0.19 (standalone, `default-features = false`, features `std` and `glam`), re-exported from `engine-core` as `engine_core::reflect` when Phase 1 first needs it. To match it, the workspace pins **`glam` to 0.32** (was 0.34).
+**Update:** The re-export was dropped; crates that define components depend on `bevy_reflect` directly (D-027).
 **Why:** In the spike it covered every need (field listing, edit by path, RON round-trip, create by type name, glam types) with no custom code. `facet` lacks glam support, a RON format, and a type registry, and needs `unsafe` for manual impls. A custom derive would cost 1 to 2 days plus ongoing edge cases. Full comparison: `docs/spikes/reflection.md`.
 **Cost:** glam upgrades follow `bevy_reflect` releases (about every four months), and each upgrade may bring API changes. We pin the exact version and upgrade on purpose.
 **Approved by:** Wayne.
@@ -209,6 +211,7 @@ All thresholds and rates are in `config/app.ron` (`timestep.fallback`); `mode: N
 **Why sim load:** it measures what the fallback actually relieves. Slow rendering is handled by the renderer fallbacks (D-042); a frame so slow that time is dropped also triggers the fallback.
 **Default logging is now quiet** (D-041): `filter: "info"`; developers use `RUST_LOG=info,input=debug`.
 **Pi Zero CI** (D-037): a job builds `tcs-sim` for `arm-unknown-linux-gnueabihf` on every PR.
+**Update:** Dropped time no longer triggers an immediate fallback; see D-055.
 
 ### D-046: GPU backend order and the driver crash guard (2026-10-06)
 **Finding:** On the development machine (Intel UHD 630, driver 27.20.100.9664), the **Vulkan driver crashes the process** (access violation) while wgpu creates a device, with any limits. DX12 and OpenGL work. A crash inside a driver cannot be caught, so the fallback chain alone cannot protect against it.

@@ -1,42 +1,50 @@
 # Architecture
 
-How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md`.
+How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 0 (Foundations) complete as of 2026-10-05. Phase 1 (Vertical Slice) next.
+**Current phase:** Phase 1 (Vertical Slice). Items 1 to 6 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), and a second render path with live switching. Next: the inspector (item 7), the TCS greybox (item 8), and the testbed (item 9).
 
 ---
 
 ## Workspace
 
-One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D-002).
+One Cargo workspace at the repo root. Engine package names carry an `engine-` prefix (D-002).
 
 | Folder | Package | Status | Purpose |
 |---|---|---|---|
-| `crates/core` | `engine-core` | Phase 0 done | Math re-exports, ids, handles, time, config, logging, profiling, errors |
-| `crates/platform` | `engine-platform` | Phase 0 done | Window, input, gamepad, filesystem, event loop |
-| `crates/ecs` | `engine-ecs` | Built (Phase 1) | Own ECS |
-| `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
-| `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed handles, loaders, versioned formats (CPU only) |
-| `crates/render-api` | `engine-render-api` | Built (Phase 1) | `RenderSnapshot`, `Renderer` trait, look definition |
-| `crates/render-wgpu` | `engine-render-wgpu` | Retro and forward paths, live switching | wgpu renderer and render paths |
-| `crates/presentation` | `engine-presentation` | Built (Phase 1) | Integer-scaled blit to the window |
-| `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
-| `crates/app` | `engine-app` | Phase 0 done | Main loop, fixed timestep, renderer switching |
+| `crates/core` | `engine-core` | Built | Math, handles, time and tick-rate fallback, config, logging, profiling, crash log, the wave function |
+| `crates/platform` | `engine-platform` | Built | Window, input, gamepad, filesystem locations, event loop |
+| `crates/ecs` | `engine-ecs` | Built | Own ECS: sparse sets, tuple queries, resources, reflection |
+| `crates/scene` | `engine-scene` | Built | Transform hierarchy, propagation, spatial-index hook |
+| `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed asset store, compact meshes, procedural shapes, versioned format |
+| `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules |
+| `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths | wgpu renderer |
+| `crates/presentation` | `engine-presentation` | Built | GPU setup with fallbacks, window surface, palette and color blits |
+| `crates/inspector` | `engine-inspector` | Empty (item 7) | egui explorer |
+| `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics, render-path switching |
 | `games/tcs/sim` | `tcs-sim` | Sim clock and sea states | Headless TCS simulation |
-| `games/tcs/game` | `tcs-game` (bin `tcs`) | Opens the window, runs the loop | TCS executable |
+| `games/tcs/game` | `tcs-game` (bin `tcs`) | Temporary look-test scene | TCS executable |
+| `tools/` | (scripts) | `check-deps.sh` | Dependency-rule check used by CI |
 
-## Dependency graph (current)
+`games/testbed` (item 9) does not exist yet.
+
+## Dependency graph
 
 ```
-tcs-game        ──► engine-app, engine-platform, engine-core, tcs-sim
-engine-app      ──► engine-platform, engine-core
-engine-platform ──► engine-core   (+ winit, gilrs)
-tcs-sim         ──► engine-core
-
-engine-ecs, engine-assets, engine-render-api,
-engine-presentation, engine-inspector ──► engine-core
-engine-scene ──► engine-ecs, engine-core
-engine-render-wgpu ──► engine-render-api, engine-core
+tcs-game            ──► engine-app, engine-assets, engine-core, engine-platform,
+                        engine-render-api, tcs-sim
+engine-app          ──► engine-assets, engine-core, engine-platform,
+                        engine-presentation, engine-render-api, engine-render-wgpu
+engine-render-wgpu  ──► engine-assets, engine-core, engine-presentation,
+                        engine-render-api (+ wgpu, bytemuck)
+engine-presentation ──► engine-core, engine-render-api (+ wgpu, pollster, bytemuck)
+engine-platform     ──► engine-core (+ winit, gilrs)
+engine-render-api   ──► engine-assets, engine-core
+engine-scene        ──► engine-ecs, engine-core (+ bevy_reflect)
+engine-ecs          ──► engine-core (+ bevy_reflect)
+engine-assets       ──► engine-core (+ postcard, bytemuck)
+tcs-sim             ──► engine-core
+engine-core         ──► glam, serde, ron, tracing (+ tracing-tracy behind a feature)
 ```
 
 Rules (checked in CI by `tools/check-deps.sh`, D-008):
@@ -45,117 +53,129 @@ Rules (checked in CI by `tools/check-deps.sh`, D-008):
 - `engine-core`, `engine-ecs`, `engine-scene`, `engine-assets`, `engine-render-api`, and `tcs-sim` have no GPU, windowing, or platform dependencies.
 - `tcs-sim` depends only on `engine-core` (and optionally `engine-ecs`).
 
+## Frame flow
+
+`engine-app` each frame:
+1. Advance `FixedTimestep` by the real elapsed time; run `Game::tick(dt)` that many times (60 Hz, falling back to 30 Hz live, D-040).
+2. `snapshot.clear()`, then `Game::extract(alpha, &mut snapshot)`: the game describes the frame as plain data.
+3. `renderer.render(&snapshot, game.meshes())`.
+4. `presenter.present(renderer.frame())`.
+
+Graphics are created when the window exists. Without any usable GPU the sim keeps running unrendered. **F2** cycles render paths live.
+
 ## Coordinates
 
-World positions are `f64`; render extraction converts them to camera-relative `f32` (D-004). Nothing implements this yet.
+World positions are `f64` (`engine-scene` `Transform`, camera `world_position`). Everything handed to the GPU is camera-relative `f32`: `GlobalTransform::relative_matrix(camera_pos)` for meshes, and the water origin and wave phases are folded in `f64` on the CPU (D-004, D-050).
 
-## Build and CI
-
-- `cargo build --workspace`, `cargo test --workspace`
-- CI (`.github/workflows/ci.yml`): fmt, clippy with warnings as errors, dependency rules, cargo-deny, build + test on Windows and Linux; macOS on `main` and manual dispatch (D-005).
-- Dev profile optimizes dependencies only (D-010).
+---
 
 ## engine-core
 
 | Module | What it provides |
 |---|---|
-| `math` | Re-export of `glam` 0.32 (the one math library; version pinned by D-025) |
-| `handle` | `Handle<T>`: a typed, generational, `Copy` id. `HandleAllocator<T>` issues and recycles them; stale handles are detectable. |
-| `time` | `FixedTimestep`: accumulates real frame time, reports how many fixed sim ticks to run, gives the interpolation `alpha`, and changes rate live (`set_tick_rate`). `TickRateGovernor`: the automatic 60 to 30 Hz fallback and recovery (D-040, D-045). `TimestepConfig`: rates, mode (Auto, Normal, Fallback), max 8 ticks per frame, fallback thresholds. Pure arithmetic, no clock reads. |
-| `waves` | The wave function (D-050): `WaveSet` of up to 4 sine waves, `height(x, z, t)`, and `gpu_params` for precision-safe GPU evaluation. Shared by the sim and the renderer. |
-| `config` | `load_ron`, `load_ron_or_default`, `parse_ron`, `ConfigError` (D-015) |
-| `log` | `log::init`: `tracing` subscriber to stderr plus `<app>.log`. `RUST_LOG` overrides the configured filter. |
-| `profiling` | `profile_scope!` (a `tracing` span), `frame_mark()`. Tracy via the `tracy` feature (D-014). |
+| `math` | Re-export of `glam` 0.32 (version pinned to match `bevy_reflect`, D-025) |
+| `handle` | `Handle<T>` (typed, generational, `Copy`) and `HandleAllocator<T>` |
+| `time` | `FixedTimestep` (accumulator, interpolation `alpha`, live `set_tick_rate`); `TickRateGovernor` (automatic 60/30 Hz fallback; ignores single stalls, D-045, D-055); `TimestepConfig` (rates, mode Auto/Normal/Fallback, thresholds) |
+| `waves` | The wave function (D-050): `WaveSet` of up to 4 directional sine waves, `height(x, z, t)`, `gpu_params` for precision-safe GPU evaluation. Shared by the sim and both render paths. |
+| `config` | `load_ron`, `load_ron_or_default`, `parse_ron` (tolerates a UTF-8 byte-order mark), `ConfigError` (D-015) |
+| `log` | `log::init`: `tracing` to stderr and `<app>.log`; `RUST_LOG` overrides; the filter applies to log output only, so Tracy sees every zone |
+| `profiling` | `profile_scope!`, `frame_mark()`; Tracy through the `tracy` feature (D-014) |
 | `crash` | `install_panic_hook`: writes a crash log on any panic (D-017) |
 
-Error conventions are documented at the top of `crates/core/src/lib.rs`: `thiserror` enums in libraries, `anyhow` in binaries, panics only for bugs.
+Error conventions (top of `crates/core/src/lib.rs`): `thiserror` enums in libraries, `anyhow` in binaries, panics only for bugs.
 
 ## engine-platform
 
-The only engine crate that talks to `winit` (0.30) and `gilrs` directly.
-
-- `run(title, &WindowConfig, impl PlatformApp)` owns the event loop. It creates the window on `resumed`, translates OS events into `InputEvent`s, polls gamepads once per loop iteration, and calls `PlatformApp::frame` on each redraw. Frames are capped by `frame_limit_hz` until a vsync'd renderer exists (D-021).
-- `PlatformApp` callbacks: `started`, `input_event`, `frame`, `resized`, `close_requested` (default: exit), `exiting`. Each gets a `Platform` view (input state, window size, title, `exit()`).
-- `InputState` tracks held keys, mouse buttons, and gamepad buttons and axes, plus per-frame mouse and wheel deltas. Focus loss releases all keys so none stick (D-023 covers per-frame deltas).
+The only engine crate that uses `winit` (0.30) and `gilrs` directly.
+- `run(title, &WindowConfig, impl PlatformApp)` owns the event loop, translates OS events to `InputEvent`s, polls gamepads, and calls `PlatformApp::frame` per redraw (frame cap `frame_limit_hz`, D-021).
+- `Platform` gives callbacks the input state, window size, title, `exit()`, and `window_target()` (a `WindowTarget` for GPU surface creation; no `winit` types leak upward).
+- `InputState`: held keys, mouse and gamepad buttons, gamepad axes, per-frame mouse and wheel deltas (D-023). Focus loss releases all keys.
 - `paths::user_data_dir`, `paths::find_config_dir` (D-020).
-
-## engine-app
-
-- `run(AppInfo, make_game)` does startup in order: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep), start logging, install the crash hook, build the game, and run the platform loop.
-- The main loop (each frame): advance `FixedTimestep` by real elapsed time, call `Game::tick(dt)` that many times, call `Game::render(alpha)`, mark the Tracy frame. The `TickRateGovernor` sees each frame's tick cost and switches the rate when needed. Tracy zones: `frame`, `sim_tick`, `render`.
-- `TimingStats` logs fps, frame time (average and max), ticks per second, tick cost (average and max), and dropped time once per second under the `timing` log target.
-- Input events are logged under the `input` target (`debug`; mouse motion at `trace`), off by default; enable with `RUST_LOG=info,input=debug`.
-
-## Running
-
-```sh
-cargo run -p tcs-game                    # TCS (Phase 0: an empty window and the sim clock)
-cargo run -p tcs-game --features tracy   # same, streaming zones to the Tracy viewer
-```
-
-Logs: `%LOCALAPPDATA%\TCS\logs\TCS.log` on Windows (see D-020 for other OSes). Crash logs: `...\TCS\crashes\`.
-
-## Reflection
-
-Chosen: `bevy_reflect` 0.19 (D-025, spike in `docs/spikes/reflection.md`). Not yet a dependency: it is added to `engine-core` and re-exported as `engine_core::reflect` when the Phase 1 ECS and inspector need it.
 
 ## engine-ecs
 
-Own ECS (D-028). `World` holds:
-- **Entities:** generational `Entity` ids from `HandleAllocator`. Despawn removes every component; stale ids fail every lookup.
-- **Columns:** one `SparseSet<T>` per component type behind a `RefCell`. `sparse[entity.index]` gives a dense slot; `entities` and `data` are packed, and removal swap-removes.
-- **Resources:** one value per type behind a `RefCell`.
-- **Type registry:** a `bevy_reflect::TypeRegistry`, filled automatically on a component type's first insert.
+Own ECS (D-028). `World` holds generational entities, one `SparseSet<T>` column per component type behind a `RefCell`, resources by type, and a `bevy_reflect` `TypeRegistry` filled on each component type's first insert. A component is any `Reflect` type (crates that define components depend on `bevy_reflect` directly, D-027).
 
-A component is any `Reflect` type. Queries: `world.query::<(&mut A, &B)>().iter()` yields `(Entity, (&mut A, &B))`, driven by the smallest column; `query_filtered::<D, (With<C>, Without<E>)>()`. Conflicting borrows panic with the type's name. The `&mut` fetch is the crate's only `unsafe` (D-029), checked with Miri in CI.
+Queries: `world.query::<(&mut A, &B)>().iter()` yields `(Entity, items)`, driven by the smallest column; `query_filtered::<D, (With<C>, Without<E>)>()`. Conflicting borrows panic with the type's name. The `&mut` fetch is the crate's only `unsafe` (D-029); CI runs the ECS tests under Miri.
 
-Inspector hooks: `world.components(e)` (reflected values with type paths) and `world.component_reflect_mut(e, type_path)`.
+Inspector hooks: `world.components(e)` and `world.component_reflect_mut(e, type_path)`.
 
 ## engine-scene
 
-- `Transform` (local; `f64` translation), `GlobalTransform` (world; written by propagation), `insert_transform` adds both.
-- `Parent` / `Children`, changed via `set_parent`, `remove_parent`, `despawn_recursive` (cycle-safe).
-- `TransformPropagation::run(&world)`: depth-first from roots, once per sim tick, no allocation after warm-up.
-- `GlobalTransform::relative_matrix(camera_pos)` gives the camera-relative `f32` matrix for rendering (D-004).
-- `SpatialIndex` trait plus `LinearIndex`. A grid or BVH replaces it later without changing callers.
-- Decisions: D-030.
+`Transform` (local, `f64` translation) and `GlobalTransform` (world, written by `TransformPropagation::run` once per tick, no allocation after warm-up); `Parent` / `Children` changed via `set_parent`, `remove_parent`, `despawn_recursive` (cycle-safe); `SpatialIndex` trait with a `LinearIndex` (D-030).
 
 ## engine-assets
 
-CPU-side asset data only (no GPU types).
-- `Assets<T>`: typed generational handles; `insert`, `get`, `remove` (unload), and async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
-- `mesh`: 16-byte `Vertex` (quantized `u16` position, `i8` normal, RGBA8 color), `u16` indices, `Aabb` bounds, unused `lods` (D-033). `MeshBuilder` (flat triangles and quads), `cuboid`, and `grid` (shared vertices, for the ocean).
-- `format`: versioned container, an 8-byte header plus `postcard` body (D-032). `write_mesh` / `read_mesh`.
+CPU-side data only.
+- `Assets<T>`: typed generational handles, `remove` unloads, async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
+- `mesh`: 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder`, `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
+- `format`: versioned container (`ENGA` header + `postcard` body, D-032).
 
 ## engine-render-api
 
-The render boundary. Plain data only.
-- `look`: `LookConfig` (from `config/look.ron`) is validated into `Look`: palette, named ramps (brightest first, optional `emissive`), Bayer table, dither strength, fog bands. The per-pixel algorithm (D-034) lives here as CPU reference functions: `light_level`, `fog_factor`, `Look::lit_color`, `Look::shade`. GPU shaders must match them.
-- `upscale`: `integer_viewport(frame, window)` and `clamp_internal_resolution` (cap 640x360) (D-035).
-- `snapshot`: `RenderSnapshot` (camera, camera-relative `DrawItem`s, `Lighting`, `Fog`, clear color), reused per frame.
-- `renderer`: the `Renderer` trait (named paths with live switching, look, internal resolution, `render`).
+The render boundary. Plain data, no GPU types.
+- `look`: `LookConfig` (`config/look.ron`) validated into `Look` (palette, ramps up to 30 colors, Bayer table, dither strength, fog bands). The per-pixel algorithm (D-034) as CPU reference functions: `light_level`, `fog_factor`, `Look::lit_color`, `Look::shade`. GPU shaders must match them. `LookConfig::fallback()` is a grey look used when the file is missing.
+- `snapshot`: `RenderSnapshot` (camera, camera-relative draws, lighting, fog, clear color, optional `Water`, optional `Sky`), reused per frame.
+- `water`: `Water` (center, waves, time, ramp) and `WaterGrid` settings.
+- `sky`: `Sky`, `Stars`, `sky_light`, and the seeded `generate_stars` (D-053).
+- `upscale`: integer viewport and the 640x360 cap (D-035).
+- `renderer`: the `Renderer` trait: named paths with live `set_path`, `set_look`, `set_internal_resolution`, `set_output_size`, `render`.
 - Preview the look without a GPU: `cargo run -p engine-render-api --example look_preview -- out.bmp`.
 
 ## engine-presentation
 
-- `Gpu`: device setup. `Gpu::with_surface(window, settings, guard_dir)` walks the backend chain (D-046) with the driver crash guard; `Gpu::headless()` for tests (real adapter, then software fallback; `ENGINE_GPU_BACKEND` picks the first backend). Devices use WebGL2-class downlevel limits.
-- `Presenter`: the window surface (non-sRGB preferred, vsync configurable, resizes, recovers from lost or outdated surfaces) plus a `Blitter`.
-- `Blitter`: palette-indexed `R8Uint` frame to color target: palette lookup, integer nearest-neighbor scale, centered black letterbox (D-047). Works on the window or an offscreen texture (used by tests).
-- `readback::read_texture` for golden-image tests.
-- Example `gpu_probe` prints which backends work on a machine.
+- `Gpu`: device setup. `Gpu::with_surface` tries backends one at a time in a per-platform order (Windows: DX12, Vulkan, OpenGL) with a **driver crash guard** that blocklists a backend whose driver crashed the process (D-046). Devices use WebGL2-class downlevel limits and favor memory over speed (D-049). `Gpu::headless()` for tests; `ENGINE_GPU_BACKEND` picks the first backend.
+- `Presenter`: the window surface (non-sRGB preferred, vsync configurable, recovers from lost surfaces). Shows a `Frame`: `Indexed` (palette lookup, integer nearest-neighbor upscale, black letterbox) or `Color` (1:1) (D-047, D-054).
+- `readback::read_texture` for golden-image tests. Example `gpu_probe` reports which backends work on a machine.
 
 ## engine-render-wgpu
 
-**Paths** (D-054): "retro" (default) and "forward" (full resolution, smooth light and fog). Only the active path exists; `set_path` rebuilds from CPU-side data and drops the old one; mesh uploads are shared. `frame()` returns a presentation `Frame` (`Indexed` or `Color`). F2 in the app cycles paths live.
+`WgpuRenderer` implements `Renderer`. Only the active path exists; `set_path` builds the new one from CPU-side data and drops the old one. GPU mesh copies (`MeshCache`, uploaded on first use, freed when unloaded) are shared (D-054).
 
-**Water** (`water.rs`, `water.wgsl`, D-051): a grid fine near the camera and coarser to the horizon, displaced by the shared wave function (D-050), flat-shaded per facet from screen-space derivatives. All retro shaders share `look.wgsl`.
+**"retro"** (default, `retro.rs`): renders a palette-indexed frame at the internal resolution (320x180 default). Draw order: sky gradient, stars, meshes, water.
+- Shaders: `look.wgsl` (frame data, Bayer, `shade_lit` = GPU twin of `Look::shade`, `shade`) is joined with `mesh.wgsl`, `waves.wgsl` + `water.wgsl`, or `sky.wgsl`.
+- Water (D-051): the grid displaced by the shared wave function, flat-shaded per facet, distant wave height faded.
+- Sky and stars (D-053): elevation drives the sky ramp; haze is banded dither; single-pixel stars twinkle by stepping along the `stars` ramp.
 
-**Sky** (`sky.rs`, `sky.wgsl`, D-053): a banded gradient pass drawn first (elevation drives the sky ramp through `shade_lit`), haze as banded dither, and seeded single-pixel stars that twinkle by stepping along the `stars` ramp. Draw order: sky, stars, meshes, water.
+**"forward"** (`forward.rs`): full window resolution, smooth lighting, fog, and sky gradient, each ramp's brightest color as albedo. Same meshes and sea (`waves.wgsl`); no stars.
 
-`WgpuRenderer` implements `Renderer`. It owns the palette-indexed frame at the internal resolution (clamped to 640x360) and a `MeshCache` (GPU copies of CPU meshes, uploaded on first use, freed when unloaded).
+Shared pieces in `common.rs`: depth target, per-draw uniforms with dynamic offsets (no per-frame allocation), mesh pipeline.
 
-The **retro path** (`retro.rs`, `retro.wgsl`, D-048) draws ramp meshes with depth and back-face culling. The fragment shader is the look algorithm step for step (light level, dithered ramp step, banded fog) and outputs palette indices. Tests: CPU parity on a facing plane (exact on DX12 and GL), a golden cube scene (`tests/golden/`, `UPDATE_GOLDEN=1` to rewrite), mesh cache lifecycle. Water and sky come next.
+Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a facing plane (exact), sky parity (6 of 57,600 pixels differ at band edges), golden cube scene (`tests/golden/`, `UPDATE_GOLDEN=1` to rewrite), rendered water vs. the sim's surface (6.7 mm), stars, mesh cache lifecycle, live path switch round trip (pixel-identical).
 
-## Frame flow
+## engine-app
 
-`engine-app` each frame: run sim ticks, then `snapshot.clear()`, `game.extract(alpha, &mut snapshot)`, `renderer.render(&snapshot, game.meshes())`, `presenter.present(renderer.frame())`. Graphics are created when the window exists; without any usable GPU the sim keeps running unrendered.
+- `run(AppInfo, make_game)`: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep, render), start logging, install the crash hook, load the look, build the game, run the loop.
+- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`.
+- `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
+- Render-path switches restart the frame clock, so the switch isn't counted as game time (D-055).
+
+## TCS (current state)
+
+- `tcs-sim`: the sim clock and sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility). The sim owns the current sea state; `sea_height(x, z)` uses the shared wave function.
+- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`): a box ship that rolls on a fixed animation, the real sea from the sim, the sky and stars, a fixed camera. Replaced by the greybox in item 8. The ship does not float yet.
+
+## Config files
+
+| File | Contents |
+|---|---|
+| `config/app.ron` | Logging, window, timestep and tick-rate fallback, render settings (GPU backend, vsync, internal resolution, look file, water grid) |
+| `config/look.ron` | Palette, ramps, dither, fog bands |
+| `config/sea_states.ron` | Sea states: waves, fog, sky haze, star visibility; the initial state |
+| `config/look_test.ron` | The temporary look-test scene (camera, moonlight, ship roll, sky gradient, stars) |
+
+## Build, test, and CI
+
+- `cargo build --workspace`, `cargo test --workspace`; `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs GPU tests on OpenGL.
+- CI (`.github/workflows/ci.yml`) on every PR: fmt, clippy (also with all features), dependency rules, cargo-deny, build and test on Windows (GPU tests on WARP) and Linux (Mesa llvmpipe), Miri on the ECS, and a `tcs-sim` build for the Raspberry Pi Zero (`arm-unknown-linux-gnueabihf`). macOS runs on `main` and manual dispatch (D-005).
+- Dev profile optimizes dependencies only (D-010).
+
+## Measured so far (Intel UHD 630, 8 GB)
+
+| What | Result |
+|---|---|
+| Look-test scene, retro path | 60 fps, 60 ticks/s (DX12 and OpenGL) |
+| Process working set | DX12 about 140 to 170 MB, OpenGL about 80 MB (budget 250 MB, D-049) |
+| Sim tick cost | well under 0.01 ms (only the clock and sea so far) |
+
+Game-owned memory by category needs the counting allocator (with the inspector, item 7).

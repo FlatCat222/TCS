@@ -45,6 +45,8 @@ All four needs passed with `bevy_reflect` on the first try, in about 40 lines of
 
 ## Integration plan (Phase 1, not done in this spike)
 
+> **Update (D-027):** the re-export below did not work, because the `Reflect` derive needs a direct `bevy_reflect` dependency in each crate that uses it. Crates that define components depend on `bevy_reflect` directly; the version is pinned once in `[workspace.dependencies]`. The rest of this plan was carried out as written.
+
 - Add `bevy_reflect` (`default-features = false`, features `std`, `glam`) to `engine-core` and re-export it as `engine_core::reflect`, so no other crate names the library directly. This keeps a later swap possible.
 - ECS components derive `Reflect` and register in a `TypeRegistry` owned by the app.
 - The inspector reads and edits components through `ReflectRef` and `path_mut`.

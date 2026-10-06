@@ -15,6 +15,8 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 **Phase 1: Vertical Slice** (update this line as phases complete). Phase 0 completed 2026-10-05.
 
+Phase 1 progress: items 1 to 6 done (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching). Next: inspector (7), TCS greybox (8), testbed (9). `docs/ARCHITECTURE.md` describes what exists.
+
 Do not build anything from a later phase. Build only what a client game needs now.
 
 ## Non-Negotiable Rules
@@ -67,6 +69,8 @@ Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off
 In the game, **F2** switches render paths live (retro / forward).
 
 GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
+
+Look: `cargo run -p engine-render-api --example look_preview -- out.bmp` renders the palette, ramps, and fog bands without a GPU. Golden images: `UPDATE_GOLDEN=1 cargo test -p engine-render-wgpu` rewrites them after an intended visual change (look at the result before committing).
 
 Logs and crash logs: `%LOCALAPPDATA%\TCS\` on Windows (see DECISIONS.md D-020).
 

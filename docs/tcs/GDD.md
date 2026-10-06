@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
 > **Status:** Pre-production (design direction set; engine and greybox in progress)  
-> **Version:** 0.3  
+> **Version:** 0.4  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -16,6 +16,7 @@
 | 0.1 | Initial concept: premise, pillars, systems, creatures, tone, progression. |
 | 0.2 | Added presentation direction (retro low-poly), ship layout and ship motion as a core system, VHS-style cameras, voyage length, comfort options, platform and scope notes. Replaced the "custom engine" section with technology direction (a reusable engine built alongside the game). Replaced the prototype section with a phased development plan. Updated open questions. |
 | 0.3 | Removed money, economy, and ship upgrades. Progression is now endless deliveries of rising difficulty (more dangerous routes, an aging ship, more enemies); a failed delivery is retried. Added the pre-rendered intro and arrival videos, and the rule that no land is ever visible. Added atmosphere direction (dark, open distance, variable fog, storms visible on the horizon, dark spruce ship). Added the Raspberry Pi Zero stress target, live 30 Hz tick fallback, low-end fallbacks, and a host-authoritative architecture for possible future co-op. Gameplay happens only at night, at sea. Updated open questions. |
+| 0.4 | Added the night sky: stars on clear nights that twinkle subtly, hidden by haze and storms; the sky is lighter at the horizon and darkest overhead. Weather now also sets sky haze and how many stars show. The sea is mostly dark, catching moonlight only on wave faces turned toward the moon. |
 
 ---
 
@@ -486,6 +487,8 @@ Potential effects:
 
 **Storms are visible before they arrive.** A coming storm appears in the distance on the horizon, giving the player time to prepare. Distant storms are drawn with very low detail (heavily LOD'd) and become more detailed as they approach.
 
+Weather also changes the sky. On clear, calm nights the stars are out; as conditions worsen, haze veils the sky and the stars thin out, and in a storm they are gone. A sky that loses its stars is itself a warning.
+
 Storms should not simply be scripted jumpscare events.
 
 They should change how the player operates the ship.
@@ -692,6 +695,8 @@ Because the style does much of the visual work, development effort can go into m
 
 - **Dark overall.** It is night on a cursed sea; the palette leans dark.
 - **Open in the distance.** On clear nights the player can see a long way, out to an open horizon. Visibility is part of the weather: sometimes it is foggy, sometimes it is clear.
+- **The night sky.** On clear nights the sky is full of small stars that twinkle subtly (each steps between a few nearby palette colors rather than fading). The sky is a little lighter at the horizon and darkest overhead, in visible bands. Haze and storms hide the stars.
+- **A dark sea.** The sea is mostly blue-black; only wave faces turned toward the moon catch light.
 - **Storms on the horizon.** Approaching storms are visible far away, drawn with very low detail, and gain detail as they close in (see section 10).
 - **No land in sight.** Only sea and sky during play (see section 5).
 - **The ship** is a big pirate ship repurposed as a cargo vessel, in a **dark, spruce-like wood**.
@@ -879,6 +884,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved since 0.1:** perspective (first-person), art direction (retro low-poly, Doom + Vampire Survivors stylization), engine direction (custom, Rust, reusable), ship structure (continuous multi-deck, real floors), ship motion (vital, procedural), camera style (VHS-like), audio direction (real sounds), voyage length target, and platform direction (desktop first).
 
 **Resolved in 0.3:** no economy or upgrades; endless deliveries with rising difficulty from routes, ship age, and enemies; failure means retrying the delivery; the game has no defined ending; intro and arrival are pre-rendered videos; no land is visible during play; atmosphere direction (dark, open distance, variable fog, distant storms, dark spruce ship); gameplay only at night at sea; Raspberry Pi Zero stress target; live fallback to 30 ticks per second; many low-end fallbacks; host-authoritative architecture for possible future co-op.
+
+**Resolved in 0.4:** the night sky has stars that twinkle subtly and disappear in haze and storms; the sea is dark, lit only where waves face the moon.
 
 ---
 
