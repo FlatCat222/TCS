@@ -141,3 +141,14 @@ All criteria from handoff section 9 met:
 **Decision:** `Transform` (local) is translation `DVec3` + rotation `Quat` + scale `Vec3`; `GlobalTransform` wraps the same struct in world space. Composition is scale, then rotate, then translate, done in `f64` for translation. Non-uniform parent scale combined with child rotation (shear) is not represented; the greybox uses uniform scale. The renderer gets camera-relative `f32` matrices via `GlobalTransform::relative_matrix(camera_pos)` (D-004).
 `Parent`/`Children` components are changed only through `set_parent`, `remove_parent`, and `despawn_recursive`, which reject cycles and dead entities. `TransformPropagation::run` recomputes globals once per sim tick, depth-first from roots, reusing one buffer (no per-tick allocation after warm-up). Entities without a `Transform` inside a hierarchy count as identity.
 **Spatial hook:** games query through the `SpatialIndex` trait; `LinearIndex` (full scan) is the Phase 1 implementation.
+
+### D-031: Asset storage and async-ready loading (2026-10-05)
+**Decision:** `Assets<T>` stores one asset type behind generational `Handle<T>`s. `remove` unloads and invalidates the handle. Loading goes through `reserve()` (the handle exists, state `Loading`), then `fill()` or `fail()`. Phase 1 fills immediately on the same thread. A background loader can fill from another thread later without changing callers, which covers handoff section 8's "async loading in the design from the start". No reference counting yet: owners unload explicitly, per voyage or scene (handoff 13).
+
+### D-032: Versioned asset container (2026-10-05)
+**Decision:** Binary files are an 8-byte header (magic `ENGA`, `u16` asset kind, `u16` per-kind version, little-endian) followed by a `postcard` body. Readers accept every version up to the current one and upgrade old bodies in the reader. Files from a newer build fail with `TooNew` instead of being misread. `postcard` 1.x (MIT/Apache) is the packed format, as the handoff allows.
+
+### D-033: Mesh vertex format (2026-10-05)
+**Decision:** 16-byte vertices: position `u16`x3 quantized within the mesh AABB (plus 2 bytes padding), normal `i8`x4 snorm, color RGBA8. Indices are `u16` (at most 65,536 vertices per mesh). Flat-shaded shapes duplicate vertices per face so each carries its face normal. The ocean grid shares vertices; it is displaced on the GPU and flat-shaded there. `Mesh::lods` exists but is unused (handoff 8). `Vertex` derives `bytemuck::Pod` (bytemuck: Zlib/MIT/Apache) for direct upload.
+**Why:** Handoff section 13 asks for quantized positions, packed colors, and packed normals. This is half the size of an `f32` position + normal + color vertex. On a 50 m ship the quantization step is under 1 mm.
+**Revisit:** When the render-api look definition lands (next item), colors may become palette ramp indices instead of RGBA.
