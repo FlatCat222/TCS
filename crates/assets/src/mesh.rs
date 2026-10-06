@@ -12,6 +12,7 @@
 //! Mesh data has no GPU types; `Vertex` is `bytemuck::Pod` so a renderer can
 //! upload `vertices` directly.
 
+use bevy_reflect::TypePath;
 use bytemuck::{Pod, Zeroable};
 use engine_core::Handle;
 use engine_core::math::Vec3;
@@ -65,8 +66,9 @@ pub struct MeshLod {
     pub mesh: Handle<Mesh>,
 }
 
-/// An indexed triangle mesh.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// An indexed triangle mesh. `TypePath` lets components reflect a
+/// `Handle<Mesh>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TypePath)]
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
     /// Triangle list. `u16` keeps index buffers small; low-poly meshes stay

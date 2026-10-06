@@ -7,6 +7,9 @@
 //! - [`Parent`] / [`Children`]: the hierarchy. Change it only through
 //!   [`set_parent`], [`remove_parent`], and [`despawn_recursive`], which keep
 //!   both sides consistent.
+//! - [`PreviousGlobalTransform`]: last tick's world transform, for drawing
+//!   between ticks; updated by [`record_previous_transforms`].
+//! - [`Name`]: a readable label for the inspector.
 //! - [`SpatialIndex`]: the hook for spatial queries. [`LinearIndex`] scans
 //!   everything; a grid or BVH can replace it without changing game code.
 //!
@@ -15,11 +18,16 @@
 //! math.
 
 mod hierarchy;
+mod name;
 mod spatial;
 mod transform;
 
 pub use hierarchy::{
     Children, HierarchyError, Parent, despawn_recursive, remove_parent, set_parent,
 };
+pub use name::Name;
 pub use spatial::{LinearIndex, SpatialIndex};
-pub use transform::{GlobalTransform, Transform, TransformPropagation, insert_transform};
+pub use transform::{
+    GlobalTransform, PreviousGlobalTransform, Transform, TransformPropagation, insert_transform,
+    record_previous_transforms,
+};

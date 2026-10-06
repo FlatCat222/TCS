@@ -15,11 +15,14 @@ tracy = ["engine-core/tracy"]
 
 [dependencies]
 anyhow.workspace = true
+bevy_reflect.workspace = true
 engine-app.workspace = true
 engine-assets.workspace = true
 engine-core.workspace = true
+engine-ecs.workspace = true
 engine-platform.workspace = true
 engine-render-api.workspace = true
+engine-scene.workspace = true
 serde.workspace = true
 tcs-sim.workspace = true
 tracing.workspace = true

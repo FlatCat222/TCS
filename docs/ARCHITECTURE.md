@@ -31,8 +31,8 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 ## Dependency graph
 
 ```
-tcs-game            ──► engine-app, engine-assets, engine-core, engine-platform,
-                        engine-render-api, tcs-sim
+tcs-game            ──► engine-app, engine-assets, engine-core, engine-ecs, engine-platform,
+                        engine-render-api, engine-scene, tcs-sim (+ bevy_reflect)
 engine-app          ──► engine-assets, engine-core, engine-platform,
                         engine-presentation, engine-render-api, engine-render-wgpu
 engine-render-wgpu  ──► engine-assets, engine-core, engine-presentation,
@@ -42,9 +42,9 @@ engine-platform     ──► engine-core (+ winit, gilrs)
 engine-render-api   ──► engine-assets, engine-core
 engine-scene        ──► engine-ecs, engine-core (+ bevy_reflect)
 engine-ecs          ──► engine-core (+ bevy_reflect)
-engine-assets       ──► engine-core (+ postcard, bytemuck)
+engine-assets       ──► engine-core (+ postcard, bytemuck, bevy_reflect)
 tcs-sim             ──► engine-core
-engine-core         ──► glam, serde, ron, tracing (+ tracing-tracy behind a feature)
+engine-core         ──► glam, serde, ron, tracing, bevy_reflect (+ tracing-tracy behind a feature)
 ```
 
 Rules (checked in CI by `tools/check-deps.sh`, D-008):
@@ -74,7 +74,7 @@ World positions are `f64` (`engine-scene` `Transform`, camera `world_position`).
 | Module | What it provides |
 |---|---|
 | `math` | Re-export of `glam` 0.32 (version pinned to match `bevy_reflect`, D-025) |
-| `handle` | `Handle<T>` (typed, generational, `Copy`) and `HandleAllocator<T>` |
+| `handle` | `Handle<T>` (typed, generational, `Copy`; reflects as an opaque value, D-057) and `HandleAllocator<T>` |
 | `time` | `FixedTimestep` (accumulator, interpolation `alpha`, live `set_tick_rate`); `TickRateGovernor` (automatic 60/30 Hz fallback; ignores single stalls, D-045, D-055); `TimestepConfig` (rates, mode Auto/Normal/Fallback, thresholds) |
 | `waves` | The wave function (D-050): `WaveSet` of up to 4 directional sine waves, `height(x, z, t)`, `gpu_params` for precision-safe GPU evaluation. Shared by the sim and both render paths. |
 | `config` | `load_ron`, `load_ron_or_default`, `parse_ron` (tolerates a UTF-8 byte-order mark), `ConfigError` (D-015) |
@@ -102,13 +102,13 @@ Inspector hooks: `world.components(e)` and `world.component_reflect_mut(e, type_
 
 ## engine-scene
 
-`Transform` (local, `f64` translation) and `GlobalTransform` (world, written by `TransformPropagation::run` once per tick, no allocation after warm-up); `Parent` / `Children` changed via `set_parent`, `remove_parent`, `despawn_recursive` (cycle-safe); `SpatialIndex` trait with a `LinearIndex` (D-030).
+`Transform` (local, `f64` translation) and `GlobalTransform` (world, written by `TransformPropagation::run` once per tick, no allocation after warm-up); `Parent` / `Children` changed via `set_parent`, `remove_parent`, `despawn_recursive` (cycle-safe); `SpatialIndex` trait with a `LinearIndex` (D-030). `Name` labels entities for the inspector. `PreviousGlobalTransform` (updated by `record_previous_transforms` at the start of a tick) and `GlobalTransform::interpolate_from` let rendering blend between the last two ticks (D-057).
 
 ## engine-assets
 
 CPU-side data only.
 - `Assets<T>`: typed generational handles, `remove` unloads, async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
-- `mesh`: 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder`, `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
+- `mesh`: `Mesh` (derives `TypePath` so `Handle<Mesh>` reflects); 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder`, `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
 - `format`: versioned container (`ENGA` header + `postcard` body, D-032).
 
 ## engine-render-api
@@ -153,7 +153,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 ## TCS (current state)
 
 - `tcs-sim`: the sim clock and sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility). The sim owns the current sea state; `sea_height(x, z)` uses the shared wave function.
-- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`): a box ship that rolls on a fixed animation, the real sea from the sim, the sky and stars, a fixed camera. Replaced by the greybox in item 8. The ship does not float yet.
+- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in an `engine-ecs` `World`: a named camera entity (`Lens`) and a ship root (`Roll`, a fixed side-to-side animation) with six named child parts (`MeshInstance`), drawn interpolated between ticks; the real sea from the sim, the sky and stars. Replaced by the greybox in item 8. The ship does not float yet (D-057).
 
 ## Config files
 

@@ -82,6 +82,18 @@ impl GlobalTransform {
         })
     }
 
+    /// The transform `alpha` of the way from `previous` to `self`
+    /// (`alpha` in `[0, 1]`): translation and scale blend linearly, rotation
+    /// along the shortest arc. Used to draw between two sim ticks.
+    pub fn interpolate_from(&self, previous: &GlobalTransform, alpha: f32) -> Self {
+        let (a, b) = (&previous.0, &self.0);
+        Self(Transform {
+            translation: a.translation.lerp(b.translation, f64::from(alpha)),
+            rotation: a.rotation.slerp(b.rotation, alpha),
+            scale: a.scale.lerp(b.scale, alpha),
+        })
+    }
+
     /// Maps a point from this entity's local space to world space.
     pub fn transform_point(&self, local: DVec3) -> DVec3 {
         let t = &self.0;
@@ -95,6 +107,24 @@ impl GlobalTransform {
         let t = &self.0;
         let relative = (t.translation - origin).as_vec3();
         Mat4::from_scale_rotation_translation(t.scale, t.rotation, relative)
+    }
+}
+
+/// The `GlobalTransform` as of the previous sim tick. Entities that move and
+/// are drawn carry it, so rendering can blend between the last two ticks
+/// ([`GlobalTransform::interpolate_from`]) and motion stays smooth at 30 Hz.
+/// [`record_previous_transforms`] updates it.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect, Default)]
+pub struct PreviousGlobalTransform(pub GlobalTransform);
+
+/// Copies each `GlobalTransform` into its entity's `PreviousGlobalTransform`.
+/// Call once per sim tick, before anything moves.
+pub fn record_previous_transforms(world: &World) {
+    for (_, (previous, current)) in world
+        .query::<(&mut PreviousGlobalTransform, &GlobalTransform)>()
+        .iter()
+    {
+        previous.0 = *current;
     }
 }
 

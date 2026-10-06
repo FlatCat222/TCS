@@ -565,6 +565,7 @@ dependencies = [
 name = "engine-assets"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "bytemuck",
  "engine-core",
  "postcard",
@@ -576,6 +577,7 @@ dependencies = [
 name = "engine-core"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "glam",
  "ron",
  "serde",
@@ -2158,11 +2160,14 @@ name = "tcs-game"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bevy_reflect",
  "engine-app",
  "engine-assets",
  "engine-core",
+ "engine-ecs",
  "engine-platform",
  "engine-render-api",
+ "engine-scene",
  "serde",
  "tcs-sim",
  "tracing",
