@@ -18,8 +18,8 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
 | `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed handles, loaders, versioned formats (CPU only) |
 | `crates/render-api` | `engine-render-api` | Built (Phase 1) | `RenderSnapshot`, `Renderer` trait, look definition |
-| `crates/render-wgpu` | `engine-render-wgpu` | Empty until Phase 1 | wgpu renderer and render paths |
-| `crates/presentation` | `engine-presentation` | Empty until Phase 1 | Integer-scaled blit to the window |
+| `crates/render-wgpu` | `engine-render-wgpu` | Started (clears the frame) | wgpu renderer and render paths |
+| `crates/presentation` | `engine-presentation` | Built (Phase 1) | Integer-scaled blit to the window |
 | `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
 | `crates/app` | `engine-app` | Phase 0 done | Main loop, fixed timestep, renderer switching |
 | `games/tcs/sim` | `tcs-sim` | Sim clock only | Headless TCS simulation |
@@ -134,3 +134,19 @@ The render boundary. Plain data only.
 - `snapshot`: `RenderSnapshot` (camera, camera-relative `DrawItem`s, `Lighting`, `Fog`, clear color), reused per frame.
 - `renderer`: the `Renderer` trait (named paths with live switching, look, internal resolution, `render`).
 - Preview the look without a GPU: `cargo run -p engine-render-api --example look_preview -- out.bmp`.
+
+## engine-presentation
+
+- `Gpu`: device setup. `Gpu::with_surface(window, settings, guard_dir)` walks the backend chain (D-046) with the driver crash guard; `Gpu::headless()` for tests (real adapter, then software fallback; `ENGINE_GPU_BACKEND` picks the first backend). Devices use WebGL2-class downlevel limits.
+- `Presenter`: the window surface (non-sRGB preferred, vsync configurable, resizes, recovers from lost or outdated surfaces) plus a `Blitter`.
+- `Blitter`: palette-indexed `R8Uint` frame to color target: palette lookup, integer nearest-neighbor scale, centered black letterbox (D-047). Works on the window or an offscreen texture (used by tests).
+- `readback::read_texture` for golden-image tests.
+- Example `gpu_probe` prints which backends work on a machine.
+
+## engine-render-wgpu
+
+`WgpuRenderer` implements `Renderer`. It owns the palette-indexed frame at the internal resolution (clamped to 640x360). The "retro" path currently clears to `snapshot.clear_color`; meshes, fog, dither, water, and sky come next.
+
+## Frame flow
+
+`engine-app` each frame: run sim ticks, then `snapshot.clear()`, `game.extract(alpha, &mut snapshot)`, `renderer.render(&snapshot, game.meshes())`, `presenter.present(renderer.frame())`. Graphics are created when the window exists; without any usable GPU the sim keeps running unrendered.

@@ -13,4 +13,4 @@ mod runner;
 pub use input::{
     GamepadAxis, GamepadButton, GamepadId, InputEvent, InputState, KeyCode, MouseButton,
 };
-pub use runner::{Platform, PlatformApp, PlatformError, WindowConfig, run};
+pub use runner::{Platform, PlatformApp, PlatformError, WindowConfig, WindowTarget, run};

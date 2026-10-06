@@ -64,6 +64,8 @@ cargo run -p tcs-game --features tracy   # run TCS with Tracy profiling
 
 Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off in normal play, D-041).
 
+GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
+
 Logs and crash logs: `%LOCALAPPDATA%\TCS\` on Windows (see DECISIONS.md D-020).
 
 ## About the Developer

@@ -104,6 +104,27 @@ pub struct Look {
     fog_bands: u32,
 }
 
+impl LookConfig {
+    /// A minimal grey look, used when `look.ron` is missing so the game still
+    /// runs (handoff section 15). One ramp, "grey", from white to black.
+    pub fn fallback() -> Self {
+        let greys = ["ffffff", "c8c8c8", "969696", "646464", "323232", "000000"];
+        Self {
+            palette: greys.map(String::from).to_vec(),
+            ramps: vec![RampConfig {
+                name: "grey".into(),
+                colors: greys.map(String::from).to_vec(),
+                emissive: false,
+            }],
+            dither: DitherConfig {
+                matrix_size: 4,
+                strength: 1.0,
+            },
+            fog_bands: 4,
+        }
+    }
+}
+
 impl Look {
     /// Validates a config. Every problem an artist could make in the file is
     /// reported as a [`LookError`] instead of rendering wrong.
@@ -489,6 +510,12 @@ mod tests {
             LookError::BadDitherStrength(1.5)
         );
         assert_eq!(check(|c| c.fog_bands = 0), LookError::NoFogBands);
+    }
+
+    #[test]
+    fn fallback_look_is_valid() {
+        let look = Look::new(&LookConfig::fallback()).unwrap();
+        assert!(look.ramp_id("grey").is_some());
     }
 
     #[test]

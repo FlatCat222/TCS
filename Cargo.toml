@@ -42,6 +42,7 @@ bytemuck = { version = "1", features = ["derive"] }
 gilrs = "0.11"
 glam = { version = "0.32", features = ["serde"] }
 postcard = { version = "1", default-features = false, features = ["use-std"] }
+pollster = "1"
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
@@ -49,6 +50,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-tracy = { version = "0.12", default-features = false, features = ["enable", "broadcast", "only-localhost", "ondemand"] }
 winit = "0.30"
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "gles", "vulkan", "wgsl"] }
 
 # Games.
 tcs-sim = { path = "games/tcs/sim" }

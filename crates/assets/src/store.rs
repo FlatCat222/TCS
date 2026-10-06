@@ -33,7 +33,7 @@ impl<T> Default for Assets<T> {
 }
 
 impl<T> Assets<T> {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             handles: HandleAllocator::new(),
             slots: Vec::new(),

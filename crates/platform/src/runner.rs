@@ -1,6 +1,7 @@
 //! The event loop: owns the window and gamepads, translates OS events into
 //! [`InputEvent`]s, and calls the [`PlatformApp`] once per frame.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_core::math::Vec2;
@@ -49,7 +50,7 @@ pub enum PlatformError {
 /// What a [`PlatformApp`] can see and do during a callback.
 pub struct Platform<'a> {
     event_loop: &'a ActiveEventLoop,
-    window: &'a Window,
+    window: &'a Arc<Window>,
     input: &'a InputState,
 }
 
@@ -63,6 +64,11 @@ impl Platform<'_> {
     pub fn window_size(&self) -> (u32, u32) {
         let size = self.window.inner_size();
         (size.width, size.height)
+    }
+
+    /// A handle to the window for creating a GPU surface. Cheap to clone.
+    pub fn window_target(&self) -> WindowTarget {
+        WindowTarget(Arc::clone(self.window))
     }
 
     pub fn set_title(&self, title: &str) {
@@ -143,7 +149,7 @@ struct Runner<A> {
     app: A,
     title: String,
     config: WindowConfig,
-    window: Option<Window>,
+    window: Option<Arc<Window>>,
     input: InputState,
     gilrs: Option<gilrs::Gilrs>,
     frame_interval: Option<Duration>,
@@ -209,7 +215,7 @@ impl<A: PlatformApp> ApplicationHandler for Runner<A> {
             .with_inner_size(PhysicalSize::new(self.config.width, self.config.height))
             .with_resizable(self.config.resizable);
         let window = match event_loop.create_window(attributes) {
-            Ok(w) => w,
+            Ok(w) => Arc::new(w),
             Err(e) => {
                 self.error = Some(PlatformError::Window(e));
                 event_loop.exit();
@@ -343,5 +349,29 @@ fn translate_mouse_button(button: winit::event::MouseButton) -> MouseButton {
         W::Back => MouseButton::Back,
         W::Forward => MouseButton::Forward,
         W::Other(n) => MouseButton::Other(n),
+    }
+}
+
+/// A shareable handle to the game window, for creating a GPU surface. It
+/// implements the `raw-window-handle` traits (version 0.6, which `wgpu`
+/// accepts), so higher layers never name `winit` types.
+#[derive(Clone)]
+pub struct WindowTarget(Arc<Window>);
+
+impl winit::raw_window_handle::HasWindowHandle for WindowTarget {
+    fn window_handle(
+        &self,
+    ) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError>
+    {
+        self.0.window_handle()
+    }
+}
+
+impl winit::raw_window_handle::HasDisplayHandle for WindowTarget {
+    fn display_handle(
+        &self,
+    ) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError>
+    {
+        self.0.display_handle()
     }
 }
