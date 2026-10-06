@@ -52,7 +52,7 @@ If the design document and the engine handoff disagree about game design, the de
 - **Math:** `glam`
 - **Reflection:** `bevy_reflect`, used standalone (powers the inspector and, later, scene files)
 - **Data:** `serde` with `ron` (config files) and `postcard` (binary assets)
-- **Developer tools:** `tracing` with Tracy for profiling; `egui` for the inspector (next)
+- **Developer tools:** `tracing` with Tracy for profiling; `egui` for the in-game inspector
 - **Own implementations:** the ECS, the render boundary, and the retro look
 - **Planned:** `kira` for audio, `rapier` for physics, `steamworks` for Steam
 
@@ -120,12 +120,14 @@ cargo test --workspace
 ```sh
 cargo run -p tcs-game                    # The Cursed Sea
 cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
+cargo build -p tcs-game --release --no-default-features   # shipping build: no developer tools
 ```
 
 Right now this shows a temporary look-test scene: a placeholder ship on the night sea under the stars, with a fixed camera.
 
 | Key | Action |
 |---|---|
+| **F1** | Open the inspector (developer builds): scene tree, component editing, performance, render path |
 | **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
 
 Settings live in `config/`:
@@ -160,7 +162,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–6 of 9 done (everything up to live render-path switching) |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–6 of 9 done; the inspector (7) mostly built |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 

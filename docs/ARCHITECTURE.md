@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 1 (Vertical Slice). Items 1 to 6 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), and a second render path with live switching. Next: the inspector (item 7), the TCS greybox (item 8), and the testbed (item 9).
+**Current phase:** Phase 1 (Vertical Slice). Items 1 to 6 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), and a second render path with live switching. Item 7 (the inspector) is mostly built: scene tree, component editing, performance panel, and render-path control; the counting allocator and memory panel come next. Then the TCS greybox (item 8) and the testbed (item 9).
 
 ---
 
@@ -20,7 +20,7 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules |
 | `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths | wgpu renderer |
 | `crates/presentation` | `engine-presentation` | Built | GPU setup with fallbacks, window surface, palette and color blits |
-| `crates/inspector` | `engine-inspector` | Empty (item 7) | egui explorer |
+| `crates/inspector` | `engine-inspector` | Built, minus the memory panel | egui explorer (developer builds only) |
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics, render-path switching |
 | `games/tcs/sim` | `tcs-sim` | Sim clock and sea states | Headless TCS simulation |
 | `games/tcs/game` | `tcs-game` (bin `tcs`) | Temporary look-test scene | TCS executable |
@@ -33,8 +33,12 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 ```
 tcs-game            ──► engine-app, engine-assets, engine-core, engine-ecs, engine-platform,
                         engine-render-api, engine-scene, tcs-sim (+ bevy_reflect)
-engine-app          ──► engine-assets, engine-core, engine-platform,
+engine-app          ──► engine-assets, engine-core, engine-ecs, engine-platform,
                         engine-presentation, engine-render-api, engine-render-wgpu
+                        (+ engine-inspector behind the `inspector` feature)
+engine-inspector    ──► engine-core, engine-ecs, engine-scene, engine-presentation,
+                        engine-platform with `raw-events`
+                        (+ egui, egui-winit, egui-wgpu, wgpu, bevy_reflect)
 engine-render-wgpu  ──► engine-assets, engine-core, engine-presentation,
                         engine-render-api (+ wgpu, bytemuck)
 engine-presentation ──► engine-core, engine-render-api (+ wgpu, pollster, bytemuck)
@@ -59,9 +63,9 @@ Rules (checked in CI by `tools/check-deps.sh`, D-008):
 1. Advance `FixedTimestep` by the real elapsed time; run `Game::tick(dt)` that many times (60 Hz, falling back to 30 Hz live, D-040).
 2. `snapshot.clear()`, then `Game::extract(alpha, &mut snapshot)`: the game describes the frame as plain data.
 3. `renderer.render(&snapshot, game.meshes())`.
-4. `presenter.present(renderer.frame())`.
+4. `presenter.present(renderer.frame(), overlay)`: the overlay is the inspector when it is open, drawn on top at window resolution.
 
-Graphics are created when the window exists. Without any usable GPU the sim keeps running unrendered. **F2** cycles render paths live.
+Graphics are created when the window exists. Without any usable GPU the sim keeps running unrendered. **F2** cycles render paths live; **F1** opens the inspector (developer builds).
 
 ## Coordinates
 
@@ -91,6 +95,7 @@ The only engine crate that uses `winit` (0.30) and `gilrs` directly.
 - `Platform` gives callbacks the input state, window size, title, `exit()`, and `window_target()` (a `WindowTarget` for GPU surface creation; no `winit` types leak upward).
 - `InputState`: held keys, mouse and gamepad buttons, gamepad axes, per-frame mouse and wheel deltas (D-023). Focus loss releases all keys.
 - `paths::user_data_dir`, `paths::find_config_dir` (D-020).
+- `raw-events` feature (developer tools only): `PlatformApp::raw_window_event` sees every raw window event first and can consume it (consumed presses never become `InputEvent`s; releases always do), `Platform::raw_window`, and a `winit` re-export (D-058).
 
 ## engine-ecs
 
@@ -125,7 +130,7 @@ The render boundary. Plain data, no GPU types.
 ## engine-presentation
 
 - `Gpu`: device setup. `Gpu::with_surface` tries backends one at a time in a per-platform order (Windows: DX12, Vulkan, OpenGL) with a **driver crash guard** that blocklists a backend whose driver crashed the process (D-046). Devices use WebGL2-class downlevel limits and favor memory over speed (D-049). `Gpu::headless()` for tests; `ENGINE_GPU_BACKEND` picks the first backend.
-- `Presenter`: the window surface (non-sRGB preferred, vsync configurable, recovers from lost surfaces). Shows a `Frame`: `Indexed` (palette lookup, integer nearest-neighbor upscale, black letterbox) or `Color` (1:1) (D-047, D-054).
+- `Presenter`: the window surface (non-sRGB preferred, vsync configurable, recovers from lost surfaces). Shows a `Frame`: `Indexed` (palette lookup, integer nearest-neighbor upscale, black letterbox) or `Color` (1:1) (D-047, D-054). An optional `Overlay` is drawn on top at window resolution after the blit (the inspector, D-058).
 - `readback::read_texture` for golden-image tests. Example `gpu_probe` reports which backends work on a machine.
 
 ## engine-render-wgpu
@@ -146,9 +151,17 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 ## engine-app
 
 - `run(AppInfo, make_game)`: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep, render), start logging, install the crash hook, load the look, build the game, run the loop.
-- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`.
+- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `world()` (for the inspector).
 - `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
-- Render-path switches restart the frame clock, so the switch isn't counted as game time (D-055).
+- Render-path switches and opening the inspector restart the frame clock, so the stall isn't counted as game time (D-055, D-058).
+- `inspector` feature: owns the `Inspector`, forwards raw window events to it, feeds it timing and render info and the game's `World`, applies its requests (render path), and toggles it with **F1**.
+
+## engine-inspector
+
+Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s default `dev-tools`; shipping builds use `--no-default-features`, D-056). egui 0.36 drawn at native resolution, with the embedded ProggyClean font (MIT; egui's own fonts are not on our license list, D-058).
+- **Performance** window: fps, frame and tick times, sim rate, dropped time, entity count, a frame-time graph, the GPU, and the render-path selector.
+- **Scene** window: the entity tree (`Parent`/`Children`, labeled by `Name`) and the selected entity's components, edited through reflection (`edit.rs`). Hierarchy and derived transforms are read-only. Edits write straight into the `World` (a developer-only exception to the sim being the only writer, D-056).
+- `Inspector` implements presentation's `Overlay`; texture changes are applied (or explicitly cleared) before being dropped, as epaint requires.
 
 ## TCS (current state)
 

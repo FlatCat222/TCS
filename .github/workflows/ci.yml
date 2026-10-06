@@ -30,6 +30,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Clippy with all features (Tracy profiling)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Shipping build has no developer tools (D-056)
+        run: |
+          cargo clippy -p tcs-game --all-targets --no-default-features -- -D warnings
+          if cargo tree -p tcs-game --no-default-features -e normal | grep -E "egui|engine-inspector"; then
+            echo "developer tools leaked into the shipping build"; exit 1
+          fi
       - name: Dependency rules
         run: bash tools/check-deps.sh
       - uses: EmbarkStudios/cargo-deny-action@v2

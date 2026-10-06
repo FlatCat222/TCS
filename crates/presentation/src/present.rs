@@ -14,6 +14,29 @@ pub enum Frame<'a> {
     Color { view: &'a wgpu::TextureView },
 }
 
+/// The window surface an [`Overlay`] draws onto.
+pub struct OverlayTarget<'a> {
+    /// Already holds the finished frame; load it, don't clear it.
+    pub view: &'a wgpu::TextureView,
+    pub format: wgpu::TextureFormat,
+    /// Window size in physical pixels.
+    pub size: (u32, u32),
+}
+
+/// Something drawn over the finished frame at full window resolution: the
+/// developer inspector (exempt from the retro look rules, handoff section 7).
+/// Presentation stays independent of any UI library.
+pub trait Overlay {
+    /// Records drawing into `encoder`. Returns any command buffers that must
+    /// be submitted *before* `encoder` (for example buffer uploads).
+    fn draw(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &OverlayTarget<'_>,
+    ) -> Vec<wgpu::CommandBuffer>;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PresentError {
     #[error("the window surface failed validation")]
@@ -85,10 +108,16 @@ impl Presenter {
         self.surface.configure(&gpu.device, &self.config);
     }
 
-    /// Shows `frame` in the window. Transient
+    /// Shows `frame` in the window, with `overlay` (if any) drawn on top at
+    /// window resolution. Transient
     /// surface problems (timeout, occluded, lost, outdated) skip the frame and
     /// recover; only a validation failure is an error.
-    pub fn present(&mut self, gpu: &Gpu, frame: Frame<'_>) -> Result<(), PresentError> {
+    pub fn present(
+        &mut self,
+        gpu: &Gpu,
+        frame: Frame<'_>,
+        overlay: Option<&mut dyn Overlay>,
+    ) -> Result<(), PresentError> {
         engine_core::profile_scope!("present");
         let (texture, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
@@ -114,7 +143,17 @@ impl Presenter {
                 self.blitter.blit_color(gpu, &mut encoder, frame, &view)
             }
         }
-        gpu.queue.submit([encoder.finish()]);
+        let mut extra = Vec::new();
+        if let Some(overlay) = overlay {
+            let target = OverlayTarget {
+                view: &view,
+                format: self.config.format,
+                size: (self.config.width, self.config.height),
+            };
+            extra = overlay.draw(gpu, &mut encoder, &target);
+        }
+        gpu.queue
+            .submit(extra.into_iter().chain([encoder.finish()]));
         gpu.queue.present(texture);
         if suboptimal {
             self.surface.configure(&gpu.device, &self.config);

@@ -39,6 +39,11 @@ anyhow = "1"
 # Reflection (D-025, D-027). Exact pin: upgraded on purpose with each Bevy release.
 bevy_reflect = { version = "=0.19.1", default-features = false, features = ["std", "glam"] }
 bytemuck = { version = "1", features = ["derive"] }
+# Developer inspector only (D-056). Versions must match wgpu and winit exactly.
+# No default fonts or clipboard: their licenses are not on our list (D-058).
+egui = { version = "0.36", default-features = false }
+egui-wgpu = { version = "0.36", default-features = false }
+egui-winit = { version = "0.36", default-features = false, features = ["wayland", "x11"] }
 gilrs = "0.11"
 glam = { version = "0.32", features = ["serde"] }
 postcard = { version = "1", default-features = false, features = ["use-std"] }
