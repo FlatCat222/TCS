@@ -5,6 +5,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Hands raw window events and the window to developer tools (the inspector
+# uses egui-winit). Off by default; nothing else should see winit types.
+raw-events = []
+
 [dependencies]
 engine-core.workspace = true
 gilrs.workspace = true

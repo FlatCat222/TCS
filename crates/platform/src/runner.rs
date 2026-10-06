@@ -79,6 +79,12 @@ impl Platform<'_> {
     pub fn exit(&self) {
         self.event_loop.exit();
     }
+
+    /// The winit window, for developer tools only (`raw-events` feature).
+    #[cfg(feature = "raw-events")]
+    pub fn raw_window(&self) -> &Window {
+        self.window
+    }
 }
 
 /// Callbacks from the platform event loop. All have defaults except `frame`.
@@ -88,6 +94,15 @@ pub trait PlatformApp {
 
     /// One input event. [`Platform::input`] already includes it.
     fn input_event(&mut self, _platform: &Platform, _event: &InputEvent) {}
+
+    /// Every raw window event, before translation (`raw-events` feature, for
+    /// developer tools). Return `true` to consume it: a consumed key or
+    /// button *press* (or wheel turn) never reaches [`InputEvent`]s;
+    /// releases always do, so keys can't get stuck.
+    #[cfg(feature = "raw-events")]
+    fn raw_window_event(&mut self, _platform: &Platform, _event: &WindowEvent) -> bool {
+        false
+    }
 
     /// Produce one frame. Called at the display or frame-limit rate.
     fn frame(&mut self, platform: &Platform);
@@ -235,6 +250,21 @@ impl<A: PlatformApp> ApplicationHandler for Runner<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        #[cfg(feature = "raw-events")]
+        let consumed = match self.window.as_ref() {
+            Some(window) => {
+                let platform = Platform {
+                    event_loop,
+                    window,
+                    input: &self.input,
+                };
+                self.app.raw_window_event(&platform, &event)
+            }
+            None => false,
+        };
+        #[cfg(not(feature = "raw-events"))]
+        let consumed = false;
+
         let input = match event {
             WindowEvent::CloseRequested => {
                 if let Some(window) = self.window.as_ref() {
@@ -296,7 +326,9 @@ impl<A: PlatformApp> ApplicationHandler for Runner<A> {
             }),
             _ => None,
         };
-        if let Some(input) = input {
+        if let Some(input) = input
+            && !(consumed && is_press(&input))
+        {
             self.dispatch_input(event_loop, input);
         }
     }
@@ -337,6 +369,16 @@ impl<A: PlatformApp> ApplicationHandler for Runner<A> {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.app.exiting();
         tracing::info!("event loop exiting");
+    }
+}
+
+/// Whether an event starts something (a press or a wheel turn) rather than
+/// ending it. Only these may be swallowed by a developer tool.
+fn is_press(event: &InputEvent) -> bool {
+    match event {
+        InputEvent::Key { pressed, .. } | InputEvent::MouseButton { pressed, .. } => *pressed,
+        InputEvent::MouseWheel { .. } => true,
+        _ => false,
     }
 }
 

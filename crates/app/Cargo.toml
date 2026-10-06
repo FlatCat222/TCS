@@ -5,9 +5,15 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# The in-game inspector (F1). Developer builds only (D-056).
+inspector = ["dep:engine-inspector", "engine-platform/raw-events"]
+
 [dependencies]
 engine-assets.workspace = true
 engine-core.workspace = true
+engine-ecs.workspace = true
+engine-inspector = { workspace = true, optional = true }
 engine-platform.workspace = true
 engine-presentation.workspace = true
 engine-render-api.workspace = true

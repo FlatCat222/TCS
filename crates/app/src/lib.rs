@@ -5,6 +5,9 @@
 //! A game implements [`Game`] and calls [`run`] from `main`. Each frame the
 //! app asks the game to fill a [`RenderSnapshot`] (plain data), renders it,
 //! and presents it. The renderer never sees game state (CLAUDE.md rule 5).
+//!
+//! With the `inspector` feature, **F1** opens the in-game inspector over the
+//! frame (D-056).
 
 mod stats;
 
@@ -17,6 +20,9 @@ use engine_core::config::{self, ConfigError};
 use engine_core::log::{self, LogConfig, LogError};
 use engine_core::time::{FixedTimestep, TickRateGovernor, TimestepConfig};
 use engine_core::{crash, profile_scope, profiling};
+use engine_ecs::World;
+#[cfg(feature = "inspector")]
+use engine_inspector::{Inspector, InspectorInput, PerfInfo};
 use engine_platform::{
     InputEvent, InputState, KeyCode, Platform, PlatformApp, PlatformError, WindowConfig,
 };
@@ -31,9 +37,13 @@ pub use stats::{TimingReport, TimingStats};
 /// The file in the config folder that holds [`AppConfig`].
 pub const APP_CONFIG_FILE: &str = "app.ron";
 
-/// Developer key that cycles render paths live (the inspector gets a proper
-/// control in item 7).
+/// Developer key that cycles render paths live (the inspector also has a
+/// control for it).
 const RENDER_PATH_KEY: KeyCode = KeyCode::F2;
+
+/// Opens and closes the inspector (`inspector` feature).
+#[cfg(feature = "inspector")]
+const INSPECTOR_KEY: KeyCode = KeyCode::F1;
 
 /// How often frame and tick timing is summarized in the log.
 const TIMING_REPORT_INTERVAL: Duration = Duration::from_secs(1);
@@ -153,6 +163,11 @@ pub trait Game {
 
     /// Sees every input event as it arrives (before the next tick).
     fn input_event(&mut self, _event: &InputEvent) {}
+
+    /// The game's entities, for the inspector to show and edit.
+    fn world(&mut self) -> Option<&mut World> {
+        None
+    }
 }
 
 /// Sets up logging and crash logs, loads config and the look, builds the game
@@ -218,6 +233,10 @@ where
         data_dir: ctx.data_dir,
         graphics: None,
         snapshot: RenderSnapshot::default(),
+        last_report: None,
+        #[cfg(feature = "inspector")]
+        inspector: None,
+        restart_frame_clock: false,
     };
     engine_platform::run(info.title, &app_config.window, main_loop)?;
     tracing::info!("shut down cleanly");
@@ -249,6 +268,9 @@ fn load_look(config_dir: Option<&Path>, file: &str) -> Result<Look, AppError> {
 /// Everything that exists only once a window and a GPU do.
 struct Graphics {
     gpu: Gpu,
+    /// `gpu.describe()`, kept for the inspector.
+    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
+    gpu_description: String,
     presenter: Presenter,
     renderer: WgpuRenderer,
 }
@@ -265,24 +287,77 @@ struct MainLoop<G> {
     /// `None` until the window exists, or if no GPU could be used.
     graphics: Option<Graphics>,
     snapshot: RenderSnapshot,
+    /// The latest once-per-second timing summary.
+    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
+    last_report: Option<TimingReport>,
+    /// Created with the window.
+    #[cfg(feature = "inspector")]
+    inspector: Option<Inspector>,
+    /// Set when this frame does slow work the app caused itself; the frame
+    /// clock restarts after it so the stall isn't game time (D-055).
+    restart_frame_clock: bool,
 }
 
 impl<G: Game> MainLoop<G> {
     /// Switches to the next render path, live (developer key, D-054).
     fn next_render_path(&mut self) {
-        let Some(g) = &mut self.graphics else { return };
+        let Some(g) = &self.graphics else { return };
         let paths = g.renderer.paths();
         let current = paths
             .iter()
             .position(|p| *p == g.renderer.active_path())
             .unwrap_or(0);
         let next = paths[(current + 1) % paths.len()];
-        if let Err(e) = g.renderer.set_path(next) {
+        self.set_render_path(next);
+    }
+
+    fn set_render_path(&mut self, path: &str) {
+        let Some(g) = &mut self.graphics else { return };
+        if let Err(e) = g.renderer.set_path(path) {
             tracing::error!("render path switch failed: {e}");
         }
         // Building the new path takes a moment; don't count it as game time
         // (no catch-up ticks, no tick-rate fallback).
         self.last_frame = Instant::now();
+    }
+
+    /// Builds the inspector's UI for this frame and applies what it asks for.
+    #[cfg(feature = "inspector")]
+    fn run_inspector(&mut self, platform: &Platform, frame_time: Duration) {
+        let (Some(inspector), Some(g)) = (&mut self.inspector, &self.graphics) else {
+            return;
+        };
+        inspector.record_frame_time(ms(frame_time) as f32);
+        if !inspector.is_open() {
+            return;
+        }
+        let perf = match &self.last_report {
+            Some(r) => PerfInfo {
+                fps: r.fps(),
+                frame_ms_avg: ms(r.frame_time_avg),
+                frame_ms_max: ms(r.frame_time_max),
+                ticks_per_s: r.ticks_per_second(),
+                tick_ms_avg: ms(r.tick_time_avg),
+                tick_ms_max: ms(r.tick_time_max),
+                tick_rate_hz: self.timestep.tick_rate_hz(),
+                dropped_ms_total: ms(self.timestep.dropped_time()),
+            },
+            None => PerfInfo::default(),
+        };
+        let requests = inspector.run(
+            platform.raw_window(),
+            InspectorInput {
+                perf,
+                gpu: &g.gpu_description,
+                render_paths: g.renderer.paths(),
+                active_path: g.renderer.active_path(),
+                internal_resolution: self.render_settings.internal_resolution,
+                world: self.game.world(),
+            },
+        );
+        if let Some(path) = requests.render_path {
+            self.set_render_path(path);
+        }
     }
 
     fn init_graphics(&self, platform: &Platform) -> Option<Graphics> {
@@ -300,7 +375,8 @@ impl<G: Game> MainLoop<G> {
                 return None;
             }
         };
-        tracing::info!(gpu = %gpu.describe(), "graphics ready");
+        let gpu_description = gpu.describe();
+        tracing::info!(gpu = %gpu_description, "graphics ready");
         let presenter = Presenter::new(&gpu, surface, platform.window_size(), &settings.gpu);
         presenter.set_palette(&gpu, self.look.palette());
         let mut renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
@@ -309,6 +385,7 @@ impl<G: Game> MainLoop<G> {
         renderer.set_output_size(w, h);
         Some(Graphics {
             gpu,
+            gpu_description,
             presenter,
             renderer,
         })
@@ -318,17 +395,46 @@ impl<G: Game> MainLoop<G> {
 impl<G: Game> PlatformApp for MainLoop<G> {
     fn started(&mut self, platform: &Platform) {
         self.graphics = self.init_graphics(platform);
+        #[cfg(feature = "inspector")]
+        {
+            self.inspector = Some(Inspector::new(platform.raw_window()));
+            tracing::info!("inspector available (F1)");
+        }
         self.last_frame = Instant::now();
     }
 
+    #[cfg(feature = "inspector")]
+    fn raw_window_event(
+        &mut self,
+        platform: &Platform,
+        event: &engine_platform::winit::event::WindowEvent,
+    ) -> bool {
+        match &mut self.inspector {
+            Some(inspector) => inspector.on_window_event(platform.raw_window(), event),
+            None => false,
+        }
+    }
+
     fn input_event(&mut self, _platform: &Platform, event: &InputEvent) {
-        if let InputEvent::Key {
-            code: RENDER_PATH_KEY,
-            pressed: true,
-            repeat: false,
-        } = event
-        {
+        let key_press = match *event {
+            InputEvent::Key {
+                code,
+                pressed: true,
+                repeat: false,
+            } => Some(code),
+            _ => None,
+        };
+        if key_press == Some(RENDER_PATH_KEY) {
             self.next_render_path();
+        }
+        #[cfg(feature = "inspector")]
+        if key_press == Some(INSPECTOR_KEY)
+            && let Some(inspector) = &mut self.inspector
+        {
+            inspector.toggle();
+            // The first frames of an opened inspector are slow (GPU setup,
+            // font upload); like a render-path switch, that isn't game time.
+            self.restart_frame_clock = inspector.is_open();
         }
         match event {
             InputEvent::MouseMotion { .. } => tracing::trace!(target: "input", ?event),
@@ -372,6 +478,9 @@ impl<G: Game> PlatformApp for MainLoop<G> {
             self.timestep.set_tick_rate(rate);
         }
 
+        #[cfg(feature = "inspector")]
+        self.run_inspector(platform, frame_time);
+
         if let Some(g) = &mut self.graphics {
             profile_scope!("render");
             self.snapshot.clear();
@@ -379,13 +488,22 @@ impl<G: Game> PlatformApp for MainLoop<G> {
             if let Err(e) = g.renderer.render(&self.snapshot, self.game.meshes()) {
                 tracing::error!("render failed: {e}");
             }
-            if let Err(e) = g.presenter.present(&g.gpu, g.renderer.frame()) {
+            #[cfg(feature = "inspector")]
+            let overlay = self.inspector.as_mut().and_then(Inspector::overlay);
+            #[cfg(not(feature = "inspector"))]
+            let overlay = None;
+            if let Err(e) = g.presenter.present(&g.gpu, g.renderer.frame(), overlay) {
                 tracing::error!("present failed: {e}");
             }
         }
         profiling::frame_mark();
+        if self.restart_frame_clock {
+            self.restart_frame_clock = false;
+            self.last_frame = Instant::now();
+        }
 
         if let Some(r) = self.stats.record_frame(frame_time) {
+            self.last_report = Some(r);
             tracing::info!(
                 target: "timing",
                 fps = format_args!("{:.1}", r.fps()),

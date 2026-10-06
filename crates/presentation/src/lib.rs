@@ -16,7 +16,7 @@ pub mod readback;
 
 pub use blit::Blitter;
 pub use gpu::{BackendPreference, Gpu, GpuError, GpuSettings};
-pub use present::{Frame, PresentError, Presenter};
+pub use present::{Frame, Overlay, OverlayTarget, PresentError, Presenter};
 
 /// The texture format of palette-indexed frames.
 pub const INDEX_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Uint;

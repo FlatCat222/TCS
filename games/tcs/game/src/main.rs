@@ -4,6 +4,7 @@ mod look_test;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
+use engine_ecs::World;
 use engine_platform::InputState;
 use engine_render_api::RenderSnapshot;
 use tcs_sim::Sim;
@@ -48,6 +49,10 @@ impl Game for Tcs {
 
     fn meshes(&self) -> &Assets<Mesh> {
         self.scene.meshes()
+    }
+
+    fn world(&mut self) -> Option<&mut World> {
+        Some(self.scene.world_mut())
     }
 }
 

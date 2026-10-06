@@ -14,3 +14,8 @@ pub use input::{
     GamepadAxis, GamepadButton, GamepadId, InputEvent, InputState, KeyCode, MouseButton,
 };
 pub use runner::{Platform, PlatformApp, PlatformError, WindowConfig, WindowTarget, run};
+
+/// winit itself, for developer tools that need raw window events
+/// (`raw-events` feature). Game and engine code use [`InputEvent`] instead.
+#[cfg(feature = "raw-events")]
+pub use winit;

@@ -172,6 +172,11 @@ impl LookTest {
         &self.meshes
     }
 
+    /// The scene's entities (for the inspector).
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
     /// Advances the scene to sim time `t` seconds. Call once per sim tick.
     pub fn tick(&mut self, t: f64) {
         record_previous_transforms(&self.world);
