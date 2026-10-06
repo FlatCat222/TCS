@@ -11,10 +11,13 @@
 
 mod mesh_cache;
 mod retro;
+mod water;
 
 use engine_assets::{Assets, Mesh};
 use engine_presentation::{Gpu, INDEX_FORMAT};
-use engine_render_api::{Look, RenderError, RenderSnapshot, Renderer, clamp_internal_resolution};
+use engine_render_api::{
+    Look, RenderError, RenderSnapshot, Renderer, WaterGrid, clamp_internal_resolution,
+};
 
 use crate::mesh_cache::MeshCache;
 use crate::retro::RetroPath;
@@ -45,6 +48,34 @@ impl WgpuRenderer {
             retro: RetroPath::new(gpu, look),
             meshes: MeshCache::default(),
         }
+    }
+
+    /// Sets how the water grid is built (a graphics-quality setting).
+    pub fn set_water_grid(&mut self, grid: &WaterGrid) {
+        self.retro.set_water_grid(grid);
+    }
+
+    /// Reads back the last frame's depth buffer (`Depth32Float`, row-major),
+    /// for tests that check geometry. `None` where the backend cannot copy
+    /// depth textures (some OpenGL ES drivers). Stalls the GPU.
+    pub fn read_depth(&self) -> Option<Vec<f32>> {
+        let caps = self.gpu.adapter.get_downlevel_capabilities();
+        if !caps
+            .flags
+            .contains(wgpu::DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES)
+        {
+            return None;
+        }
+        let texture = self.retro.depth_texture()?;
+        let bytes = engine_presentation::readback::read_texture(&self.gpu, texture, 4);
+        Some(
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect(),
+        )
     }
 
     /// Number of meshes currently uploaded to the GPU.

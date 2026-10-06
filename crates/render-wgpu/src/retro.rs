@@ -1,13 +1,14 @@
-//! The retro render path: flat-shaded ramp meshes into the palette-indexed
+//! The retro render path: flat-shaded ramp meshes and the water surface into the palette-indexed
 //! frame, with banded lighting and fog and ordered dithering (D-034).
 
 use engine_assets::{Assets, Mesh, Vertex};
 use engine_core::math::Vec3;
 use engine_presentation::{Gpu, INDEX_FORMAT};
-use engine_render_api::RenderSnapshot;
 use engine_render_api::look::{Look, MAX_RAMP_LEN};
+use engine_render_api::{RenderSnapshot, WaterGrid};
 
 use crate::mesh_cache::MeshCache;
+use crate::water::WaterPass;
 
 const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16;
 const DRAW_UNIFORM_SIZE: u64 = 128;
@@ -32,7 +33,8 @@ pub(crate) struct RetroPath {
     matrix_size: u32,
     dither_strength: f32,
     fog_bands: u32,
-    depth: Option<(wgpu::TextureView, (u32, u32))>,
+    depth: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
+    water: WaterPass,
 }
 
 impl RetroPath {
@@ -40,7 +42,14 @@ impl RetroPath {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("retro"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("retro.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                format!(
+                    "{}\n{}",
+                    include_str!("look.wgsl"),
+                    include_str!("mesh.wgsl")
+                )
+                .into(),
+            ),
         });
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("retro frame"),
@@ -121,6 +130,7 @@ impl RetroPath {
         let draw_uniform = create_draw_buffer(gpu, draw_stride * draw_capacity);
         let draw_bind_group = draw_bind_group(gpu, &draw_layout, &draw_uniform);
 
+        let water = WaterPass::new(gpu, &frame_layout, DEPTH_FORMAT);
         let mut path = Self {
             pipeline,
             frame_layout,
@@ -137,9 +147,19 @@ impl RetroPath {
             dither_strength: 1.0,
             fog_bands: 1,
             depth: None,
+            water,
         };
         path.copy_look_params(look);
         path
+    }
+
+    pub fn set_water_grid(&mut self, grid: &WaterGrid) {
+        self.water.set_grid(grid);
+    }
+
+    /// The depth buffer of the last frame (for tests that check geometry).
+    pub fn depth_texture(&self) -> Option<&wgpu::Texture> {
+        self.depth.as_ref().map(|(t, _, _)| t)
     }
 
     /// Re-uploads ramps and dither settings after the look changes.
@@ -175,6 +195,7 @@ impl RetroPath {
         }
         self.write_frame_uniform(gpu, snapshot, size);
         self.write_draw_uniforms(gpu, snapshot, cache);
+        let has_water = self.water.prepare(gpu, snapshot);
         let depth = self.depth_view(gpu, size).clone();
 
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -200,7 +221,7 @@ impl RetroPath {
                     view: &depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -219,6 +240,9 @@ impl RetroPath {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+            if has_water {
+                self.water.draw(&mut pass);
             }
         }
         gpu.queue.submit([encoder.finish()]);
@@ -281,7 +305,7 @@ impl RetroPath {
     }
 
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32)) -> &wgpu::TextureView {
-        if self.depth.as_ref().is_none_or(|(_, s)| *s != size) {
+        if self.depth.as_ref().is_none_or(|(_, _, s)| *s != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("retro depth"),
                 size: wgpu::Extent3d {
@@ -293,12 +317,13 @@ impl RetroPath {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: DEPTH_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            self.depth = Some((texture.create_view(&Default::default()), size));
+            let view = texture.create_view(&Default::default());
+            self.depth = Some((texture, view, size));
         }
-        &self.depth.as_ref().expect("just created").0
+        &self.depth.as_ref().expect("just created").1
     }
 }
 

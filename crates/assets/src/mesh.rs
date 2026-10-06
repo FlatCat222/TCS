@@ -28,11 +28,6 @@ pub struct Vertex {
     pub _reserved: [u8; 3],
 }
 
-/// The raw bytes of a vertex slice, for uploading to a GPU.
-pub fn vertex_bytes(vertices: &[Vertex]) -> &[u8] {
-    bytemuck::cast_slice(vertices)
-}
-
 /// Axis-aligned bounding box in mesh space.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Aabb {
@@ -274,6 +269,64 @@ pub fn grid(cols: u32, rows: u32, cell_size: f32, ramp: u8) -> Result<Mesh, Mesh
     b.build()
 }
 
+/// Coordinates along one axis of a water grid: `inner_half_cells` cells of
+/// `cell_size` on each side of 0, then `outer_steps` cells that each grow by
+/// `growth`, so the grid reaches far (to the horizon) with few vertices.
+pub fn water_grid_axis(
+    inner_half_cells: u32,
+    cell_size: f32,
+    outer_steps: u32,
+    growth: f32,
+) -> Vec<f32> {
+    let mut positive = Vec::new();
+    let mut at = 0.0;
+    for _ in 0..inner_half_cells {
+        at += cell_size;
+        positive.push(at);
+    }
+    let mut step = cell_size;
+    for _ in 0..outer_steps {
+        step *= growth;
+        at += step;
+        positive.push(at);
+    }
+    let mut axis: Vec<f32> = positive.iter().rev().map(|v| -v).collect();
+    axis.push(0.0);
+    axis.extend(positive);
+    axis
+}
+
+/// A flat water grid in the XZ plane centered on the origin, fine near the
+/// center and coarser outward (see [`water_grid_axis`]). Shared vertices; the
+/// renderer displaces it with the wave function and flat-shades each facet.
+pub fn water_grid(
+    inner_half_cells: u32,
+    cell_size: f32,
+    outer_steps: u32,
+    growth: f32,
+    ramp: u8,
+) -> Result<Mesh, MeshError> {
+    let axis = water_grid_axis(inner_half_cells, cell_size, outer_steps, growth);
+    let n = axis.len() as u32;
+    let mut b = MeshBuilder::new();
+    for &z in &axis {
+        for &x in &axis {
+            b.vertex(Vec3::new(x, 0.0, z), Vec3::Y, ramp);
+        }
+    }
+    if (n * n) as usize > u16::MAX as usize + 1 {
+        return Err(MeshError::TooManyVertices((n * n) as usize));
+    }
+    for z in 0..n - 1 {
+        for x in 0..n - 1 {
+            let i = z * n + x;
+            b.triangle(i, i + n, i + 1);
+            b.triangle(i + 1, i + n, i + n + 1);
+        }
+    }
+    b.build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,5 +398,44 @@ mod tests {
     #[test]
     fn empty_builder_is_an_error() {
         assert_eq!(MeshBuilder::new().build(), Err(MeshError::Empty));
+    }
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::*;
+
+    #[test]
+    fn axis_is_symmetric_fine_in_the_middle_and_growing_outward() {
+        let axis = water_grid_axis(3, 2.0, 3, 2.0);
+        assert_eq!(
+            axis,
+            vec![
+                -34.0, -18.0, -10.0, -6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 10.0, 18.0, 34.0
+            ]
+        );
+    }
+
+    #[test]
+    fn water_grid_fits_and_faces_up() {
+        let mesh = water_grid(48, 2.0, 40, 1.12, 0).unwrap();
+        let n = 2 * (48 + 40) + 1;
+        assert_eq!(mesh.vertices.len(), n * n);
+        assert!(
+            mesh.bounds.max.x > 1500.0,
+            "reaches toward the horizon: {}",
+            mesh.bounds.max.x
+        );
+        let tri = &mesh.indices[0..3];
+        let [a, b, c] = [0, 1, 2].map(|k| mesh.decode_position(&mesh.vertices[tri[k] as usize]));
+        assert!((b - a).cross(c - a).y > 0.0);
+    }
+
+    #[test]
+    fn oversized_water_grid_is_rejected() {
+        assert!(matches!(
+            water_grid(200, 1.0, 0, 1.0, 0),
+            Err(MeshError::TooManyVertices(_))
+        ));
     }
 }

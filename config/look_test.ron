@@ -1,20 +1,21 @@
 // Look-test scene (temporary, replaced by the greybox in Phase 1 item 8).
-// For judging the palette, banding, dither, and fog in 3D. Everything here
-// can be edited while tuning; restart the game to apply.
+// For judging the palette, banding, dither, fog, and sea in 3D. Restart the
+// game to apply changes. Fog distances and waves come from the sea state
+// (config/sea_states.ron, `initial`).
 (
     // Fixed camera (no ship motion is applied to it).
     camera_position: (-14.0, 7.0, 22.0),
     camera_target: (0.0, 2.0, -4.0),
     fov_degrees: 70.0,
-    // Fog: starts at `fog_start` meters, complete at `fog_end`.
-    fog_start: 40.0,
-    fog_end: 260.0,
+    // Farthest anything is drawn, in meters (the horizon is well inside this).
+    view_distance: 3000.0,
     fog_color: "141a26",
     sky_color: "0b0c10",
-    // Moonlight.
-    ambient: 0.25,
+    // Moonlight: a dim ambient plus a moderate moon, so the sea stays dark
+    // and only wave faces toward the moon catch light.
+    ambient: 0.15,
     moon_direction: (0.4, -1.0, 0.6),
-    moon_intensity: 0.55,
+    moon_intensity: 0.6,
     // The ship rolls side to side: peak angle and seconds per full roll.
     roll_degrees: 6.0,
     roll_period_secs: 9.0,

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use engine_assets::{Assets, Mesh, Vertex};
+use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
 use engine_core::math::Mat4;
 use engine_presentation::Gpu;
@@ -54,12 +54,12 @@ impl MeshCache {
     }
 }
 
-fn upload(gpu: &Gpu, mesh: &Mesh) -> GpuMesh {
+pub(crate) fn upload(gpu: &Gpu, mesh: &Mesh) -> GpuMesh {
     let vertices = gpu
         .device
         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
-            contents: bytemuck_vertices(&mesh.vertices),
+            contents: bytemuck::cast_slice(&mesh.vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
     // Index data must be a multiple of 4 bytes; pad an odd u16 count.
@@ -82,8 +82,4 @@ fn upload(gpu: &Gpu, mesh: &Mesh) -> GpuMesh {
         index_count: mesh.indices.len() as u32,
         dequantize: Mat4::from_translation(mesh.bounds.min) * Mat4::from_scale(extent),
     }
-}
-
-fn bytemuck_vertices(vertices: &[Vertex]) -> &[u8] {
-    engine_assets::mesh::vertex_bytes(vertices)
 }

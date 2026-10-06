@@ -17,7 +17,7 @@
         "d89a2b", "f4d36b", "7a1f0e", "c2401a", "f07a24", "ffc15e", "e8e0cc", "b3262e",
     ],
     ramps: [
-        (name: "sea",          colors: ["4a7a8c", "355a73", "27405a", "1d2b3f", "141a26", "0b0c10"]),
+        (name: "sea",          colors: ["27405a", "1d2b3f", "141a26", "0b0c10"]),
         (name: "foam",         colors: ["b7d0c8", "4a7a8c", "355a73", "27405a", "1d2b3f", "0b0c10"]),
         (name: "sky",          colors: ["355a73", "27405a", "1d2b3f", "141a26", "0b0c10"]),
         (name: "wood",         colors: ["9c7044", "7a5433", "5a3c26", "3f2a1d", "2a1c14", "0b0c10"]),

@@ -19,7 +19,7 @@ use engine_core::time::{FixedTimestep, TickRateGovernor, TimestepConfig};
 use engine_core::{crash, profile_scope, profiling};
 use engine_platform::{InputEvent, InputState, Platform, PlatformApp, PlatformError, WindowConfig};
 use engine_presentation::{Gpu, GpuSettings, Presenter};
-use engine_render_api::{Look, LookConfig, LookError, RenderSnapshot, Renderer};
+use engine_render_api::{Look, LookConfig, LookError, RenderSnapshot, Renderer, WaterGrid};
 use engine_render_wgpu::WgpuRenderer;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,8 @@ pub struct RenderSettings {
     pub internal_resolution: (u32, u32),
     /// The look definition file in the config folder.
     pub look_file: String,
+    /// How the water grid is built (detail out to the horizon).
+    pub water: WaterGrid,
 }
 
 impl Default for RenderSettings {
@@ -73,6 +75,7 @@ impl Default for RenderSettings {
             gpu: GpuSettings::default(),
             internal_resolution: (320, 180),
             look_file: "look.ron".to_owned(),
+            water: WaterGrid::default(),
         }
     }
 }
@@ -277,7 +280,8 @@ impl<G: Game> MainLoop<G> {
         tracing::info!(gpu = %gpu.describe(), "graphics ready");
         let presenter = Presenter::new(&gpu, surface, platform.window_size(), &settings.gpu);
         presenter.set_palette(&gpu, self.look.palette());
-        let renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
+        let mut renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
+        renderer.set_water_grid(&settings.water);
         Some(Graphics {
             gpu,
             presenter,
