@@ -366,6 +366,12 @@ At startup the engine picks the best option that works, logs what it chose, and 
 
 A **safe-mode** launch option starts at the bottom of the chain (software renderer once it exists, lowest settings) so a player can always get in and then raise settings.
 
+### Memory fallbacks
+Rust aborts the process when an allocation fails; there is no recovering afterwards. Memory safety is therefore proactive:
+- **Asset tiers.** Every asset is either **essential** (the game cannot run without it: ship collision, the sea, core sounds) or **evictable** (details, distant storm meshes, extra sound variations). Under memory pressure, evictable assets are dropped and reloaded on demand; the asset store's `reserve`/`fill` states already allow an asset to go back to loading.
+- **A memory budget.** The engine tracks its own memory (the counting allocator in developer builds, per-asset sizes always) against a budget, and evicts before reaching it.
+- **Refuse to launch, clearly.** At startup, if available memory cannot hold the essential tier plus a safety margin, the game shows a plain message saying how much it needs, instead of starting and crashing later.
+
 ### Developer tools
 Developer tools cost essentially nothing in normal play, or are compiled out:
 - The inspector, the counting allocator, and Tracy are behind cargo features, off in release builds.

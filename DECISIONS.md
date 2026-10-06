@@ -196,3 +196,7 @@ All criteria from handoff section 9 met:
 ### D-043: Host-authoritative, multiplayer-ready architecture (2026-10-05)
 **Decision (Wayne):** Build host-authoritative from Phase 1, though multiplayer is not planned: player input becomes plain-data `PlayerCommand`s (player id, tick) applied by the sim, which is the only writer of game state; players are ordinary entities; sim randomness is seeded and stored in the sim; sim state is serializable; the host sets the tick rate. Single-player is a host with nobody connected; the headless voyage runner (M2) can act as a dedicated server. No networking code until it is actually needed.
 **Rejected:** Deterministic lockstep (needs bit-identical math across ARM and x86, and breaks when one machine falls back to 30 Hz).
+
+### D-044: Memory fallbacks (2026-10-05)
+**Decision (Wayne):** Assets get a tier: **essential** or **evictable**. Under memory pressure the engine evicts evictable assets and reloads them on demand. The engine keeps a memory budget and evicts before hitting it, because Rust aborts on allocation failure (no recovery). At startup, if available memory cannot hold the essential tier plus a margin, the game refuses to launch with a clear message. Handoff section 15.
+**When:** asset tiers and per-asset sizes as assets are added; the startup check and eviction policy once real asset sets exist (staged loading, M2 onward).
