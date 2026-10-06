@@ -50,13 +50,15 @@ The developer (Wayne) works as a co-designer. Propose, explain tradeoffs briefly
 | Debug UI / inspector | `egui` (+ `egui-wgpu`, `egui-winit`) | Basis of the explorer |
 | Gamepad | `gilrs` | |
 | Parallelism | `rayon` first | Wrap behind a small job interface so it can be replaced |
-| Serialization | `serde` + `ron` (human-readable) and `postcard` or `bincode` (packed) | |
+| Serialization | `serde` + `ron` (human-readable) and `postcard` or `bincode` (packed) | **Chosen:** `postcard` for the packed asset format (D-032) |
 | Logging and profiling | `tracing`, plus Tracy integration (`tracing-tracy`) | Hooks in Phase 0 |
 | Errors | `thiserror` for libraries, `anyhow` in binaries | |
 | Audio (later) | `kira`, behind a thin trait | |
 | Physics (later) | `rapier` | Not in Phase 1; Phase 1 uses simple capsule-vs-box |
 | Steam (much later) | `steamworks` | |
-| Reflection | **Decide via a short spike in Phase 0:** evaluate `bevy_reflect` (usable standalone), `facet`, or a small custom derive macro. Pick whichever is simplest and well maintained. Record the decision. | Reflection powers the explorer, serialization, and later scripting |
+| Reflection | **Decided in the Phase 0 spike:** `bevy_reflect` 0.19, used standalone (D-025, D-027; `docs/spikes/reflection.md`). `glam` is pinned to the version it supports. | Reflection powers the explorer, serialization, and later scripting |
+| Plain-data GPU uploads | `bytemuck` | Added in Phase 1 (D-033) |
+| Blocking on GPU setup | `pollster` | Added in Phase 1; wgpu device creation is async |
 
 **Own implementations (do not substitute a library):**
 - **ECS.** Small and focused. Must integrate with reflection and the scene hierarchy. Data-oriented storage (archetype or sparse-set, whichever is simpler to get correct first). Do not over-optimize in Phase 1. Keep the public API small and stable so storage can be improved later.
