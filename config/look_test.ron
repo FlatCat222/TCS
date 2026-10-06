@@ -1,0 +1,21 @@
+// Look-test scene (temporary, replaced by the greybox in Phase 1 item 8).
+// For judging the palette, banding, dither, and fog in 3D. Everything here
+// can be edited while tuning; restart the game to apply.
+(
+    // Fixed camera (no ship motion is applied to it).
+    camera_position: (-14.0, 7.0, 22.0),
+    camera_target: (0.0, 2.0, -4.0),
+    fov_degrees: 70.0,
+    // Fog: starts at `fog_start` meters, complete at `fog_end`.
+    fog_start: 40.0,
+    fog_end: 260.0,
+    fog_color: "141a26",
+    sky_color: "0b0c10",
+    // Moonlight.
+    ambient: 0.25,
+    moon_direction: (0.4, -1.0, 0.6),
+    moon_intensity: 0.55,
+    // The ship rolls side to side: peak angle and seconds per full roll.
+    roll_degrees: 6.0,
+    roll_period_secs: 9.0,
+)

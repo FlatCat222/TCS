@@ -8,7 +8,7 @@
 //!    Take `floor(s)`, and step one further when `fract(s) > t`, where `t` is
 //!    the dither threshold below. The step's color is the lit color.
 //! 3. **Fog.** `f` in `[0, 1]` from [`fog_factor`]. It is banded into
-//!    `fog_bands` levels: `k = round(f * fog_bands)`. The pixel shows the fog
+//!    `fog_bands` levels: `k = floor(f * fog_bands + 0.5)`. The pixel shows the fog
 //!    color when `bayer(x, y) < k / fog_bands`, else the lit color. Each band
 //!    is therefore a fixed ordered-dither density, never a smooth blend.
 //!
@@ -27,6 +27,10 @@ use crate::snapshot::{Fog, Lighting};
 
 /// Index of a ramp in the look definition (what mesh vertices store).
 pub type RampId = u8;
+
+/// The most colors a ramp may have (GPU renderers store ramps in a fixed-width
+/// table).
+pub const MAX_RAMP_LEN: usize = 30;
 
 /// The look as written in `config/look.ron`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +76,8 @@ pub enum LookError {
     ColorNotInPalette { ramp: String, color: String },
     #[error("ramp {0:?} has no colors")]
     EmptyRamp(String),
+    #[error("ramp {ramp:?} has {len} colors; the limit is {MAX_RAMP_LEN}")]
+    RampTooLong { ramp: String, len: usize },
     #[error("two ramps are named {0:?}")]
     DuplicateRamp(String),
     #[error("{0} ramps; the limit is 256")]
@@ -153,6 +159,12 @@ impl Look {
         for (i, r) in config.ramps.iter().enumerate() {
             if r.colors.is_empty() {
                 return Err(LookError::EmptyRamp(r.name.clone()));
+            }
+            if r.colors.len() > MAX_RAMP_LEN {
+                return Err(LookError::RampTooLong {
+                    ramp: r.name.clone(),
+                    len: r.colors.len(),
+                });
             }
             if ramp_ids.insert(r.name.clone(), i as RampId).is_some() {
                 return Err(LookError::DuplicateRamp(r.name.clone()));
@@ -261,7 +273,9 @@ impl Look {
     /// palette index.
     pub fn shade(&self, ramp: RampId, light: f32, fog: f32, fog_color: u8, x: u32, y: u32) -> u8 {
         let bands = self.fog_bands as f32;
-        let density = (fog.clamp(0.0, 1.0) * bands).round() / bands;
+        // floor(x + 0.5), not round(): WGSL rounds half to even, Rust half
+        // away from zero, and the GPU must match exactly.
+        let density = (fog.clamp(0.0, 1.0) * bands + 0.5).floor() / bands;
         if self.bayer(x, y) < density {
             fog_color
         } else {

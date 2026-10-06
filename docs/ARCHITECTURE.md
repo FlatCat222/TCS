@@ -18,7 +18,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
 | `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed handles, loaders, versioned formats (CPU only) |
 | `crates/render-api` | `engine-render-api` | Built (Phase 1) | `RenderSnapshot`, `Renderer` trait, look definition |
-| `crates/render-wgpu` | `engine-render-wgpu` | Started (clears the frame) | wgpu renderer and render paths |
+| `crates/render-wgpu` | `engine-render-wgpu` | Retro mesh path built (water, sky next) | wgpu renderer and render paths |
 | `crates/presentation` | `engine-presentation` | Built (Phase 1) | Integer-scaled blit to the window |
 | `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
 | `crates/app` | `engine-app` | Phase 0 done | Main loop, fixed timestep, renderer switching |
@@ -145,7 +145,9 @@ The render boundary. Plain data only.
 
 ## engine-render-wgpu
 
-`WgpuRenderer` implements `Renderer`. It owns the palette-indexed frame at the internal resolution (clamped to 640x360). The "retro" path currently clears to `snapshot.clear_color`; meshes, fog, dither, water, and sky come next.
+`WgpuRenderer` implements `Renderer`. It owns the palette-indexed frame at the internal resolution (clamped to 640x360) and a `MeshCache` (GPU copies of CPU meshes, uploaded on first use, freed when unloaded).
+
+The **retro path** (`retro.rs`, `retro.wgsl`, D-048) draws ramp meshes with depth and back-face culling. The fragment shader is the look algorithm step for step (light level, dithered ramp step, banded fog) and outputs palette indices. Tests: CPU parity on a facing plane (exact on DX12 and GL), a golden cube scene (`tests/golden/`, `UPDATE_GOLDEN=1` to rewrite), mesh cache lifecycle. Water and sky come next.
 
 ## Frame flow
 

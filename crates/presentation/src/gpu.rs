@@ -225,6 +225,10 @@ fn open(
     }
     let result = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("engine device"),
+        // Smaller GPU memory blocks: on integrated GPUs, video memory is
+        // system RAM, and the default favors speed with very large blocks
+        // (D-049).
+        memory_hints: wgpu::MemoryHints::MemoryUsage,
         required_limits: limits,
         ..Default::default()
     }));

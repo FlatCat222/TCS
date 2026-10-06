@@ -2158,9 +2158,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "engine-app",
+ "engine-assets",
  "engine-core",
  "engine-platform",
  "engine-render-api",
+ "serde",
  "tcs-sim",
 ]
 

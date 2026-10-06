@@ -5,12 +5,19 @@
 //! it into window pixels. This keeps every renderer's output directly
 //! comparable to the CPU reference in `engine-render-api::look`.
 //!
-//! Current state: the "retro" path clears to the snapshot's clear color.
-//! Meshes, fog, dither, water, and sky arrive in the next PRs.
+//! Current state: the "retro" path draws flat-shaded ramp meshes with banded
+//! lighting, banded fog, and ordered dithering, matching the CPU reference.
+//! Water and sky arrive next.
+
+mod mesh_cache;
+mod retro;
 
 use engine_assets::{Assets, Mesh};
 use engine_presentation::{Gpu, INDEX_FORMAT};
 use engine_render_api::{Look, RenderError, RenderSnapshot, Renderer, clamp_internal_resolution};
+
+use crate::mesh_cache::MeshCache;
+use crate::retro::RetroPath;
 
 const PATHS: &[&str] = &["retro"];
 
@@ -20,11 +27,13 @@ pub struct WgpuRenderer {
     frame: wgpu::Texture,
     frame_view: wgpu::TextureView,
     path: &'static str,
+    retro: RetroPath,
+    meshes: MeshCache,
 }
 
 impl WgpuRenderer {
     /// `internal_resolution` is clamped to the 640x360 cap.
-    pub fn new(gpu: &Gpu, internal_resolution: (u32, u32)) -> Self {
+    pub fn new(gpu: &Gpu, look: &Look, internal_resolution: (u32, u32)) -> Self {
         let size = clamp_internal_resolution(internal_resolution);
         let (frame, frame_view) = create_frame(gpu, size);
         Self {
@@ -33,7 +42,14 @@ impl WgpuRenderer {
             frame,
             frame_view,
             path: PATHS[0],
+            retro: RetroPath::new(gpu, look),
+            meshes: MeshCache::default(),
         }
+    }
+
+    /// Number of meshes currently uploaded to the GPU.
+    pub fn gpu_mesh_count(&self) -> usize {
+        self.meshes.len()
     }
 
     /// The finished palette-indexed frame and its size, for presentation.
@@ -68,8 +84,8 @@ impl Renderer for WgpuRenderer {
         Ok(())
     }
 
-    fn set_look(&mut self, _look: &Look) -> Result<(), RenderError> {
-        // Ramps and dither tables are uploaded here once meshes are drawn.
+    fn set_look(&mut self, look: &Look) -> Result<(), RenderError> {
+        self.retro.set_look(&self.gpu, look);
         Ok(())
     }
 
@@ -84,35 +100,17 @@ impl Renderer for WgpuRenderer {
     fn render(
         &mut self,
         snapshot: &RenderSnapshot,
-        _meshes: &Assets<Mesh>,
+        meshes: &Assets<Mesh>,
     ) -> Result<(), RenderError> {
         engine_core::profile_scope!("render_retro");
-        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        {
-            // Clearing an integer target: the color's red channel is the index.
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("retro"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.frame_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(snapshot.clear_color),
-                            g: 0.0,
-                            b: 0.0,
-                            a: 0.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-        }
-        self.gpu.queue.submit([encoder.finish()]);
+        self.retro.render(
+            &self.gpu,
+            &self.frame_view,
+            self.size,
+            snapshot,
+            meshes,
+            &mut self.meshes,
+        );
         Ok(())
     }
 }
