@@ -153,7 +153,7 @@ Highly preferred, not a top priority. **Not built in Phase 0 or Phase 1**, but t
 **Reference look: early Doom plus Vampire Survivors.** Aesthetic only. The game is first-person 3D with real, continuous decks.
 
 Treat violations of these as bugs:
-1. **One internal resolution:** default 320x180, rendered offscreen, upscaled by **integer scale with nearest-neighbor** (letterbox otherwise). Configurable, **capped at 640x360** so the look is never lost.
+1. **One internal resolution:** default 320x180, rendered offscreen, upscaled by **integer scale with nearest-neighbor** (letterbox otherwise). Configurable, **capped at 640x360** so the look is never lost. The one exception below 320x180 is a last-resort **low-detail fallback at exactly 160x90** for very weak hardware (section 15), with the same palette, banding, dither, and integer scaling.
 2. **One fixed palette** (about 32 colors) with light-to-dark ramps per material family. Final color is quantized to the palette.
 3. **Banded lighting and fog** with **ordered dithering** at band edges. No smooth gradients.
 4. **Low-poly, flat-shaded meshes.** Roughly 500 triangles maximum per skeleton. Models may be fairly detailed since low resolution creates the style.
@@ -171,6 +171,7 @@ Do not build full streaming in Phase 1. Do make these choices in Phase 0 and rec
 - **World-position precision:** use a scheme that supports large worlds (for example, chunk coordinates plus f32 local offsets, or f64 world positions). TCS needs very little, but the choice must not be f32-global by accident.
 - **Spatial structure hook:** the scene crate exposes a place to plug in spatial partitioning (grid or BVH) later without changing how games query entities.
 - **Async asset loading** is in the asset system's design from the start, even if Phase 1 loads synchronously.
+- **Staged loading.** Loading into play happens in priority stages (for TCS: the ship first, then details, then enemies), so the player is out at sea quickly and the rest streams in behind. See section 13 for the load-time target.
 - **Level-of-detail** fields exist on mesh assets, even if unused.
 
 ---
@@ -210,6 +211,8 @@ Deliver, in roughly this order:
 - The performance and memory budgets in section 13 are **measured and reported** (counting allocator plus inspector memory panel), with any misses recorded in `DECISIONS.md`.
 - Golden-image tests exist for the retro path.
 - The testbed builds and runs on the same engine crates with no TCS dependencies.
+- The sim behaves the same at 30 and 60 ticks per second (a test runs the same scenario at both), and the live fallback between them works (section 15).
+- Player movement goes through player commands, with the sim as the only writer of game state (section 16).
 - No smooth gradients or high-res game UI appear in the retro path output.
 
 ### Later phases (context only; do not build yet)
@@ -229,8 +232,8 @@ Deliver, in roughly this order:
 
 **Build exactly this:**
 - **Greybox ship:** about 3 decks of boxes, corridors, a few rooms (stand-ins for bridge, boiler room, cargo hold), and **ladders or stairs** between decks. Real geometry, no fading between floors.
-- **Ocean:** coarse displaced grid, flat shaded, banded fog, plus sky and horizon.
-- **First-person controller:** mouse look, WASD, run, gamepad support, capsule collision against box colliders **in ship-local space**.
+- **Ocean:** coarse displaced grid, flat shaded, banded fog, plus sky and horizon. On clear nights the sea stays visible out to an open horizon (GDD 18.1), so the ocean must reach the horizon cheaply (for example coarser rings farther out). Fog distance is part of each sea state. No land anywhere.
+- **First-person controller:** mouse look, WASD, run, gamepad support, capsule collision against box colliders **in ship-local space**. Input becomes player commands that the sim applies (section 16); the controller never reads devices from inside the sim.
 - **Sway:** the shared wave function (below), with ship pitch, roll, and heave from 4-point sampling. The camera and player inherit a *reduced* portion of the tilt. Roll nudges the player sideways, large waves can cause a small stumble.
 - **Comfort slider (0 to 100%)** scaling camera tilt, bob, and stumble.
 - **Sea state hotkeys:** Calm, Moderate, Storm.
@@ -246,13 +249,13 @@ Deliver, in roughly this order:
 
 ## 11. TCS Later Milestones (context only)
 
-- **M2:** `sim` systems: night clock, boiler (one problem type), cargo tracking, plus a headless voyage runner in `tools`.
+- **M2:** `sim` systems: night clock, boiler (one problem type), cargo tracking, plus a headless voyage runner in `tools`. The runner is also the Raspberry Pi Zero stress test (section 13).
 - **M3:** one skeleton (about 500 tris, chunky keyframed animation, climbs the hull with droplet particles), one weapon, limited ammo.
 - **M4:** VHS-style camera feed (low resolution, low fps, static; threat silhouettes always readable).
 - **M5:** Jerry encounter (orange glow visible in fog, lights-off response).
 - **M6:** baked lighting (per-light vertex data mixed by on/off state) and a light-probe grid for creatures, with optional live lighting on high-end settings.
 - **M7:** audio (real recorded-style sound, creaking, steam, distant thuds).
-- **M8:** economy, upgrades, destinations, Steam integration.
+- **M8:** endless deliveries (difficulty from routes, ship age, and enemies; retry on failure; no economy or upgrades, per GDD 0.3), intro and arrival video playback, Steam integration.
 
 ---
 
@@ -278,6 +281,14 @@ These are **starting targets based on estimates, not measurements.** Phase 1 mea
 - **GPU path:** Intel UHD 630 integrated graphics, 8 GB RAM.
 - **Software path (Phase 2):** an older dual-core CPU with no usable GPU, 4 GB RAM class.
 - **Minimum system RAM target:** 2 GB.
+
+### Stress target: Raspberry Pi Zero (2015)
+Single-core 1 GHz ARMv6 (ARM1176, no NEON), 512 MB RAM, slow microSD storage, VideoCore IV GPU (OpenGL ES 2.0 only). It stands in for heavily thermal-throttled devices such as phones. "Runs" here means:
+- **Headless simulation at a steady tick rate.** The TCS sim (through the headless voyage runner, M2) holds a steady tick rate (30 Hz at minimum, see section 15) for a whole voyage with no dropped time. No rendering is required on this device. (The wgpu GPU path cannot run on it, since wgpu's GL backend needs OpenGL ES 3.0. A future `render-soft` could, but it is not part of this target.)
+- **Fits in memory** alongside the operating system.
+- **Loads in about 10 seconds:** from the end of the intro video to being out at sea, on this device's storage, using staged loading (section 8). This shapes the asset format: few large reads (a packed archive) rather than many small files, and compact data.
+
+Concrete numbers for these targets are recorded in `DECISIONS.md` and refined when the voyage runner exists.
 
 ### Frame budgets (retro path, 320x180, 60 fps = 16.6 ms per frame)
 - GPU time: **4 ms or less** on the UHD 630.
@@ -333,3 +344,49 @@ The egui inspector is excluded from release builds (feature flag) and does not c
 - Reflection library chosen by a short spike in Phase 0.
 - Rayon behind a small job interface, replaceable later.
 - Bridge to boiler room targeted at roughly 8 seconds of walking, tuned by feel.
+
+---
+
+## 15. Low-End Fallbacks, Tick Rate, and Developer Tools
+
+Players will run TCS on hardware it was never designed for, the way people run Doom on anything. The engine degrades gracefully instead of refusing to start.
+
+### Tick rate
+- The sim runs at a fixed rate of **60 Hz, falling back to 30 Hz live** on devices that can't keep up. No system may behave differently at 30 vs 60: all rates, speeds, timers, and tunables are **in seconds**, never in ticks, and systems use the tick's `dt`.
+- **Switching is automatic, with an override.** The app drops to 30 Hz after sustained lost time and returns to 60 Hz when there is clear headroom. A setting can lock the rate to 60 or 30. In multiplayer the host's rate applies to everyone (section 16).
+- Switching never resets state; render interpolation keeps motion smooth at either rate.
+- Tests run the same scenarios at 30 and 60 Hz and check the results agree within a tolerance.
+
+### Fallback chain
+At startup the engine picks the best option that works, logs what it chose, and never crashes for lack of a hardware feature:
+1. GPU through Vulkan, DX12, or Metal.
+2. GPU through OpenGL (ES 3.0 level).
+3. The CPU software renderer (`render-soft`, Phase 2), for devices with no usable GPU.
+4. Reduced settings on top of any of these: 30 Hz ticks, shorter view distance, coarser ocean, fewer effects, mono or no audio, and as a last resort the **160x90 low-detail** internal resolution (section 7).
+
+A **safe-mode** launch option starts at the bottom of the chain (software renderer once it exists, lowest settings) so a player can always get in and then raise settings.
+
+### Memory fallbacks
+Rust aborts the process when an allocation fails; there is no recovering afterwards. Memory safety is therefore proactive:
+- **Asset tiers.** Every asset is either **essential** (the game cannot run without it: ship collision, the sea, core sounds) or **evictable** (details, distant storm meshes, extra sound variations). Under memory pressure, evictable assets are dropped and reloaded on demand; the asset store's `reserve`/`fill` states already allow an asset to go back to loading.
+- **A memory budget.** The engine tracks its own memory (the counting allocator in developer builds, per-asset sizes always) against a budget, and evicts before reaching it.
+- **Refuse to launch, clearly.** At startup, if available memory cannot hold the essential tier plus a safety margin, the game shows a plain message saying how much it needs, instead of starting and crashing later.
+
+### Developer tools
+Developer tools cost essentially nothing in normal play, or are compiled out:
+- The inspector, the counting allocator, and Tracy are behind cargo features, off in release builds.
+- Normal-play logging is quiet (warnings, errors, and once-per-second summaries at most). Per-event logging such as input tracing is a developer setting, off by default.
+
+---
+
+## 16. Multiplayer-Ready Architecture
+
+Multiplayer is not planned for TCS, but the architecture allows it from the start, because retrofitting it is far more expensive than building for it. The model is **host-authoritative**: one machine (a player's game, or a headless dedicated server built from the voyage runner) runs the real simulation; others would send commands and receive state. **Single-player is a host with nobody connected.**
+
+Rules from Phase 1 on (no networking code is written yet):
+- **Commands, not direct writes.** Player input becomes plain-data `PlayerCommand`s (move, look, interact, ...), tagged with a player id and tick. The sim applies commands during its tick and is the **only writer** of game state.
+- **Players are ordinary entities** with a player id. There is no global "the player".
+- **Seeded randomness.** All sim randomness comes from RNG state stored in the sim and seeded by the host.
+- **Serializable state.** Sim state can be snapshotted and restored (reflection and serde make this cheap), which also serves save files, replays, and tests.
+- **The host sets the tick rate** (section 15). Clients would interpolate between received states, exactly like render interpolation.
+- Presentation-only state (camera smoothing, head bob, comfort effects) stays outside the sim, per client.
