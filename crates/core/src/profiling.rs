@@ -18,7 +18,7 @@ pub const TRACY_ENABLED: bool = cfg!(feature = "tracy");
 #[macro_export]
 macro_rules! profile_scope {
     ($name:expr) => {
-        let _profile_scope_guard = ::tracing::trace_span!($name).entered();
+        let _profile_scope_guard = $crate::__tracing::trace_span!($name).entered();
     };
 }
 

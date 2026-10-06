@@ -14,8 +14,8 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 |---|---|---|---|
 | `crates/core` | `engine-core` | Phase 0 done | Math re-exports, ids, handles, time, config, logging, profiling, errors |
 | `crates/platform` | `engine-platform` | Phase 0 done | Window, input, gamepad, filesystem, event loop |
-| `crates/ecs` | `engine-ecs` | Empty until Phase 1 | Own ECS |
-| `crates/scene` | `engine-scene` | Empty until Phase 1 | Transform hierarchy, spatial structures |
+| `crates/ecs` | `engine-ecs` | Built (Phase 1) | Own ECS |
+| `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
 | `crates/assets` | `engine-assets` | Empty until Phase 1 | Typed handles, loaders, versioned formats (CPU only) |
 | `crates/render-api` | `engine-render-api` | Empty until Phase 1 | `RenderSnapshot`, `Renderer` trait, look definition |
 | `crates/render-wgpu` | `engine-render-wgpu` | Empty until Phase 1 | wgpu renderer and render paths |
@@ -97,3 +97,24 @@ Logs: `%LOCALAPPDATA%\TCS\logs\TCS.log` on Windows (see D-020 for other OSes). C
 ## Reflection
 
 Chosen: `bevy_reflect` 0.19 (D-025, spike in `docs/spikes/reflection.md`). Not yet a dependency: it is added to `engine-core` and re-exported as `engine_core::reflect` when the Phase 1 ECS and inspector need it.
+
+## engine-ecs
+
+Own ECS (D-028). `World` holds:
+- **Entities:** generational `Entity` ids from `HandleAllocator`. Despawn removes every component; stale ids fail every lookup.
+- **Columns:** one `SparseSet<T>` per component type behind a `RefCell`. `sparse[entity.index]` gives a dense slot; `entities` and `data` are packed, and removal swap-removes.
+- **Resources:** one value per type behind a `RefCell`.
+- **Type registry:** a `bevy_reflect::TypeRegistry`, filled automatically on a component type's first insert.
+
+A component is any `Reflect` type. Queries: `world.query::<(&mut A, &B)>().iter()` yields `(Entity, (&mut A, &B))`, driven by the smallest column; `query_filtered::<D, (With<C>, Without<E>)>()`. Conflicting borrows panic with the type's name. The `&mut` fetch is the crate's only `unsafe` (D-029), checked with Miri in CI.
+
+Inspector hooks: `world.components(e)` (reflected values with type paths) and `world.component_reflect_mut(e, type_path)`.
+
+## engine-scene
+
+- `Transform` (local; `f64` translation), `GlobalTransform` (world; written by propagation), `insert_transform` adds both.
+- `Parent` / `Children`, changed via `set_parent`, `remove_parent`, `despawn_recursive` (cycle-safe).
+- `TransformPropagation::run(&world)`: depth-first from roots, once per sim tick, no allocation after warm-up.
+- `GlobalTransform::relative_matrix(camera_pos)` gives the camera-relative `f32` matrix for rendering (D-004).
+- `SpatialIndex` trait plus `LinearIndex`. A grid or BVH replaces it later without changing callers.
+- Decisions: D-030.

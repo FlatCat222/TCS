@@ -521,8 +521,10 @@ dependencies = [
 name = "engine-scene"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "engine-core",
  "engine-ecs",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

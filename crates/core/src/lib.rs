@@ -28,3 +28,7 @@ pub mod math {
 }
 
 pub use handle::{Handle, HandleAllocator};
+
+// Used by `profile_scope!` so callers need no direct `tracing` dependency.
+#[doc(hidden)]
+pub use tracing as __tracing;
