@@ -2,12 +2,13 @@
 //! frame, with banded lighting and fog and ordered dithering (D-034).
 
 use engine_assets::{Assets, Mesh, Vertex};
-use engine_core::math::Vec3;
+use engine_core::math::{Mat4, Vec3};
 use engine_presentation::{Gpu, INDEX_FORMAT};
 use engine_render_api::look::{Look, MAX_RAMP_LEN};
 use engine_render_api::{RenderSnapshot, WaterGrid};
 
 use crate::mesh_cache::MeshCache;
+use crate::sky::SkyPass;
 use crate::water::WaterPass;
 
 const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16;
@@ -35,6 +36,7 @@ pub(crate) struct RetroPath {
     fog_bands: u32,
     depth: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
     water: WaterPass,
+    sky: SkyPass,
 }
 
 impl RetroPath {
@@ -57,7 +59,7 @@ impl RetroPath {
                 uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, false),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, // stars read it in the vertex stage
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Uint,
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -131,6 +133,7 @@ impl RetroPath {
         let draw_bind_group = draw_bind_group(gpu, &draw_layout, &draw_uniform);
 
         let water = WaterPass::new(gpu, &frame_layout, DEPTH_FORMAT);
+        let sky = SkyPass::new(gpu, &frame_layout, DEPTH_FORMAT);
         let mut path = Self {
             pipeline,
             frame_layout,
@@ -148,6 +151,7 @@ impl RetroPath {
             fog_bands: 1,
             depth: None,
             water,
+            sky,
         };
         path.copy_look_params(look);
         path
@@ -193,7 +197,8 @@ impl RetroPath {
         for draw in &snapshot.draws {
             cache.prepare(gpu, draw.mesh, meshes);
         }
-        self.write_frame_uniform(gpu, snapshot, size);
+        let view_proj = self.write_frame_uniform(gpu, snapshot, size);
+        let has_sky = self.sky.prepare(gpu, snapshot, view_proj);
         self.write_draw_uniforms(gpu, snapshot, cache);
         let has_water = self.water.prepare(gpu, snapshot);
         let depth = self.depth_view(gpu, size).clone();
@@ -229,8 +234,12 @@ impl RetroPath {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
+            if has_sky {
+                let stars = snapshot.sky.is_some_and(|s| s.stars.is_some());
+                self.sky.draw(&mut pass, stars);
+            }
+            pass.set_pipeline(&self.pipeline);
             for (i, draw) in snapshot.draws.iter().enumerate() {
                 let Some(mesh) = cache.get(draw.mesh) else {
                     continue;
@@ -248,7 +257,8 @@ impl RetroPath {
         gpu.queue.submit([encoder.finish()]);
     }
 
-    fn write_frame_uniform(&self, gpu: &Gpu, snapshot: &RenderSnapshot, size: (u32, u32)) {
+    /// Writes the per-frame uniform and returns the view-projection matrix.
+    fn write_frame_uniform(&self, gpu: &Gpu, snapshot: &RenderSnapshot, size: (u32, u32)) -> Mat4 {
         let camera = &snapshot.camera;
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         let view_proj = camera.projection_matrix(aspect) * camera.view_matrix();
@@ -276,6 +286,7 @@ impl RetroPath {
         ]);
         w.f32s(&self.bayer);
         gpu.queue.write_buffer(&self.frame_uniform, 0, &bytes);
+        view_proj
     }
 
     fn write_draw_uniforms(&mut self, gpu: &Gpu, snapshot: &RenderSnapshot, cache: &MeshCache) {

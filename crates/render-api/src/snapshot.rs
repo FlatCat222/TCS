@@ -118,6 +118,8 @@ pub struct RenderSnapshot {
     pub clear_color: u8,
     /// The sea, if any.
     pub water: Option<crate::Water>,
+    /// The sky, if any (otherwise uncovered pixels show `clear_color`).
+    pub sky: Option<crate::Sky>,
 }
 
 impl RenderSnapshot {

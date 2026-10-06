@@ -12,12 +12,14 @@
 
 pub mod look;
 pub mod renderer;
+pub mod sky;
 pub mod snapshot;
 pub mod upscale;
 pub mod water;
 
 pub use look::{Look, LookConfig, LookError, RampId};
 pub use renderer::{RenderError, Renderer};
+pub use sky::{Sky, Stars};
 pub use snapshot::{Camera, DirectionalLight, DrawItem, Fog, Lighting, RenderSnapshot};
 pub use upscale::{MAX_INTERNAL_RESOLUTION, Viewport, clamp_internal_resolution, integer_viewport};
 pub use water::{Water, WaterGrid};

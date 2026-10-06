@@ -11,6 +11,7 @@
 
 mod mesh_cache;
 mod retro;
+mod sky;
 mod water;
 
 use engine_assets::{Assets, Mesh};

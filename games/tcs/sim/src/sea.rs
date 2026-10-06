@@ -21,6 +21,16 @@ pub struct SeaStateConfig {
     pub fog_start: f32,
     /// ...and is complete at this one.
     pub fog_end: f32,
+    /// How veiled the sky is, 0 (clear) to 1 (all fog color).
+    #[serde(default)]
+    pub sky_haze: f32,
+    /// Fraction of stars visible, 0 to 1.
+    #[serde(default = "full")]
+    pub star_visibility: f32,
+}
+
+fn full() -> f32 {
+    1.0
 }
 
 impl Default for SeaStatesConfig {
@@ -39,6 +49,8 @@ impl Default for SeaStatesConfig {
                 }],
                 fog_start: 150.0,
                 fog_end: 900.0,
+                sky_haze: 0.0,
+                star_visibility: 1.0,
             }],
         }
     }
@@ -65,6 +77,8 @@ pub struct SeaState {
     pub waves: WaveSet,
     pub fog_start: f32,
     pub fog_end: f32,
+    pub sky_haze: f32,
+    pub star_visibility: f32,
 }
 
 /// All sea states, validated.
@@ -91,6 +105,8 @@ impl SeaStates {
                     })?,
                     fog_start: s.fog_start,
                     fog_end: s.fog_end,
+                    sky_haze: s.sky_haze.clamp(0.0, 1.0),
+                    star_visibility: s.star_visibility.clamp(0.0, 1.0),
                 })
             })
             .collect::<Result<Vec<_>, SeaError>>()?;

@@ -7,7 +7,8 @@
 // sqrt(9.81 * wavelength / 2pi), so swells move naturally.
 //
 // fog_start / fog_end: visibility in meters (clear nights see far; storms
-// close in).
+// close in). sky_haze: 0 (clear sky) to 1 (sky fully veiled by fog color).
+// star_visibility: fraction of stars showing, 0 to 1.
 (
     initial: "Moderate",
     states: [
@@ -19,6 +20,8 @@
             ],
             fog_start: 150.0,
             fog_end: 900.0,
+            sky_haze: 0.0,
+            star_visibility: 1.0,
         ),
         (
             name: "Moderate",
@@ -29,6 +32,8 @@
             ],
             fog_start: 100.0,
             fog_end: 600.0,
+            sky_haze: 0.25,
+            star_visibility: 0.5,
         ),
         (
             name: "Storm",
@@ -40,6 +45,8 @@
             ],
             fog_start: 40.0,
             fog_end: 220.0,
+            sky_haze: 0.75,
+            star_visibility: 0.0,
         ),
     ],
 )

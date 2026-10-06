@@ -241,3 +241,9 @@ All thresholds and rates are in `config/app.ron` (`timestep.fallback`); `mode: N
 
 ### D-052: Darker sea (2026-10-06)
 **Decision (Wayne):** The sea ramp now runs `27405a, 1d2b3f, 141a26, 0b0c10` (was starting at the brighter `4a7a8c`), and the look-test moonlight is dimmer (ambient 0.15, moon 0.6). Only wave faces turned toward the moon catch light. Further palette tuning continues in-game (D-039).
+
+### D-053: Sky and stars (2026-10-06)
+**Decision (Wayne asked for stars):** The sky is a fullscreen pass drawn first, behind everything. Each pixel's elevation picks a step along the sky ramp through the shared look algorithm (light = 1 - elevation / gradient, fog = haze), so the CPU reference covers it: `Look::shade(sky, sky_light(elevation, gradient), haze, ...)`. Stars are single-pixel points at infinity, placed by a seeded generator in `render-api` (`generate_stars`, so every renderer gets the same sky). Each star has a base brightness step on the `stars` ramp and twinkles one step dimmer and back (stepped, never faded). Haze hides stars with the same banded dither as fog; `visibility` hides a consistent subset. Sea states set `sky_haze` and `star_visibility` (Calm 0 / 1.0, Moderate 0.25 / 0.5, Storm 0.75 / 0); star count, seed, gradient, and twinkle rate are scene config. The sky ramp now starts darker (`1d2b3f, 141a26, 0b0c10`); a `stars` ramp was appended to `look.ron` (appending keeps existing ramp ids).
+**Cost:** one fullscreen pass plus about 450 points.
+**Verified:** sky pixels match the CPU reference (6 of 57,600 differ, at band edges from float rounding in `asin`); stars show at full visibility, fewer at 0.3, none at 0. Same on DX12 and OpenGL.
+**Shader note:** `look.wgsl` now has `shade_lit(ramp, light, fog, frag)`, the exact GPU twin of the CPU `Look::shade`; `shade()` (meshes, water) computes light and fog and calls it.

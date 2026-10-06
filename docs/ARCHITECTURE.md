@@ -148,6 +148,8 @@ The render boundary. Plain data only.
 
 **Water** (`water.rs`, `water.wgsl`, D-051): a grid fine near the camera and coarser to the horizon, displaced by the shared wave function (D-050), flat-shaded per facet from screen-space derivatives. All retro shaders share `look.wgsl`.
 
+**Sky** (`sky.rs`, `sky.wgsl`, D-053): a banded gradient pass drawn first (elevation drives the sky ramp through `shade_lit`), haze as banded dither, and seeded single-pixel stars that twinkle by stepping along the `stars` ramp. Draw order: sky, stars, meshes, water.
+
 `WgpuRenderer` implements `Renderer`. It owns the palette-indexed frame at the internal resolution (clamped to 640x360) and a `MeshCache` (GPU copies of CPU meshes, uploaded on first use, freed when unloaded).
 
 The **retro path** (`retro.rs`, `retro.wgsl`, D-048) draws ramp meshes with depth and back-face culling. The fragment shader is the look algorithm step for step (light level, dithered ramp step, banded fog) and outputs palette indices. Tests: CPU parity on a facing plane (exact on DX12 and GL), a golden cube scene (`tests/golden/`, `UPDATE_GOLDEN=1` to rewrite), mesh cache lifecycle. Water and sky come next.

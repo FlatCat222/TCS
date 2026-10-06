@@ -7,7 +7,7 @@ use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
 use engine_core::math::{EulerRot, Mat4, Quat, Vec3};
 use engine_render_api::{
-    Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot, Water,
+    Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot, Sky, Stars, Water,
 };
 use serde::{Deserialize, Serialize};
 use tcs_sim::sea::SeaState;
@@ -28,6 +28,13 @@ pub struct LookTestConfig {
     pub moon_intensity: f32,
     pub roll_degrees: f32,
     pub roll_period_secs: f32,
+    /// The sky ramp spans this many degrees above the horizon.
+    pub sky_gradient_degrees: f32,
+    pub star_count: u32,
+    pub star_seed: u32,
+    pub star_min_elevation_degrees: f32,
+    /// Average twinkles per second.
+    pub star_twinkle_hz: f32,
 }
 
 impl Default for LookTestConfig {
@@ -44,6 +51,11 @@ impl Default for LookTestConfig {
             moon_intensity: 0.6,
             roll_degrees: 6.0,
             roll_period_secs: 9.0,
+            sky_gradient_degrees: 35.0,
+            star_count: 450,
+            star_seed: 2026,
+            star_min_elevation_degrees: 4.0,
+            star_twinkle_hz: 0.6,
         }
     }
 }
@@ -59,6 +71,8 @@ pub struct LookTest {
     meshes: Assets<Mesh>,
     ship: Vec<Part>,
     sea_ramp: u8,
+    sky_ramp: u8,
+    star_ramp: u8,
     fog_color: u8,
     sky_color: u8,
 }
@@ -103,6 +117,8 @@ impl LookTest {
         ];
         Self {
             sea_ramp: ramp("sea"),
+            sky_ramp: ramp("sky"),
+            star_ramp: ramp("stars"),
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
             config,
@@ -149,6 +165,20 @@ impl LookTest {
             waves: sea.waves,
             time: t,
             ramp: self.sea_ramp,
+        });
+        snapshot.sky = Some(Sky {
+            ramp: self.sky_ramp,
+            gradient_degrees: c.sky_gradient_degrees,
+            haze: sea.sky_haze,
+            stars: Some(Stars {
+                ramp: self.star_ramp,
+                count: c.star_count,
+                seed: c.star_seed,
+                min_elevation_degrees: c.star_min_elevation_degrees,
+                visibility: sea.star_visibility,
+                twinkle_hz: c.star_twinkle_hz,
+                time: t,
+            }),
         });
 
         // Camera-relative placement (D-004): subtract the eye position.
