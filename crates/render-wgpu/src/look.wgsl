@@ -32,15 +32,14 @@ fn ramp_entry(ramp: u32, column: u32) -> u32 {
     return textureLoad(ramps, vec2<i32>(i32(column), i32(ramp)), 0).r;
 }
 
-// Palette index for a surface of `ramp_in` with world-space unit `normal`, at
-// camera-relative position `world`, drawn at framebuffer position `frag`.
-fn shade(ramp_in: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>) -> u32 {
+// Palette index for `ramp_in` at light level `light_in` with unbanded fog
+// factor `fog`, at framebuffer position `frag`. Mirrors the CPU
+// `Look::shade(ramp, light, fog, fog_color, x, y)` exactly.
+fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, frag: vec4<f32>) -> u32 {
     let xy = vec2<u32>(floor(frag.xy));
     let threshold = bayer(xy);
     let ramp = min(ramp_in, u32(textureDimensions(ramps).y) - 1u);
-
-    // 1. Light level: ambient + intensity * max(0, dot(n, -dir)), clamped.
-    var light = clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0);
+    var light = clamp(light_in, 0.0, 1.0);
     if (ramp_entry(ramp, 1u) != 0u) {
         light = 1.0; // emissive
     }
@@ -57,6 +56,20 @@ fn shade(ramp_in: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>) -> 
     let lit = ramp_entry(ramp, 2u + min(step, last));
 
     // 3. Banded fog as an ordered-dither density.
+    let bands = f32(frame.iparams.y);
+    let density = floor(clamp(fog, 0.0, 1.0) * bands + 0.5) / bands;
+    if (threshold < density) {
+        return frame.iparams.x;
+    }
+    return lit;
+}
+
+// Palette index for a surface of `ramp` with world-space unit `normal`, at
+// camera-relative position `world`, drawn at framebuffer position `frag`.
+fn shade(ramp: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>) -> u32 {
+    // 1. Light level: ambient + intensity * max(0, dot(n, -dir)).
+    let light = frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0);
+    // Fog factor from distance (linear between start and end).
     let range = frame.params.z - frame.params.y;
     let dist = length(world);
     var fog = 0.0;
@@ -65,10 +78,5 @@ fn shade(ramp_in: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>) -> 
     } else {
         fog = clamp((dist - frame.params.y) / range, 0.0, 1.0);
     }
-    let bands = f32(frame.iparams.y);
-    let density = floor(fog * bands + 0.5) / bands;
-    if (threshold < density) {
-        return frame.iparams.x;
-    }
-    return lit;
+    return shade_lit(ramp, light, fog, frag);
 }

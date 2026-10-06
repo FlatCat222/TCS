@@ -122,6 +122,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
         fog,
         clear_color: 0,
         water: None,
+        sky: None,
     };
     let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
 
@@ -183,6 +184,7 @@ fn golden_cube_scene() {
         },
         clear_color: 1,
         water: None,
+        sky: None,
     };
     let pixels = render(&gpu, &look, &snapshot, &meshes);
     compare_golden("cube_scene", &pixels);
@@ -339,4 +341,115 @@ fn rendered_water_matches_the_sim_surface() {
         worst < 0.03,
         "rendered water is {worst:.3} m off the sim surface"
     );
+}
+
+/// A camera at the origin looking toward the horizon, pitched up.
+fn sky_camera(pitch_degrees: f32) -> Camera {
+    Camera {
+        rotation: Quat::from_rotation_x(pitch_degrees.to_radians()),
+        ..Camera::default()
+    }
+}
+
+/// Every sky pixel must match the CPU reference: elevation picks the light
+/// level along the sky ramp, haze is banded fog.
+#[test]
+fn sky_matches_cpu_reference() {
+    use engine_render_api::Sky;
+    use engine_render_api::sky::sky_light;
+
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let sky_ramp = look.ramp_id("sky").unwrap();
+    let fog_color = 2;
+    let haze = 0.3;
+    let gradient = 30.0;
+    let camera = sky_camera(20.0);
+    let snapshot = RenderSnapshot {
+        camera,
+        fog: Fog {
+            start: 10.0,
+            end: 100.0,
+            color: fog_color,
+        },
+        sky: Some(Sky {
+            ramp: sky_ramp,
+            gradient_degrees: gradient,
+            haze,
+            stars: None,
+        }),
+        ..Default::default()
+    };
+    let gpu_pixels = render(&gpu, &look, &snapshot, &Assets::new());
+
+    let tan = (camera.fov_y / 2.0).tan();
+    let aspect = SIZE.0 as f32 / SIZE.1 as f32;
+    let mut mismatches = 0;
+    for y in 0..SIZE.1 {
+        for x in 0..SIZE.0 {
+            let ndc_x = 2.0 * (x as f32 + 0.5) / SIZE.0 as f32 - 1.0;
+            let ndc_y = 1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32;
+            let dir =
+                (camera.rotation * Vec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0)).normalize();
+            let elevation = dir.y.clamp(-1.0, 1.0).asin().to_degrees();
+            let expected = look.shade(
+                sky_ramp,
+                sky_light(elevation, gradient),
+                haze,
+                fog_color,
+                x,
+                y,
+            );
+            if gpu_pixels[(y * SIZE.0 + x) as usize] != expected {
+                mismatches += 1;
+            }
+        }
+    }
+    let total = SIZE.0 * SIZE.1;
+    eprintln!("sky CPU/GPU mismatches: {mismatches} of {total} pixels");
+    assert!(
+        mismatches * 200 <= total,
+        "{mismatches} sky pixels differ from the CPU reference"
+    );
+}
+
+#[test]
+fn stars_show_when_visible_and_vanish_when_not() {
+    use engine_render_api::{Sky, Stars};
+
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let star_ramp = look.ramp_id("stars").unwrap();
+    let star_colors = &look.ramps()[star_ramp as usize].colors;
+    let count_star_pixels = |visibility: f32| {
+        let snapshot = RenderSnapshot {
+            camera: sky_camera(60.0),
+            sky: Some(Sky {
+                ramp: look.ramp_id("sky").unwrap(),
+                gradient_degrees: 30.0,
+                haze: 0.0,
+                stars: Some(Stars {
+                    ramp: star_ramp,
+                    count: 600,
+                    seed: 11,
+                    min_elevation_degrees: 3.0,
+                    visibility,
+                    twinkle_hz: 1.0,
+                    time: 12.3,
+                }),
+            }),
+            ..Default::default()
+        };
+        render(&gpu, &look, &snapshot, &Assets::new())
+            .iter()
+            .filter(|p| star_colors.contains(p))
+            .count()
+    };
+    let all = count_star_pixels(1.0);
+    let some = count_star_pixels(0.3);
+    let none = count_star_pixels(0.0);
+    eprintln!("star pixels: visibility 1.0 -> {all}, 0.3 -> {some}, 0.0 -> {none}");
+    assert!(all > 50, "expected many stars, got {all}");
+    assert!(some < all && some > 0);
+    assert_eq!(none, 0);
 }

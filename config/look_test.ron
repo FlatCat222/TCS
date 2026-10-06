@@ -19,4 +19,13 @@
     // The ship rolls side to side: peak angle and seconds per full roll.
     roll_degrees: 6.0,
     roll_period_secs: 9.0,
+    // Sky: the sky ramp spans this many degrees above the horizon.
+    sky_gradient_degrees: 35.0,
+    // Stars: how many, which arrangement (any number), how high they start,
+    // and average twinkles per second. Haze and how many show come from the
+    // sea state.
+    star_count: 450,
+    star_seed: 2026,
+    star_min_elevation_degrees: 4.0,
+    star_twinkle_hz: 0.6,
 )

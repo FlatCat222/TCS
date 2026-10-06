@@ -19,7 +19,7 @@
     ramps: [
         (name: "sea",          colors: ["27405a", "1d2b3f", "141a26", "0b0c10"]),
         (name: "foam",         colors: ["b7d0c8", "4a7a8c", "355a73", "27405a", "1d2b3f", "0b0c10"]),
-        (name: "sky",          colors: ["355a73", "27405a", "1d2b3f", "141a26", "0b0c10"]),
+        (name: "sky",          colors: ["1d2b3f", "141a26", "0b0c10"]),
         (name: "wood",         colors: ["9c7044", "7a5433", "5a3c26", "3f2a1d", "2a1c14", "0b0c10"]),
         (name: "canvas",       colors: ["d8c79c", "b8a27a", "8f7a58", "6b5a42", "3f2a1d", "2a1c14", "0b0c10"]),
         (name: "iron",         colors: ["868a8f", "62666d", "44484f", "2b2e33", "141a26", "0b0c10"]),
@@ -28,6 +28,8 @@
         (name: "fire",         colors: ["ffc15e", "f07a24", "c2401a", "7a1f0e", "2a1c14", "0b0c10"], emissive: true),
         (name: "signal_red",   colors: ["b3262e", "7a1f0e", "2a1c14", "0b0c10"]),
         (name: "signal_green", colors: ["3c8a4a", "1f3d26", "141a26", "0b0c10"]),
+        // Stars twinkle one step dimmer and back; brightest first.
+        (name: "stars",        colors: ["e8e0cc", "b7d0c8", "868a8f", "62666d", "44484f"], emissive: true),
     ],
     dither: (matrix_size: 4, strength: 1.0),
     fog_bands: 4,
