@@ -225,3 +225,8 @@ All thresholds and rates are in `config/app.ron` (`timestep.fallback`); `mode: N
 **Spec change:** fog bands round with `floor(x + 0.5)` in both the CPU reference and the shader (WGSL `round` is half-to-even, Rust's is half-away-from-zero).
 **Verified:** on the UHD 630, both DX12 and OpenGL match the CPU reference on all 57,600 pixels of a camera-facing plane spanning dithered ramp steps and all fog bands, and match the golden cube scene exactly. Golden images allow 1% differing pixels, since GPUs rasterize triangle edges differently; `UPDATE_GOLDEN=1` rewrites them after an intended change.
 **Look-test scene:** `games/tcs/game/src/look_test.rs` with `config/look_test.ron` is a temporary scene for judging the look in 3D; the greybox replaces it (item 8). Known gap: the flat sea grid ends before the fog is complete, so the horizon shows an edge until the ocean and sky work (next PR).
+
+### D-049: GPU memory: favor memory usage, first measurements (2026-10-06)
+**Finding (Wayne noticed ~289 MB):** on the UHD 630 the look-test scene used 324 MB working set / 290 MB private on DX12, but only 80 MB / 19 MB on OpenGL, in both debug and release builds. Our own allocations are tiny; the difference is wgpu's default DX12 memory allocator reserving very large blocks (on an integrated GPU, video memory is system RAM).
+**Decision:** request `wgpu::MemoryHints::MemoryUsage` when creating the device. DX12 dropped to **136 MB working set / 109 MB private** at the same 60 fps.
+**Against the budgets (handoff 13):** GPU-path process working set 136 MB (DX12) and 80 MB (GL) vs. the 250 MB budget. Game-owned memory is not measured separately yet; that needs the counting allocator (Phase 1 acceptance).
