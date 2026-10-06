@@ -1,9 +1,10 @@
 // Engine-level settings for the app. Any field left out uses its built-in default.
 (
     log: (
-        // `tracing` filter. `input=debug` logs every key, button, and gamepad event.
-        // The RUST_LOG environment variable overrides this.
-        filter: "info,input=debug",
+        // `tracing` filter. Kept quiet for normal play (D-041). For development,
+        // set the RUST_LOG environment variable instead, for example
+        // RUST_LOG=info,input=debug to log every key, button, and gamepad event.
+        filter: "info",
         write_file: true,
     ),
     window: (
@@ -15,6 +16,18 @@
     ),
     timestep: (
         tick_rate_hz: 60.0,
+        // Weak devices fall back to this rate live (D-040).
+        fallback_tick_rate_hz: 30.0,
+        // Auto: switch as needed. Normal / Fallback: lock to one rate.
+        mode: Auto,
         max_ticks_per_frame: 8,
+        fallback: (
+            // Fall back when sim ticks use more than this share of real time.
+            max_sim_load: 0.5,
+            // Return when the normal rate would use less than this share.
+            recover_sim_load: 0.25,
+            window_secs: 2.0,
+            recover_secs: 10.0,
+        ),
     ),
 )

@@ -200,3 +200,12 @@ All criteria from handoff section 9 met:
 ### D-044: Memory fallbacks (2026-10-05)
 **Decision (Wayne):** Assets get a tier: **essential** or **evictable**. Under memory pressure the engine evicts evictable assets and reloads them on demand. The engine keeps a memory budget and evicts before hitting it, because Rust aborts on allocation failure (no recovery). At startup, if available memory cannot hold the essential tier plus a margin, the game refuses to launch with a clear message. Handoff section 15.
 **When:** asset tiers and per-asset sizes as assets are added; the startup check and eviction policy once real asset sets exist (staged loading, M2 onward).
+
+### D-045: Tick-rate governor details (2026-10-06)
+**Decision:** Implements D-040. `FixedTimestep::set_tick_rate` changes the step live and keeps the interpolation position, so rendering doesn't jump. `TickRateGovernor` (pure, in `engine-core::time`) measures **sim load**, the share of real time spent computing ticks:
+- At the normal rate, it falls back at the end of a 2 s window if load > 0.5, or immediately if the timestep dropped any time.
+- At the fallback rate, it returns after a 10 s window if the load the normal rate *would* have (load x 60/30) is < 0.25 and nothing was dropped.
+All thresholds and rates are in `config/app.ron` (`timestep.fallback`); `mode: Normal` / `Fallback` lock the rate. Rate changes are logged.
+**Why sim load:** it measures what the fallback actually relieves. Slow rendering is handled by the renderer fallbacks (D-042); a frame so slow that time is dropped also triggers the fallback.
+**Default logging is now quiet** (D-041): `filter: "info"`; developers use `RUST_LOG=info,input=debug`.
+**Pi Zero CI** (D-037): a job builds `tcs-sim` for `arm-unknown-linux-gnueabihf` on every PR.

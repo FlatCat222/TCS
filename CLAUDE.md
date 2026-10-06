@@ -62,6 +62,8 @@ cargo run -p tcs-game                    # run TCS
 cargo run -p tcs-game --features tracy   # run TCS with Tracy profiling
 ```
 
+Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off in normal play, D-041).
+
 Logs and crash logs: `%LOCALAPPDATA%\TCS\` on Windows (see DECISIONS.md D-020).
 
 ## About the Developer

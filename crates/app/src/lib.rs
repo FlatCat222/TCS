@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use engine_core::config::{self, ConfigError};
 use engine_core::log::{self, LogConfig, LogError};
-use engine_core::time::{FixedTimestep, TimestepConfig};
+use engine_core::time::{FixedTimestep, TickRateGovernor, TimestepConfig};
 use engine_core::{crash, profile_scope, profiling};
 use engine_platform::{InputEvent, InputState, Platform, PlatformApp, PlatformError, WindowConfig};
 use serde::de::DeserializeOwned;
@@ -150,6 +150,7 @@ where
     let main_loop = MainLoop {
         game,
         timestep: FixedTimestep::new(&app_config.timestep),
+        governor: TickRateGovernor::new(&app_config.timestep),
         last_frame: Instant::now(),
         stats: TimingStats::new(TIMING_REPORT_INTERVAL),
     };
@@ -161,6 +162,7 @@ where
 struct MainLoop<G> {
     game: G,
     timestep: FixedTimestep,
+    governor: TickRateGovernor,
     last_frame: Instant,
     stats: TimingStats,
 }
@@ -184,13 +186,26 @@ impl<G: Game> PlatformApp for MainLoop<G> {
         let frame_time = now - self.last_frame;
         self.last_frame = now;
 
+        let dropped_before = self.timestep.dropped_time();
         let ticks = self.timestep.advance(frame_time);
         let dt = self.timestep.step().as_secs_f64();
+        let mut tick_cost = Duration::ZERO;
         for _ in 0..ticks {
             profile_scope!("sim_tick");
             let start = Instant::now();
             self.game.tick(dt, platform.input());
-            self.stats.record_tick(start.elapsed());
+            let cost = start.elapsed();
+            tick_cost += cost;
+            self.stats.record_tick(cost);
+        }
+        let dropped = self.timestep.dropped_time() > dropped_before;
+        if let Some(rate) = self.governor.observe(frame_time, tick_cost, dropped) {
+            tracing::info!(
+                from_hz = format_args!("{:.0}", self.timestep.tick_rate_hz()),
+                to_hz = format_args!("{rate:.0}"),
+                "tick rate changed"
+            );
+            self.timestep.set_tick_rate(rate);
         }
 
         {
@@ -220,4 +235,22 @@ impl<G: Game> PlatformApp for MainLoop<G> {
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shipped_app_config_is_valid() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../config")
+            .join(APP_CONFIG_FILE);
+        let config: AppConfig = config::load_ron(&path).unwrap();
+        assert_eq!(
+            config.log.filter, "info",
+            "normal play keeps logging quiet (D-041)"
+        );
+        FixedTimestep::new(&config.timestep);
+    }
 }
