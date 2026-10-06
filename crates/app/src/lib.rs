@@ -17,7 +17,9 @@ use engine_core::config::{self, ConfigError};
 use engine_core::log::{self, LogConfig, LogError};
 use engine_core::time::{FixedTimestep, TickRateGovernor, TimestepConfig};
 use engine_core::{crash, profile_scope, profiling};
-use engine_platform::{InputEvent, InputState, Platform, PlatformApp, PlatformError, WindowConfig};
+use engine_platform::{
+    InputEvent, InputState, KeyCode, Platform, PlatformApp, PlatformError, WindowConfig,
+};
 use engine_presentation::{Gpu, GpuSettings, Presenter};
 use engine_render_api::{Look, LookConfig, LookError, RenderSnapshot, Renderer, WaterGrid};
 use engine_render_wgpu::WgpuRenderer;
@@ -28,6 +30,10 @@ pub use stats::{TimingReport, TimingStats};
 
 /// The file in the config folder that holds [`AppConfig`].
 pub const APP_CONFIG_FILE: &str = "app.ron";
+
+/// Developer key that cycles render paths live (the inspector gets a proper
+/// control in item 7).
+const RENDER_PATH_KEY: KeyCode = KeyCode::F2;
 
 /// How often frame and tick timing is summarized in the log.
 const TIMING_REPORT_INTERVAL: Duration = Duration::from_secs(1);
@@ -262,6 +268,23 @@ struct MainLoop<G> {
 }
 
 impl<G: Game> MainLoop<G> {
+    /// Switches to the next render path, live (developer key, D-054).
+    fn next_render_path(&mut self) {
+        let Some(g) = &mut self.graphics else { return };
+        let paths = g.renderer.paths();
+        let current = paths
+            .iter()
+            .position(|p| *p == g.renderer.active_path())
+            .unwrap_or(0);
+        let next = paths[(current + 1) % paths.len()];
+        if let Err(e) = g.renderer.set_path(next) {
+            tracing::error!("render path switch failed: {e}");
+        }
+        // Building the new path takes a moment; don't count it as game time
+        // (no catch-up ticks, no tick-rate fallback).
+        self.last_frame = Instant::now();
+    }
+
     fn init_graphics(&self, platform: &Platform) -> Option<Graphics> {
         let settings = &self.render_settings;
         let (gpu, surface) = match Gpu::with_surface(
@@ -282,6 +305,8 @@ impl<G: Game> MainLoop<G> {
         presenter.set_palette(&gpu, self.look.palette());
         let mut renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
         renderer.set_water_grid(&settings.water);
+        let (w, h) = platform.window_size();
+        renderer.set_output_size(w, h);
         Some(Graphics {
             gpu,
             presenter,
@@ -297,6 +322,14 @@ impl<G: Game> PlatformApp for MainLoop<G> {
     }
 
     fn input_event(&mut self, _platform: &Platform, event: &InputEvent) {
+        if let InputEvent::Key {
+            code: RENDER_PATH_KEY,
+            pressed: true,
+            repeat: false,
+        } = event
+        {
+            self.next_render_path();
+        }
         match event {
             InputEvent::MouseMotion { .. } => tracing::trace!(target: "input", ?event),
             _ => tracing::debug!(target: "input", ?event),
@@ -307,6 +340,7 @@ impl<G: Game> PlatformApp for MainLoop<G> {
     fn resized(&mut self, _platform: &Platform, width: u32, height: u32) {
         if let Some(g) = &mut self.graphics {
             g.presenter.resize(&g.gpu, width, height);
+            g.renderer.set_output_size(width, height);
         }
     }
 
@@ -345,8 +379,7 @@ impl<G: Game> PlatformApp for MainLoop<G> {
             if let Err(e) = g.renderer.render(&self.snapshot, self.game.meshes()) {
                 tracing::error!("render failed: {e}");
             }
-            let (frame, size) = g.renderer.frame();
-            if let Err(e) = g.presenter.present(&g.gpu, frame, size) {
+            if let Err(e) = g.presenter.present(&g.gpu, g.renderer.frame()) {
                 tracing::error!("present failed: {e}");
             }
         }

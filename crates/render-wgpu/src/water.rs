@@ -1,11 +1,13 @@
 //! The water pass: the water grid displaced by the shared wave function.
+//! Each render path builds one from its own shader and target format; the
+//! grid and the wave uniform are the same for all of them (`waves.wgsl`).
 
-use engine_assets::Vertex;
 use engine_assets::mesh::water_grid;
 use engine_core::waves::MAX_WAVES;
-use engine_presentation::{Gpu, INDEX_FORMAT};
+use engine_presentation::Gpu;
 use engine_render_api::{RenderSnapshot, WaterGrid};
 
+use crate::common::{DEPTH_FORMAT, uniform_entry};
 use crate::mesh_cache::{GpuMesh, upload};
 
 const WATER_UNIFORM_SIZE: u64 = 16 * 3 + 16 * MAX_WAVES as u64 + 16 * 3;
@@ -22,33 +24,18 @@ pub(crate) struct WaterPass {
 }
 
 impl WaterPass {
+    /// `shader` must define `vs_main` / `fs_main` on top of `waves.wgsl`.
     pub fn new(
         gpu: &Gpu,
+        shader: &wgpu::ShaderModule,
         frame_layout: &wgpu::BindGroupLayout,
-        depth_format: wgpu::TextureFormat,
+        target: wgpu::TextureFormat,
+        settings: &WaterGrid,
     ) -> Self {
         let device = &gpu.device;
-        let source = format!(
-            "{}\n{}",
-            include_str!("look.wgsl"),
-            include_str!("water.wgsl")
-        );
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("water"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, false)],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water"),
@@ -59,25 +46,25 @@ impl WaterPass {
             label: Some("water"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
+                    array_stride: std::mem::size_of::<engine_assets::Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0 => Unorm16x4],
                 })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_main"),
-                targets: &[Some(INDEX_FORMAT.into())],
+                targets: &[Some(target.into())],
                 compilation_options: Default::default(),
             }),
             // Both sides: the camera may dip below a wave crest.
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
+                format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: Default::default(),
@@ -105,7 +92,7 @@ impl WaterPass {
             pipeline,
             uniform,
             bind_group,
-            settings: WaterGrid::default(),
+            settings: settings.clone(),
             grid: None,
             bounds: ([0.0; 3], [0.0; 3]),
         }

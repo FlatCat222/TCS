@@ -1,59 +1,96 @@
 //! wgpu implementation of the `Renderer` trait, and its render paths.
 //!
-//! Every path renders a **palette-indexed** frame (`R8Uint`, one palette
-//! index per pixel) at the internal resolution; `engine-presentation` turns
-//! it into window pixels. This keeps every renderer's output directly
-//! comparable to the CPU reference in `engine-render-api::look`.
+//! - **"retro"** (`retro.rs`, the default): the TCS look. Renders a
+//!   palette-indexed frame at the internal resolution, matching the CPU
+//!   reference in `engine-render-api::look`; presentation upscales it.
+//! - **"forward"** (`forward.rs`): a plain full-resolution path with smooth
+//!   lighting and fog, which proves live switching (D-054).
 //!
-//! Current state: the "retro" path draws flat-shaded ramp meshes with banded
-//! lighting, banded fog, and ordered dithering, matching the CPU reference.
-//! Water and sky arrive next.
+//! Only the active path exists. Switching builds the new path from CPU-side
+//! data (look, water settings, sizes) and drops the old one; GPU copies of
+//! meshes are shared and survive the switch. The game never notices.
 
+mod common;
+mod forward;
 mod mesh_cache;
 mod retro;
 mod sky;
 mod water;
 
 use engine_assets::{Assets, Mesh};
-use engine_presentation::{Gpu, INDEX_FORMAT};
+use engine_presentation::{Frame, Gpu};
 use engine_render_api::{
     Look, RenderError, RenderSnapshot, Renderer, WaterGrid, clamp_internal_resolution,
 };
 
+use crate::forward::ForwardPath;
 use crate::mesh_cache::MeshCache;
 use crate::retro::RetroPath;
 
-const PATHS: &[&str] = &["retro"];
+const PATHS: &[&str] = &["retro", "forward"];
+
+/// The active path. Boxed: paths are large, and only built on a switch.
+enum Active {
+    Retro(Box<RetroPath>),
+    Forward(Box<ForwardPath>),
+}
 
 pub struct WgpuRenderer {
     gpu: Gpu,
-    size: (u32, u32),
-    frame: wgpu::Texture,
-    frame_view: wgpu::TextureView,
-    path: &'static str,
-    retro: RetroPath,
+    look: Look,
+    water: WaterGrid,
+    internal_size: (u32, u32),
+    output_size: (u32, u32),
+    active: Active,
     meshes: MeshCache,
 }
 
 impl WgpuRenderer {
-    /// `internal_resolution` is clamped to the 640x360 cap.
+    /// Starts on the "retro" path. `internal_resolution` is clamped to the
+    /// 640x360 cap.
     pub fn new(gpu: &Gpu, look: &Look, internal_resolution: (u32, u32)) -> Self {
-        let size = clamp_internal_resolution(internal_resolution);
-        let (frame, frame_view) = create_frame(gpu, size);
+        let internal_size = clamp_internal_resolution(internal_resolution);
+        let water = WaterGrid::default();
         Self {
+            active: Active::Retro(Box::new(RetroPath::new(gpu, look, &water, internal_size))),
             gpu: gpu.clone(),
-            size,
-            frame,
-            frame_view,
-            path: PATHS[0],
-            retro: RetroPath::new(gpu, look),
+            look: look.clone(),
+            water,
+            internal_size,
+            output_size: (1280, 720),
             meshes: MeshCache::default(),
+        }
+    }
+
+    /// The finished frame, for presentation.
+    pub fn frame(&self) -> Frame<'_> {
+        match &self.active {
+            Active::Retro(p) => {
+                let (view, size) = p.frame();
+                Frame::Indexed { view, size }
+            }
+            Active::Forward(p) => Frame::Color {
+                view: p.frame_view(),
+            },
+        }
+    }
+
+    /// The active path's output texture (for readback in tests):
+    /// `R8Uint` palette indices for "retro", `Rgba8Unorm` for "forward".
+    pub fn frame_texture(&self) -> &wgpu::Texture {
+        match &self.active {
+            Active::Retro(p) => p.frame_texture(),
+            Active::Forward(p) => p.frame_texture(),
         }
     }
 
     /// Sets how the water grid is built (a graphics-quality setting).
     pub fn set_water_grid(&mut self, grid: &WaterGrid) {
-        self.retro.set_water_grid(grid);
+        self.water = grid.clone();
+        match &mut self.active {
+            Active::Retro(p) => p.set_water_grid(grid),
+            Active::Forward(p) => p.set_water_grid(grid),
+        }
     }
 
     /// Reads back the last frame's depth buffer (`Depth32Float`, row-major),
@@ -67,7 +104,10 @@ impl WgpuRenderer {
         {
             return None;
         }
-        let texture = self.retro.depth_texture()?;
+        let texture = match &self.active {
+            Active::Retro(p) => p.depth_texture(),
+            Active::Forward(p) => p.depth_texture(),
+        }?;
         let bytes = engine_presentation::readback::read_texture(&self.gpu, texture, 4);
         Some(
             bytes
@@ -83,16 +123,6 @@ impl WgpuRenderer {
     pub fn gpu_mesh_count(&self) -> usize {
         self.meshes.len()
     }
-
-    /// The finished palette-indexed frame and its size, for presentation.
-    pub fn frame(&self) -> (&wgpu::TextureView, (u32, u32)) {
-        (&self.frame_view, self.size)
-    }
-
-    /// The frame texture itself (for readback in tests).
-    pub fn frame_texture(&self) -> &wgpu::Texture {
-        &self.frame
-    }
 }
 
 impl Renderer for WgpuRenderer {
@@ -105,27 +135,60 @@ impl Renderer for WgpuRenderer {
     }
 
     fn active_path(&self) -> &'static str {
-        self.path
+        match self.active {
+            Active::Retro(_) => "retro",
+            Active::Forward(_) => "forward",
+        }
     }
 
     fn set_path(&mut self, path: &str) -> Result<(), RenderError> {
-        self.path = PATHS
-            .iter()
-            .find(|p| **p == path)
-            .ok_or_else(|| RenderError::UnknownPath(path.to_owned()))?;
+        if path == self.active_path() {
+            return Ok(());
+        }
+        // Build the new path from CPU-side data, then drop the old one (its
+        // GPU memory is freed). Mesh uploads are shared and kept.
+        self.active = match path {
+            "retro" => Active::Retro(Box::new(RetroPath::new(
+                &self.gpu,
+                &self.look,
+                &self.water,
+                self.internal_size,
+            ))),
+            "forward" => Active::Forward(Box::new(ForwardPath::new(
+                &self.gpu,
+                &self.look,
+                &self.water,
+                self.output_size,
+            ))),
+            _ => return Err(RenderError::UnknownPath(path.to_owned())),
+        };
+        tracing::info!(path, "render path switched");
         Ok(())
     }
 
     fn set_look(&mut self, look: &Look) -> Result<(), RenderError> {
-        self.retro.set_look(&self.gpu, look);
+        self.look = look.clone();
+        match &mut self.active {
+            Active::Retro(p) => p.set_look(&self.gpu, look),
+            Active::Forward(p) => p.set_look(look),
+        }
         Ok(())
     }
 
     fn set_internal_resolution(&mut self, width: u32, height: u32) {
-        let size = clamp_internal_resolution((width, height));
-        if size != self.size {
-            (self.frame, self.frame_view) = create_frame(&self.gpu, size);
-            self.size = size;
+        self.internal_size = clamp_internal_resolution((width, height));
+        if let Active::Retro(p) = &mut self.active {
+            p.set_size(&self.gpu, self.internal_size);
+        }
+    }
+
+    fn set_output_size(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return; // minimized
+        }
+        self.output_size = (width, height);
+        if let Active::Forward(p) = &mut self.active {
+            p.set_size(&self.gpu, self.output_size);
         }
     }
 
@@ -134,36 +197,11 @@ impl Renderer for WgpuRenderer {
         snapshot: &RenderSnapshot,
         meshes: &Assets<Mesh>,
     ) -> Result<(), RenderError> {
-        engine_core::profile_scope!("render_retro");
-        self.retro.render(
-            &self.gpu,
-            &self.frame_view,
-            self.size,
-            snapshot,
-            meshes,
-            &mut self.meshes,
-        );
+        engine_core::profile_scope!("render");
+        match &mut self.active {
+            Active::Retro(p) => p.render(&self.gpu, snapshot, meshes, &mut self.meshes),
+            Active::Forward(p) => p.render(&self.gpu, snapshot, meshes, &mut self.meshes),
+        }
         Ok(())
     }
-}
-
-fn create_frame(gpu: &Gpu, (width, height): (u32, u32)) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("retro frame"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: INDEX_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    (texture, view)
 }

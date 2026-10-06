@@ -59,6 +59,9 @@ pub struct FallbackConfig {
     pub window_secs: f64,
     /// How long the fallback rate must look comfortable before returning.
     pub recover_secs: f64,
+    /// Fall back if at least this many frames in one window dropped time
+    /// (one long frame alone is a stall, not a slow device).
+    pub min_dropped_frames: u32,
 }
 
 impl Default for TimestepConfig {
@@ -80,6 +83,7 @@ impl Default for FallbackConfig {
             recover_sim_load: 0.25,
             window_secs: 2.0,
             recover_secs: 10.0,
+            min_dropped_frames: 2,
         }
     }
 }
@@ -200,7 +204,9 @@ fn step_for(hz: f64) -> Duration {
 /// and applies the rate it returns.
 ///
 /// - **Fall back** at the end of a `window_secs` window if sim load exceeded
-///   `max_sim_load`, or immediately if any time was dropped.
+///   `max_sim_load`, or if at least `min_dropped_frames` frames in it dropped
+///   time. A single stall (loading, a window drag, a render path switch) is
+///   not a slow device and does not trigger it (D-055).
 /// - **Return** after `recover_secs` at the fallback rate if the load the
 ///   normal rate *would* have (current load scaled by the rate ratio) stays
 ///   below `recover_sim_load` and nothing was dropped.
@@ -210,7 +216,7 @@ pub struct TickRateGovernor {
     fallen_back: bool,
     window_elapsed: Duration,
     window_cost: Duration,
-    window_dropped: bool,
+    window_dropped_frames: u32,
 }
 
 impl TickRateGovernor {
@@ -220,7 +226,7 @@ impl TickRateGovernor {
             fallen_back: config.mode == TickRateMode::Fallback,
             window_elapsed: Duration::ZERO,
             window_cost: Duration::ZERO,
-            window_dropped: false,
+            window_dropped_frames: 0,
         }
     }
 
@@ -243,15 +249,13 @@ impl TickRateGovernor {
         }
         self.window_elapsed += frame_time;
         self.window_cost += tick_cost;
-        self.window_dropped |= dropped;
+        self.window_dropped_frames += u32::from(dropped);
 
         let fb = &self.config.fallback;
         if !self.fallen_back {
-            if self.window_dropped {
-                return Some(self.switch(true));
-            }
             if self.window_elapsed.as_secs_f64() >= fb.window_secs {
-                let overloaded = self.load() > fb.max_sim_load;
+                let overloaded = self.load() > fb.max_sim_load
+                    || self.window_dropped_frames >= fb.min_dropped_frames.max(1);
                 self.reset_window();
                 if overloaded {
                     return Some(self.switch(true));
@@ -259,7 +263,8 @@ impl TickRateGovernor {
             }
         } else if self.window_elapsed.as_secs_f64() >= fb.recover_secs {
             let ratio = self.config.tick_rate_hz / self.config.fallback_tick_rate_hz;
-            let comfortable = !self.window_dropped && self.load() * ratio < fb.recover_sim_load;
+            let comfortable =
+                self.window_dropped_frames == 0 && self.load() * ratio < fb.recover_sim_load;
             self.reset_window();
             if comfortable {
                 return Some(self.switch(false));
@@ -275,7 +280,7 @@ impl TickRateGovernor {
     fn reset_window(&mut self) {
         self.window_elapsed = Duration::ZERO;
         self.window_cost = Duration::ZERO;
-        self.window_dropped = false;
+        self.window_dropped_frames = 0;
     }
 
     fn switch(&mut self, fall_back: bool) -> f64 {
@@ -424,9 +429,24 @@ mod rate_tests {
     }
 
     #[test]
-    fn dropped_time_falls_back_immediately() {
+    fn repeated_dropped_time_falls_back() {
         let mut gov = TickRateGovernor::new(&TimestepConfig::default());
-        assert_eq!(gov.observe(16 * MS, MS, true), Some(30.0));
+        let mut change = None;
+        for i in 0..200 {
+            // Every frame takes long enough to drop time: a truly slow device.
+            change = change.or(gov.observe(200 * MS, MS, i % 2 == 0));
+        }
+        assert_eq!(change, Some(30.0));
+    }
+
+    #[test]
+    fn one_stall_does_not_fall_back() {
+        // A single 900 ms hitch (loading, a render path switch) amid normal
+        // frames is not a slow device (D-055).
+        let mut gov = TickRateGovernor::new(&TimestepConfig::default());
+        assert_eq!(gov.observe(900 * MS, MS, true), None);
+        assert_eq!(run(&mut gov, 6.0, 0.2), None);
+        assert!(!gov.is_fallen_back());
     }
 
     #[test]

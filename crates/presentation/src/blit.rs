@@ -12,6 +12,8 @@ const PARAMS_SIZE: u64 = PARAMS_HEADER + 256 * 16;
 pub struct Blitter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    color_pipeline: wgpu::RenderPipeline,
+    color_layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
     srgb_target: bool,
 }
@@ -75,6 +77,7 @@ impl Blitter {
             multiview_mask: None,
             cache: None,
         });
+        let (color_pipeline, color_layout) = color_pipeline(gpu, target_format);
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("blit params"),
             size: PARAMS_SIZE,
@@ -84,6 +87,8 @@ impl Blitter {
         Self {
             pipeline,
             layout,
+            color_pipeline,
+            color_layout,
             params,
             srgb_target: target_format.is_srgb(),
         }
@@ -176,4 +181,99 @@ fn srgb_to_linear(v: f32) -> f32 {
     } else {
         ((v + 0.055) / 1.055).powf(2.4)
     }
+}
+
+impl Blitter {
+    /// Records drawing a full-color frame (from a non-retro render path, at
+    /// window resolution) into `target` 1:1.
+    pub fn blit_color(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+    ) {
+        let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blit color"),
+            layout: &self.color_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(frame),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blit color"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.color_pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+fn color_pipeline(
+    gpu: &Gpu,
+    target_format: wgpu::TextureFormat,
+) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let device = &gpu.device;
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("blit color"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("blit_color.wgsl").into()),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blit color"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("blit color"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("blit color"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some(if target_format.is_srgb() {
+                "fs_main_srgb"
+            } else {
+                "fs_main"
+            }),
+            targets: &[Some(target_format.into())],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    (pipeline, layout)
 }

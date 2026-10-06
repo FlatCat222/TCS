@@ -10,8 +10,9 @@
 //! "forward"). Switching path or renderer at runtime must not lose game state;
 //! GPU resources are rebuilt from the CPU-side assets (handoff section 6).
 //!
-//! This trait is a first version. It will be refined when `render-wgpu`
-//! implements it (Phase 1, items 4 to 6).
+//! Switching paths keeps game state by construction: the game only ever
+//! hands the renderer a snapshot, and the renderer rebuilds its GPU
+//! resources from CPU-side data (look, assets, settings).
 
 use engine_assets::{Assets, Mesh};
 
@@ -45,6 +46,10 @@ pub trait Renderer {
     /// Sets the low-res internal resolution. Callers clamp it with
     /// `upscale::clamp_internal_resolution` first.
     fn set_internal_resolution(&mut self, width: u32, height: u32);
+
+    /// Sets the window (output) size, for paths that render at full
+    /// resolution.
+    fn set_output_size(&mut self, width: u32, height: u32);
 
     /// Renders one frame. Draws whose mesh is missing or still loading are
     /// skipped.

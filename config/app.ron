@@ -52,6 +52,9 @@
             recover_sim_load: 0.25,
             window_secs: 2.0,
             recover_secs: 10.0,
+            // Fall back if this many frames in one window dropped time (one
+            // long frame alone is a stall, not a slow device).
+            min_dropped_frames: 2,
         ),
     ),
 )

@@ -57,13 +57,10 @@ fn empty_scene_is_entirely_the_clear_color() {
 fn internal_resolution_is_capped() {
     let Some(gpu) = gpu() else { return };
     let mut renderer = WgpuRenderer::new(&gpu, &fallback_look(), (1920, 1080));
-    assert_eq!(renderer.frame().1, (640, 360));
+    let size = |r: &WgpuRenderer| (r.frame_texture().width(), r.frame_texture().height());
+    assert_eq!(size(&renderer), (640, 360));
     renderer.set_internal_resolution(160, 90);
-    assert_eq!(
-        renderer.frame().1,
-        (160, 90),
-        "the low-detail fallback size"
-    );
+    assert_eq!(size(&renderer), (160, 90), "the low-detail fallback size");
 }
 
 #[test]
@@ -452,4 +449,107 @@ fn stars_show_when_visible_and_vanish_when_not() {
     assert!(all > 50, "expected many stars, got {all}");
     assert!(some < all && some > 0);
     assert_eq!(none, 0);
+}
+
+/// Item 6: switching render paths live. The game's snapshot is untouched,
+/// the forward path really renders something different, and switching back
+/// gives the identical retro frame (no state lost, meshes still cached).
+#[test]
+fn render_path_switches_live_and_back() {
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let mut meshes = Assets::new();
+    let cube = meshes.insert(cuboid(
+        Vec3::new(2.0, 2.0, 2.0),
+        look.ramp_id("wood").unwrap(),
+    ));
+    let snapshot = RenderSnapshot {
+        draws: vec![DrawItem {
+            mesh: cube,
+            model: Mat4::from_rotation_translation(
+                Quat::from_rotation_y(0.7),
+                Vec3::new(0.0, 0.0, -5.0),
+            ),
+        }],
+        clear_color: 1,
+        ..Default::default()
+    };
+    let before_snapshot = snapshot.clone();
+
+    let mut renderer = WgpuRenderer::new(&gpu, &look, SIZE);
+    renderer.set_output_size(640, 360);
+    assert_eq!(renderer.active_path(), "retro");
+    renderer.render(&snapshot, &meshes).unwrap();
+    let retro_before = readback::read_texture(&gpu, renderer.frame_texture(), 1);
+
+    renderer.set_path("forward").unwrap();
+    assert_eq!(renderer.active_path(), "forward");
+    renderer.render(&snapshot, &meshes).unwrap();
+    let forward = renderer.frame_texture();
+    assert_eq!(
+        (forward.width(), forward.height()),
+        (640, 360),
+        "forward renders at output size"
+    );
+    assert_eq!(
+        renderer.gpu_mesh_count(),
+        1,
+        "mesh uploads survive the switch"
+    );
+
+    renderer.set_path("retro").unwrap();
+    renderer.render(&snapshot, &meshes).unwrap();
+    let retro_after = readback::read_texture(&gpu, renderer.frame_texture(), 1);
+    assert_eq!(
+        retro_before, retro_after,
+        "switching back gives the identical frame"
+    );
+    assert_eq!(
+        snapshot, before_snapshot,
+        "the renderer never changes game data"
+    );
+}
+
+/// The forward path is smooth: far more distinct colors than any palette.
+#[test]
+fn forward_path_is_smooth_full_color() {
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let mut meshes = Assets::new();
+    let mut b = MeshBuilder::new();
+    let h = 500.0;
+    b.flat_quad(
+        Vec3::new(-h, -h, 0.0),
+        Vec3::new(h, -h, 0.0),
+        Vec3::new(h, h, 0.0),
+        Vec3::new(-h, h, 0.0),
+        look.ramp_id("wood").unwrap(),
+    );
+    let plane = meshes.insert(b.build().unwrap());
+    let snapshot = RenderSnapshot {
+        draws: vec![DrawItem {
+            mesh: plane,
+            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+        }],
+        fog: Fog {
+            start: 10.0,
+            end: 18.0,
+            color: 3,
+        },
+        ..Default::default()
+    };
+    let mut renderer = WgpuRenderer::new(&gpu, &look, SIZE);
+    renderer.set_output_size(320, 180);
+    renderer.set_path("forward").unwrap();
+    renderer.render(&snapshot, &meshes).unwrap();
+    let rgba = readback::read_texture(&gpu, renderer.frame_texture(), 4);
+    let mut colors: Vec<[u8; 3]> = rgba.chunks(4).map(|p| [p[0], p[1], p[2]]).collect();
+    colors.sort_unstable();
+    colors.dedup();
+    eprintln!("forward path distinct colors: {}", colors.len());
+    assert!(
+        colors.len() > look.palette().len(),
+        "smooth fog should exceed the {}-color palette",
+        look.palette().len()
+    );
 }
