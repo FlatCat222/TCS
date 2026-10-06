@@ -20,6 +20,7 @@ pub mod handle;
 pub mod log;
 pub mod profiling;
 pub mod time;
+pub mod waves;
 
 /// Math types. The engine standardizes on `glam`; import from here so the
 /// version is chosen in one place.

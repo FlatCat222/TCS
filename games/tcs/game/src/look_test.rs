@@ -1,23 +1,26 @@
 //! A temporary scene for judging the retro look in 3D (feel question 1),
-//! until the greybox ship replaces it (Phase 1 item 8). Plain meshes and a
-//! fixed camera; no ECS, no controller.
+//! until the greybox ship replaces it (Phase 1 item 8). Plain meshes, the
+//! real sea from the simulation, and a fixed camera; no ECS, no controller.
 
-use engine_assets::mesh::{cuboid, grid};
+use engine_assets::mesh::cuboid;
 use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
 use engine_core::math::{EulerRot, Mat4, Quat, Vec3};
-use engine_render_api::{Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot};
+use engine_render_api::{
+    Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot, Water,
+};
 use serde::{Deserialize, Serialize};
+use tcs_sim::sea::SeaState;
 
-/// `config/look_test.ron`.
+/// `config/look_test.ron`. Fog distances come from the sea state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LookTestConfig {
     pub camera_position: (f32, f32, f32),
     pub camera_target: (f32, f32, f32),
     pub fov_degrees: f32,
-    pub fog_start: f32,
-    pub fog_end: f32,
+    /// How far the camera can see at all, in meters (beyond the fog).
+    pub view_distance: f32,
     pub fog_color: String,
     pub sky_color: String,
     pub ambient: f32,
@@ -33,13 +36,12 @@ impl Default for LookTestConfig {
             camera_position: (-14.0, 7.0, 22.0),
             camera_target: (0.0, 2.0, -4.0),
             fov_degrees: 70.0,
-            fog_start: 40.0,
-            fog_end: 260.0,
+            view_distance: 3000.0,
             fog_color: "141a26".into(),
             sky_color: "0b0c10".into(),
-            ambient: 0.25,
+            ambient: 0.15,
             moon_direction: (0.4, -1.0, 0.6),
-            moon_intensity: 0.55,
+            moon_intensity: 0.6,
             roll_degrees: 6.0,
             roll_period_secs: 9.0,
         }
@@ -55,8 +57,8 @@ struct Part {
 pub struct LookTest {
     config: LookTestConfig,
     meshes: Assets<Mesh>,
-    sea: Handle<Mesh>,
     ship: Vec<Part>,
+    sea_ramp: u8,
     fog_color: u8,
     sky_color: u8,
 }
@@ -69,7 +71,6 @@ impl LookTest {
         let color = |hex: &str| palette_index(look, hex);
 
         let mut meshes = Assets::new();
-        let sea = meshes.insert(grid(64, 64, 8.0, ramp("sea")).expect("sea grid fits u16 indices"));
         let mut part = |mesh: Mesh, offset: Vec3| Part {
             mesh: meshes.insert(mesh),
             offset,
@@ -101,11 +102,11 @@ impl LookTest {
             ),
         ];
         Self {
+            sea_ramp: ramp("sea"),
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
             config,
             meshes,
-            sea,
             ship,
         }
     }
@@ -114,8 +115,9 @@ impl LookTest {
         &self.meshes
     }
 
-    /// Fills the snapshot for time `t` seconds (sim time, interpolated).
-    pub fn extract(&self, t: f64, snapshot: &mut RenderSnapshot) {
+    /// Fills the snapshot for sim time `t` seconds (interpolated) and the
+    /// current sea state.
+    pub fn extract(&self, t: f64, sea: &SeaState, snapshot: &mut RenderSnapshot) {
         let c = &self.config;
         let eye = Vec3::from(c.camera_position);
         let forward = (Vec3::from(c.camera_target) - eye).normalize_or(Vec3::NEG_Z);
@@ -126,6 +128,7 @@ impl LookTest {
             world_position: eye.as_dvec3(),
             rotation,
             fov_y: c.fov_degrees.to_radians(),
+            far: c.view_distance,
             ..Camera::default()
         };
         snapshot.lighting = Lighting {
@@ -136,17 +139,19 @@ impl LookTest {
             }),
         };
         snapshot.fog = Fog {
-            start: c.fog_start,
-            end: c.fog_end,
+            start: sea.fog_start,
+            end: sea.fog_end,
             color: self.fog_color,
         };
         snapshot.clear_color = self.sky_color;
+        snapshot.water = Some(Water {
+            center: eye.as_dvec3(),
+            waves: sea.waves,
+            time: t,
+            ramp: self.sea_ramp,
+        });
 
         // Camera-relative placement (D-004): subtract the eye position.
-        snapshot.draws.push(DrawItem {
-            mesh: self.sea,
-            model: Mat4::from_translation(-eye),
-        });
         let period = f64::from(c.roll_period_secs.max(0.1));
         let roll = c.roll_degrees.to_radians() * (t / period * std::f64::consts::TAU).sin() as f32;
         let ship = Mat4::from_translation(-eye)

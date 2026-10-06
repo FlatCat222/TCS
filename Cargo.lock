@@ -640,6 +640,7 @@ dependencies = [
 name = "engine-render-wgpu"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "engine-assets",
  "engine-core",
  "engine-presentation",
@@ -2164,6 +2165,7 @@ dependencies = [
  "engine-render-api",
  "serde",
  "tcs-sim",
+ "tracing",
 ]
 
 [[package]]
@@ -2171,6 +2173,8 @@ name = "tcs-sim"
 version = "0.1.0"
 dependencies = [
  "engine-core",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

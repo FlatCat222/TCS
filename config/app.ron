@@ -25,6 +25,18 @@
         // Low-res internal resolution: 320x180 default, capped at 640x360.
         internal_resolution: (320, 180),
         look_file: "look.ron",
+        // Water grid: fine cells near the camera, growing toward the horizon.
+        // A coarser grid (fewer cells) is a low-end fallback (D-042).
+        water: (
+            inner_half_cells: 48,
+            cell_size: 2.0,
+            outer_steps: 40,
+            growth: 1.12,
+            // Wave height fades out between these distances (meters), so far
+            // coarse cells don't shimmer.
+            fade_start: 150.0,
+            fade_end: 600.0,
+        ),
     ),
     timestep: (
         tick_rate_hz: 60.0,

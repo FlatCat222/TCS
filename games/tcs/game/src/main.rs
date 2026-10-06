@@ -7,6 +7,7 @@ use engine_assets::{Assets, Mesh};
 use engine_platform::InputState;
 use engine_render_api::RenderSnapshot;
 use tcs_sim::Sim;
+use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 
 use crate::look_test::{LookTest, LookTestConfig};
 
@@ -19,11 +20,14 @@ struct Tcs {
 
 impl Tcs {
     fn new(ctx: &AppContext) -> anyhow::Result<Self> {
-        let config: LookTestConfig = ctx.load_config("look_test.ron")?;
+        let seas: SeaStatesConfig = ctx.load_config("sea_states.ron")?;
+        let seas = SeaStates::new(&seas)?;
+        tracing::info!(sea_state = %seas.initial().name, "sea");
+        let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         Ok(Self {
-            sim: Sim::new(),
+            sim: Sim::new(seas.initial().clone()),
             last_dt: 0.0,
-            scene: LookTest::new(config, ctx.look()),
+            scene: LookTest::new(scene, ctx.look()),
         })
     }
 }
@@ -36,7 +40,7 @@ impl Game for Tcs {
 
     fn extract(&mut self, alpha: f32, snapshot: &mut RenderSnapshot) {
         let t = self.sim.elapsed_seconds() + f64::from(alpha) * self.last_dt;
-        self.scene.extract(t, snapshot);
+        self.scene.extract(t, self.sim.sea(), snapshot);
     }
 
     fn meshes(&self) -> &Assets<Mesh> {

@@ -116,6 +116,8 @@ pub struct RenderSnapshot {
     pub fog: Fog,
     /// Palette index for pixels nothing covers.
     pub clear_color: u8,
+    /// The sea, if any.
+    pub water: Option<crate::Water>,
 }
 
 impl RenderSnapshot {

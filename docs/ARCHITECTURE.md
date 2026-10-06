@@ -22,7 +22,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/presentation` | `engine-presentation` | Built (Phase 1) | Integer-scaled blit to the window |
 | `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
 | `crates/app` | `engine-app` | Phase 0 done | Main loop, fixed timestep, renderer switching |
-| `games/tcs/sim` | `tcs-sim` | Sim clock only | Headless TCS simulation |
+| `games/tcs/sim` | `tcs-sim` | Sim clock and sea states | Headless TCS simulation |
 | `games/tcs/game` | `tcs-game` (bin `tcs`) | Opens the window, runs the loop | TCS executable |
 
 ## Dependency graph (current)
@@ -62,6 +62,7 @@ World positions are `f64`; render extraction converts them to camera-relative `f
 | `math` | Re-export of `glam` 0.32 (the one math library; version pinned by D-025) |
 | `handle` | `Handle<T>`: a typed, generational, `Copy` id. `HandleAllocator<T>` issues and recycles them; stale handles are detectable. |
 | `time` | `FixedTimestep`: accumulates real frame time, reports how many fixed sim ticks to run, gives the interpolation `alpha`, and changes rate live (`set_tick_rate`). `TickRateGovernor`: the automatic 60 to 30 Hz fallback and recovery (D-040, D-045). `TimestepConfig`: rates, mode (Auto, Normal, Fallback), max 8 ticks per frame, fallback thresholds. Pure arithmetic, no clock reads. |
+| `waves` | The wave function (D-050): `WaveSet` of up to 4 sine waves, `height(x, z, t)`, and `gpu_params` for precision-safe GPU evaluation. Shared by the sim and the renderer. |
 | `config` | `load_ron`, `load_ron_or_default`, `parse_ron`, `ConfigError` (D-015) |
 | `log` | `log::init`: `tracing` subscriber to stderr plus `<app>.log`. `RUST_LOG` overrides the configured filter. |
 | `profiling` | `profile_scope!` (a `tracing` span), `frame_mark()`. Tracy via the `tracy` feature (D-014). |
@@ -144,6 +145,8 @@ The render boundary. Plain data only.
 - Example `gpu_probe` prints which backends work on a machine.
 
 ## engine-render-wgpu
+
+**Water** (`water.rs`, `water.wgsl`, D-051): a grid fine near the camera and coarser to the horizon, displaced by the shared wave function (D-050), flat-shaded per facet from screen-space derivatives. All retro shaders share `look.wgsl`.
 
 `WgpuRenderer` implements `Renderer`. It owns the palette-indexed frame at the internal resolution (clamped to 640x360) and a `MeshCache` (GPU copies of CPU meshes, uploaded on first use, freed when unloaded).
 

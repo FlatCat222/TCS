@@ -121,6 +121,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
         lighting,
         fog,
         clear_color: 0,
+        water: None,
     };
     let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
 
@@ -181,6 +182,7 @@ fn golden_cube_scene() {
             color: 2,
         },
         clear_color: 1,
+        water: None,
     };
     let pixels = render(&gpu, &look, &snapshot, &meshes);
     compare_golden("cube_scene", &pixels);
@@ -250,5 +252,91 @@ fn compare_golden(name: &str, pixels: &[u8]) {
         differing * 100 <= pixels.len(),
         "{differing} of {} pixels differ from golden {name} (allowed 1%)",
         pixels.len()
+    );
+}
+
+/// The visible water must sit exactly on the simulation's sea surface (handoff
+/// section 10): every pixel the GPU draws is turned back into a world point
+/// from the depth buffer and compared with `WaveSet::height` at that point.
+#[test]
+fn rendered_water_matches_the_sim_surface() {
+    use engine_core::math::{DVec3, Vec4};
+    use engine_core::waves::{Wave, WaveSet};
+    use engine_render_api::Water;
+
+    let Some(gpu) = gpu() else { return };
+    let waves = WaveSet::new(&[
+        Wave {
+            amplitude: 0.6,
+            wavelength: 40.0,
+            direction_degrees: 25.0,
+            speed: 7.9,
+            phase: 0.3,
+        },
+        Wave {
+            amplitude: 0.4,
+            wavelength: 60.0,
+            direction_degrees: -70.0,
+            speed: 9.7,
+            phase: 2.0,
+        },
+    ])
+    .unwrap();
+    let time = 3.7;
+    let eye = DVec3::new(5.0, 25.0, -3.0);
+    let camera = Camera {
+        world_position: eye,
+        rotation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2), // straight down
+        fov_y: 40f32.to_radians(),
+        near: 0.5,
+        far: 200.0,
+    };
+    let snapshot = RenderSnapshot {
+        camera,
+        water: Some(Water {
+            center: eye,
+            waves,
+            time,
+            ramp: 0,
+        }),
+        ..Default::default()
+    };
+    let mut renderer = WgpuRenderer::new(&gpu, &fallback_look(), SIZE);
+    renderer.render(&snapshot, &Assets::new()).unwrap();
+    let Some(depth) = renderer.read_depth() else {
+        eprintln!("SKIPPED: this backend cannot read back depth");
+        return;
+    };
+
+    let aspect = SIZE.0 as f32 / SIZE.1 as f32;
+    let inv_proj = camera.projection_matrix(aspect).inverse();
+    let (mut worst, mut lowest, mut highest) = (0.0f64, f64::MAX, f64::MIN);
+    for y in (0..SIZE.1).step_by(3) {
+        for x in (0..SIZE.0).step_by(3) {
+            let d = depth[(y * SIZE.0 + x) as usize];
+            assert!(d < 1.0, "pixel ({x}, {y}) shows no water");
+            let ndc = Vec4::new(
+                2.0 * (x as f32 + 0.5) / SIZE.0 as f32 - 1.0,
+                1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32,
+                d,
+                1.0,
+            );
+            let view = inv_proj * ndc;
+            let rel = camera.rotation * (view.truncate() / view.w);
+            let world = eye + rel.as_dvec3();
+            let expected = waves.height(world.x, world.z, time);
+            worst = worst.max((world.y - expected).abs());
+            lowest = lowest.min(world.y);
+            highest = highest.max(world.y);
+        }
+    }
+    eprintln!("water surface: worst error {worst:.4} m, heights {lowest:.2} to {highest:.2} m");
+    assert!(
+        highest - lowest > 0.3,
+        "the waves should be visible, not flat"
+    );
+    assert!(
+        worst < 0.03,
+        "rendered water is {worst:.3} m off the sim surface"
     );
 }
