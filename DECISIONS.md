@@ -301,3 +301,8 @@ All within budget: 250 MB process (GPU path) and 64 MB game-owned (also under th
 
 ### D-060: Launcher script (2026-10-06)
 **Decision (Wayne asked for a way to launch the game):** `run.cmd` at the repo root builds if needed and starts TCS: double-click it, or run `run` (optimized, with developer tools), `run debug`, or `run ship` (no developer tools). On failure it pauses and points to the logs folder. `.gitattributes` checks out `*.cmd` with CRLF, because cmd.exe misreads some LF-only batch files.
+
+### D-061: No debug info for dependencies in dev builds (2026-10-06)
+**Problem (Wayne noticed ~26 GB of disk gone):** `target/` had grown to 14 GB (debug 12.7 GB: one compiled copy of wgpu, egui, winit, and the rest per feature combination, with full debug info, plus 4.2 GB of incremental caches). The Windows page file also grew to 5.7 GB while compiling on 8 GB of RAM.
+**Decision (Wayne):** `cargo clean`, and `debug = false` for dependencies in the dev profile (`[profile.dev.package."*"]`). Our own crates keep full debug info, so stepping through engine and game code is unchanged; we rarely debug inside wgpu or egui. After the change, a full `cargo test --workspace` plus the game build takes 1.8 GB.
+**Note:** building several feature combinations (default, all features, no default features) multiplies `target/`. When disk runs low, `cargo clean` is always safe; the next build just takes a few minutes.
