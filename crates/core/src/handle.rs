@@ -134,6 +134,16 @@ impl<T> HandleAllocator<T> {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// All live handles, in slot order.
+    pub fn iter(&self) -> impl Iterator<Item = Handle<T>> + '_ {
+        self.alive
+            .iter()
+            .zip(&self.generations)
+            .enumerate()
+            .filter(|(_, (alive, _))| **alive)
+            .map(|(i, (_, &generation))| Handle::from_raw(i as u32, generation))
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +182,16 @@ mod tests {
         assert!(alloc.free(a));
         assert!(!alloc.free(a));
         assert!(alloc.is_empty());
+    }
+
+    #[test]
+    fn iter_yields_only_live_handles() {
+        let mut alloc = HandleAllocator::<Mesh>::new();
+        let a = alloc.allocate();
+        let b = alloc.allocate();
+        let c = alloc.allocate();
+        alloc.free(b);
+        assert_eq!(alloc.iter().collect::<Vec<_>>(), vec![a, c]);
     }
 
     #[test]

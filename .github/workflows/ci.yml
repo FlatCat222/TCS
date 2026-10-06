@@ -34,6 +34,19 @@ jobs:
         run: bash tools/check-deps.sh
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  # The ECS query module uses `unsafe` (D-029). Miri checks the tests for
+  # undefined behavior.
+  miri:
+    name: miri (engine-ecs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo miri test -p engine-ecs
+
   build-test:
     name: build + test (${{ matrix.os }})
     strategy:
