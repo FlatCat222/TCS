@@ -72,10 +72,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux system packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config mesa-vulkan-drivers libegl1 libgl1-mesa-dri
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --all-targets
-      - run: cargo test --workspace
+      # GPU tests fall back to software adapters on CI: lavapipe (Mesa) on
+      # Linux, WARP on Windows. They skip only if neither exists.
+      - run: cargo test --workspace -- --nocapture
       - name: Headless sim test (no GPU or platform crates)
         run: cargo test -p tcs-sim
 

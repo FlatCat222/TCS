@@ -31,6 +31,8 @@ pub enum ConfigError {
 
 /// Parses `T` from RON text. `origin` is used only in error messages.
 pub fn parse_ron<T: DeserializeOwned>(text: &str, origin: &Path) -> Result<T, ConfigError> {
+    // Windows editors (Notepad, PowerShell) may save a UTF-8 byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     ron::from_str(text).map_err(|source| ConfigError::Parse {
         path: origin.to_path_buf(),
         source: Box::new(source),
@@ -94,6 +96,12 @@ mod tests {
                 run_speed: 5.0
             }
         );
+    }
+
+    #[test]
+    fn byte_order_mark_is_ignored() {
+        let m: Movement = parse_ron("\u{feff}(run_speed: 9.0)", origin()).unwrap();
+        assert_eq!(m.run_speed, 9.0);
     }
 
     #[test]
