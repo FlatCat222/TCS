@@ -34,6 +34,19 @@ jobs:
         run: bash tools/check-deps.sh
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  # Raspberry Pi Zero (ARMv6) stress target (D-037): the headless sim must keep
+  # building for it. Building a library needs no ARM linker.
+  pi-zero:
+    name: build tcs-sim (Pi Zero, armv6)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: arm-unknown-linux-gnueabihf
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p tcs-sim --target arm-unknown-linux-gnueabihf
+
   # The ECS query module uses `unsafe` (D-029). Miri checks the tests for
   # undefined behavior.
   miri:

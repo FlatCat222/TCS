@@ -37,6 +37,20 @@ impl Sim {
 mod tests {
     use super::*;
 
+    /// Every sim system must pass a test like this: the same real time at
+    /// 30 Hz and 60 Hz gives the same result (D-040).
+    #[test]
+    fn same_result_at_30_and_60_hz() {
+        let run = |hz: u32| {
+            let mut sim = Sim::new();
+            for _ in 0..hz * 10 {
+                sim.tick(1.0 / f64::from(hz));
+            }
+            sim.elapsed_seconds()
+        };
+        assert!((run(30) - run(60)).abs() < 1e-9);
+    }
+
     #[test]
     fn sixty_ticks_at_sixty_hz_is_one_second() {
         let mut sim = Sim::new();

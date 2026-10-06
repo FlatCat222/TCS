@@ -61,7 +61,7 @@ World positions are `f64`; render extraction converts them to camera-relative `f
 |---|---|
 | `math` | Re-export of `glam` 0.32 (the one math library; version pinned by D-025) |
 | `handle` | `Handle<T>`: a typed, generational, `Copy` id. `HandleAllocator<T>` issues and recycles them; stale handles are detectable. |
-| `time` | `FixedTimestep`: accumulates real frame time, reports how many fixed sim ticks to run, and gives the interpolation `alpha`. Pure arithmetic, no clock reads. `TimestepConfig` (default 60 Hz, max 8 ticks per frame). |
+| `time` | `FixedTimestep`: accumulates real frame time, reports how many fixed sim ticks to run, gives the interpolation `alpha`, and changes rate live (`set_tick_rate`). `TickRateGovernor`: the automatic 60 to 30 Hz fallback and recovery (D-040, D-045). `TimestepConfig`: rates, mode (Auto, Normal, Fallback), max 8 ticks per frame, fallback thresholds. Pure arithmetic, no clock reads. |
 | `config` | `load_ron`, `load_ron_or_default`, `parse_ron`, `ConfigError` (D-015) |
 | `log` | `log::init`: `tracing` subscriber to stderr plus `<app>.log`. `RUST_LOG` overrides the configured filter. |
 | `profiling` | `profile_scope!` (a `tracing` span), `frame_mark()`. Tracy via the `tracy` feature (D-014). |
@@ -81,9 +81,9 @@ The only engine crate that talks to `winit` (0.30) and `gilrs` directly.
 ## engine-app
 
 - `run(AppInfo, make_game)` does startup in order: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep), start logging, install the crash hook, build the game, and run the platform loop.
-- The main loop (each frame): advance `FixedTimestep` by real elapsed time, call `Game::tick(dt)` that many times, call `Game::render(alpha)`, mark the Tracy frame. Tracy zones: `frame`, `sim_tick`, `render`.
+- The main loop (each frame): advance `FixedTimestep` by real elapsed time, call `Game::tick(dt)` that many times, call `Game::render(alpha)`, mark the Tracy frame. The `TickRateGovernor` sees each frame's tick cost and switches the rate when needed. Tracy zones: `frame`, `sim_tick`, `render`.
 - `TimingStats` logs fps, frame time (average and max), ticks per second, tick cost (average and max), and dropped time once per second under the `timing` log target.
-- Input events are logged under the `input` target (`debug`; mouse motion at `trace`).
+- Input events are logged under the `input` target (`debug`; mouse motion at `trace`), off by default; enable with `RUST_LOG=info,input=debug`.
 
 ## Running
 
