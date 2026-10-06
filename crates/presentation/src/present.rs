@@ -2,6 +2,18 @@
 
 use crate::{Blitter, Gpu, GpuSettings};
 
+/// A finished frame from a renderer.
+pub enum Frame<'a> {
+    /// Palette-indexed (`R8Uint`) at the internal resolution: palette lookup,
+    /// integer upscale, and letterbox happen here (the retro path).
+    Indexed {
+        view: &'a wgpu::TextureView,
+        size: (u32, u32),
+    },
+    /// Full color (`Rgba8Unorm`, display values) at the window size, shown 1:1.
+    Color { view: &'a wgpu::TextureView },
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PresentError {
     #[error("the window surface failed validation")]
@@ -73,15 +85,10 @@ impl Presenter {
         self.surface.configure(&gpu.device, &self.config);
     }
 
-    /// Shows `frame` (palette-indexed, `frame_size`) in the window. Transient
+    /// Shows `frame` in the window. Transient
     /// surface problems (timeout, occluded, lost, outdated) skip the frame and
     /// recover; only a validation failure is an error.
-    pub fn present(
-        &mut self,
-        gpu: &Gpu,
-        frame: &wgpu::TextureView,
-        frame_size: (u32, u32),
-    ) -> Result<(), PresentError> {
+    pub fn present(&mut self, gpu: &Gpu, frame: Frame<'_>) -> Result<(), PresentError> {
         engine_core::profile_scope!("present");
         let (texture, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
@@ -97,14 +104,16 @@ impl Presenter {
         };
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        self.blitter.blit(
-            gpu,
-            &mut encoder,
-            frame,
-            frame_size,
-            &view,
-            (self.config.width, self.config.height),
-        );
+        match frame {
+            Frame::Indexed { view: frame, size } => {
+                let target_size = (self.config.width, self.config.height);
+                self.blitter
+                    .blit(gpu, &mut encoder, frame, size, &view, target_size);
+            }
+            Frame::Color { view: frame } => {
+                self.blitter.blit_color(gpu, &mut encoder, frame, &view)
+            }
+        }
         gpu.queue.submit([encoder.finish()]);
         gpu.queue.present(texture);
         if suboptimal {

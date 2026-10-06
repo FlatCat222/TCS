@@ -18,7 +18,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
 | `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed handles, loaders, versioned formats (CPU only) |
 | `crates/render-api` | `engine-render-api` | Built (Phase 1) | `RenderSnapshot`, `Renderer` trait, look definition |
-| `crates/render-wgpu` | `engine-render-wgpu` | Retro mesh path built (water, sky next) | wgpu renderer and render paths |
+| `crates/render-wgpu` | `engine-render-wgpu` | Retro and forward paths, live switching | wgpu renderer and render paths |
 | `crates/presentation` | `engine-presentation` | Built (Phase 1) | Integer-scaled blit to the window |
 | `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
 | `crates/app` | `engine-app` | Phase 0 done | Main loop, fixed timestep, renderer switching |
@@ -145,6 +145,8 @@ The render boundary. Plain data only.
 - Example `gpu_probe` prints which backends work on a machine.
 
 ## engine-render-wgpu
+
+**Paths** (D-054): "retro" (default) and "forward" (full resolution, smooth light and fog). Only the active path exists; `set_path` rebuilds from CPU-side data and drops the old one; mesh uploads are shared. `frame()` returns a presentation `Frame` (`Indexed` or `Color`). F2 in the app cycles paths live.
 
 **Water** (`water.rs`, `water.wgsl`, D-051): a grid fine near the camera and coarser to the horizon, displaced by the shared wave function (D-050), flat-shaded per facet from screen-space derivatives. All retro shaders share `look.wgsl`.
 
