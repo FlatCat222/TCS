@@ -1,0 +1,22 @@
+// The ship (handoff section 10). Ship space: +Y up, the bow toward -Z,
+// starboard toward +X, origin at the waterline. The deck layout joins this
+// file in item 8b.
+(
+    motion: (
+        // Where the ship sits on the sea (x, z meters) and which way the bow
+        // points (degrees: 0 toward -Z, 90 toward -X).
+        position: (0.0, 0.0),
+        heading_degrees: 0.0,
+        // The sea is sampled at bow and stern this far apart, and at port and
+        // starboard this far apart (meters). Height averages the four; pitch
+        // and roll come from the differences.
+        sample_length: 36.0,
+        sample_beam: 10.0,
+        // Seconds to cover about two thirds of the way to the sea's height
+        // and tilt. Larger feels heavier and smooths short waves.
+        heave_response_secs: 1.0,
+        tilt_response_secs: 1.5,
+        // Scales the wave-derived pitch and roll (1 follows the surface).
+        tilt_scale: 1.0,
+    ),
+)

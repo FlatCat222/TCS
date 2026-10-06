@@ -100,7 +100,7 @@ engine/                     (workspace root; rename later if desired)
 - Dependencies flow strictly downward: `games` → `app` → subsystems → `core`.
 - The engine never depends on any game.
 - `render-api`, `ecs`, `scene`, `assets`, and `core` have **no GPU, windowing, or platform dependencies**.
-- `games/tcs/sim` depends only on `core` (and optionally `ecs`). It must build and test headless.
+- `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (all headless; `scene` allowed by D-062). It must build and test headless.
 
 Later (not now): `audio`, `physics`, `ui` (in-game player-facing UI), `animation`, `scripting`, `render-soft`.
 

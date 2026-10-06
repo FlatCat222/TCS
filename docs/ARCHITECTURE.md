@@ -47,7 +47,7 @@ engine-render-api   ──► engine-assets, engine-core
 engine-scene        ──► engine-ecs, engine-core (+ bevy_reflect)
 engine-ecs          ──► engine-core (+ bevy_reflect)
 engine-assets       ──► engine-core (+ postcard, bytemuck, bevy_reflect)
-tcs-sim             ──► engine-core
+tcs-sim             ──► engine-core, engine-ecs, engine-scene (+ bevy_reflect)
 engine-core         ──► glam, serde, ron, tracing, bevy_reflect (+ tracing-tracy behind a feature)
 ```
 
@@ -55,7 +55,7 @@ Rules (checked in CI by `tools/check-deps.sh`, D-008):
 - Dependencies flow downward only: games, then `engine-app`, then subsystems, then `engine-core`.
 - No engine crate depends on a game crate.
 - `engine-core`, `engine-ecs`, `engine-scene`, `engine-assets`, `engine-render-api`, and `tcs-sim` have no GPU, windowing, or platform dependencies.
-- `tcs-sim` depends only on `engine-core` (and optionally `engine-ecs`).
+- `tcs-sim` depends only on `engine-core`, `engine-ecs`, and `engine-scene` (D-062).
 
 ## Frame flow
 
@@ -153,7 +153,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 ## engine-app
 
 - `run(AppInfo, make_game)`: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep, render), start logging, install the crash hook, load the look, build the game, run the loop.
-- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `world()` (for the inspector).
+- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `worlds()` (named worlds for the inspector).
 - `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
 - Render-path switches and opening the inspector restart the frame clock, so the stall isn't counted as game time (D-055, D-058).
 - `inspector` feature: owns the `Inspector`, forwards raw window events to it, feeds it timing and render info and the game's `World`, applies its requests (render path), and toggles it with **F1**.
@@ -168,8 +168,8 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 
 ## TCS (current state)
 
-- `tcs-sim`: the sim clock and sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility). The sim owns the current sea state; `sea_height(x, z)` uses the shared wave function.
-- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in an `engine-ecs` `World`: a named camera entity (`Lens`) and a ship root (`Roll`, a fixed side-to-side animation) with six named child parts (`MeshInstance`), drawn interpolated between ticks; the real sea from the sim, the sky and stars. Replaced by the greybox in item 8. The ship does not float yet (D-057).
+- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062).
+- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in its own presentation `World`: a camera entity (`Lens`) and a visual ship root with six named child parts (`MeshInstance`), drawn interpolated between ticks. The root copies the sim ship's pose each tick, so the box ship rides the real sea. Keys **1**, **2**, **3** switch the sea state. The inspector shows both worlds ("sim" and "scene"). Replaced by the greybox in item 8b.
 
 ## Config files
 
@@ -178,7 +178,8 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/app.ron` | Logging, window, timestep and tick-rate fallback, render settings (GPU backend, vsync, internal resolution, look file, water grid) |
 | `config/look.ron` | Palette, ramps, dither, fog bands |
 | `config/sea_states.ron` | Sea states: waves, fog, sky haze, star visibility; the initial state |
-| `config/look_test.ron` | The temporary look-test scene (camera, moonlight, ship roll, sky gradient, stars) |
+| `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) |
+| `config/look_test.ron` | The temporary look-test scene (camera, moonlight, sky gradient, stars) |
 
 ## Build, test, and CI
 

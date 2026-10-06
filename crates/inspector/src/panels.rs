@@ -32,11 +32,25 @@ pub(crate) fn show(
     egui::Window::new("Scene")
         .default_pos([12.0, 300.0])
         .default_width(320.0)
-        .show(ctx, |ui| match input.world.as_deref_mut() {
-            Some(world) => scene(ui, state, world),
-            None => {
+        .show(ctx, |ui| {
+            if input.worlds.is_empty() {
                 ui.label("This game has no world.");
+                return;
             }
+            ui.horizontal(|ui| {
+                for (i, (name, _)) in input.worlds.iter().enumerate() {
+                    if ui.selectable_label(state.world_tab == i, *name).clicked()
+                        && state.world_tab != i
+                    {
+                        state.world_tab = i;
+                        state.selected = None;
+                    }
+                }
+            });
+            state.world_tab = state.world_tab.min(input.worlds.len() - 1);
+            ui.separator();
+            let (_, world) = &mut input.worlds[state.world_tab];
+            scene(ui, state, world);
         });
 }
 
@@ -62,8 +76,11 @@ fn performance(ui: &mut Ui, state: &UiState, input: &InspectorInput<'_>, request
             format!("{:.3} avg  {:.3} max", p.tick_ms_avg, p.tick_ms_max),
         );
         row("dropped ms", format!("{:.1}", p.dropped_ms_total));
-        if let Some(world) = input.world.as_deref() {
-            row("entities", world.entity_count().to_string());
+        for (name, world) in &input.worlds {
+            row(
+                &format!("{name} entities"),
+                world.entity_count().to_string(),
+            );
         }
     });
     frame_graph(ui, state);
@@ -384,7 +401,7 @@ mod tests {
                     working_set: 100 << 20,
                     committed: 200 << 20,
                 }),
-                world: Some(&mut world),
+                worlds: vec![("sim", &mut world)],
             };
             let output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 show(ui.ctx(), &mut state, &mut input, &mut requests);
