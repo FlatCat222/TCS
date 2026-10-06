@@ -3,8 +3,9 @@ use std::f32::consts::FRAC_PI_2;
 use engine_core::math::{DVec3, Quat, Vec3};
 use engine_ecs::{Entity, World};
 use engine_scene::{
-    Children, GlobalTransform, HierarchyError, LinearIndex, Parent, SpatialIndex, Transform,
-    TransformPropagation, despawn_recursive, insert_transform, remove_parent, set_parent,
+    Children, GlobalTransform, HierarchyError, LinearIndex, Parent, PreviousGlobalTransform,
+    SpatialIndex, Transform, TransformPropagation, despawn_recursive, insert_transform,
+    record_previous_transforms, remove_parent, set_parent,
 };
 
 fn spatial(world: &mut World, transform: Transform) -> Entity {
@@ -112,6 +113,35 @@ fn propagation_follows_moves_after_reparenting() {
         global(&world, crate_).translation(),
         DVec3::new(1.0, 0.0, 0.0),
     );
+}
+
+#[test]
+fn previous_transform_lets_rendering_blend_between_ticks() {
+    let mut world = World::new();
+    let ship = spatial(&mut world, Transform::IDENTITY);
+    world.insert(ship, PreviousGlobalTransform::default());
+    let mut propagation = TransformPropagation::new();
+    propagation.run(&world);
+
+    // One tick: remember where it was, then move and rotate it.
+    record_previous_transforms(&world);
+    *world.get_mut::<Transform>(ship).unwrap() =
+        Transform::from_translation(DVec3::new(10.0, 0.0, 0.0))
+            .with_rotation(Quat::from_rotation_z(FRAC_PI_2));
+    propagation.run(&world);
+
+    let previous = world.get::<PreviousGlobalTransform>(ship).unwrap().0;
+    let current = global(&world, ship);
+    assert_eq!(previous.translation(), DVec3::ZERO);
+
+    let start = current.interpolate_from(&previous, 0.0);
+    let half = current.interpolate_from(&previous, 0.5);
+    let end = current.interpolate_from(&previous, 1.0);
+    assert_near(start.translation(), DVec3::ZERO);
+    assert_near(half.translation(), DVec3::new(5.0, 0.0, 0.0));
+    assert_near(end.translation(), DVec3::new(10.0, 0.0, 0.0));
+    let half_angle = half.rotation().angle_between(Quat::IDENTITY);
+    assert!((half_angle - FRAC_PI_2 / 2.0).abs() < 1e-5, "{half_angle}");
 }
 
 #[test]

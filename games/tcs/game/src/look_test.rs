@@ -1,13 +1,23 @@
 //! A temporary scene for judging the retro look in 3D (feel question 1),
-//! until the greybox ship replaces it (Phase 1 item 8). Plain meshes, the
-//! real sea from the simulation, and a fixed camera; no ECS, no controller.
+//! until the greybox ship replaces it (Phase 1 item 8). The real sea from the
+//! simulation, a fixed camera, and a rolling box ship; no controller.
+//!
+//! The ship and camera are ECS entities (a ship root with one child per
+//! part), so the inspector shows and edits them live. The roll is a
+//! presentation stand-in for real ship motion, not sim state.
 
+use bevy_reflect::Reflect;
 use engine_assets::mesh::cuboid;
 use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
-use engine_core::math::{EulerRot, Mat4, Quat, Vec3};
+use engine_core::math::{Mat4, Quat, Vec3};
+use engine_ecs::{Entity, World};
 use engine_render_api::{
     Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot, Sky, Stars, Water,
+};
+use engine_scene::{
+    GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
+    insert_transform, record_previous_transforms, set_parent,
 };
 use serde::{Deserialize, Serialize};
 use tcs_sim::sea::SeaState;
@@ -60,16 +70,36 @@ impl Default for LookTestConfig {
     }
 }
 
-/// One mesh placed on the ship, in ship space.
-struct Part {
-    mesh: Handle<Mesh>,
-    offset: Vec3,
+/// Draws a mesh at the entity's world transform.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct MeshInstance {
+    pub mesh: Handle<Mesh>,
+}
+
+/// Rolls the entity side to side about its forward (Z) axis. A stand-in for
+/// real ship motion until the greybox samples the sea.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct Roll {
+    /// Peak angle.
+    pub degrees: f32,
+    /// Seconds per full roll.
+    pub period_secs: f32,
+}
+
+/// The camera's lens.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct Lens {
+    pub fov_degrees: f32,
+    /// How far the camera can see at all, in meters (beyond the fog).
+    pub view_distance: f32,
 }
 
 pub struct LookTest {
     config: LookTestConfig,
+    world: World,
+    propagation: TransformPropagation,
+    camera: Entity,
     meshes: Assets<Mesh>,
-    ship: Vec<Part>,
     sea_ramp: u8,
     sky_ramp: u8,
     star_ramp: u8,
@@ -84,37 +114,46 @@ impl LookTest {
         let ramp = |name: &str| look.ramp_id(name).unwrap_or(0);
         let color = |hex: &str| palette_index(look, hex);
 
+        let mut world = World::new();
         let mut meshes = Assets::new();
-        let mut part = |mesh: Mesh, offset: Vec3| Part {
-            mesh: meshes.insert(mesh),
-            offset,
-        };
-        let ship = vec![
-            part(
-                cuboid(Vec3::new(10.0, 6.0, 40.0), ramp("wood")),
-                Vec3::new(0.0, 1.0, 0.0),
-            ),
-            part(
-                cuboid(Vec3::new(8.0, 3.0, 9.0), ramp("canvas")),
-                Vec3::new(0.0, 5.5, 12.0),
-            ),
-            part(
-                cuboid(Vec3::new(0.8, 18.0, 0.8), ramp("wood")),
-                Vec3::new(0.0, 13.0, -4.0),
-            ),
-            part(
-                cuboid(Vec3::new(9.0, 0.5, 0.5), ramp("wood")),
-                Vec3::new(0.0, 15.0, -4.0),
-            ),
-            part(
-                cuboid(Vec3::new(0.6, 0.8, 0.6), ramp("lantern")),
-                Vec3::new(4.2, 5.2, -16.0),
-            ),
-            part(
-                cuboid(Vec3::new(1.2, 1.2, 1.2), ramp("iron")),
-                Vec3::new(-3.0, 4.6, -10.0),
-            ),
+
+        let camera = spawn(&mut world, "camera", camera_transform(&config));
+        world.insert(
+            camera,
+            Lens {
+                fov_degrees: config.fov_degrees,
+                view_distance: config.view_distance,
+            },
+        );
+
+        let ship = spawn(&mut world, "ship", Transform::IDENTITY);
+        world.insert(
+            ship,
+            Roll {
+                degrees: config.roll_degrees,
+                period_secs: config.roll_period_secs,
+            },
+        );
+        let parts = [
+            ("hull", (10.0, 6.0, 40.0), "wood", (0.0, 1.0, 0.0)),
+            ("cabin", (8.0, 3.0, 9.0), "canvas", (0.0, 5.5, 12.0)),
+            ("mast", (0.8, 18.0, 0.8), "wood", (0.0, 13.0, -4.0)),
+            ("yard", (9.0, 0.5, 0.5), "wood", (0.0, 15.0, -4.0)),
+            ("lantern", (0.6, 0.8, 0.6), "lantern", (4.2, 5.2, -16.0)),
+            ("crate", (1.2, 1.2, 1.2), "iron", (-3.0, 4.6, -10.0)),
         ];
+        for (name, size, material, offset) in parts {
+            let offset = Vec3::from(offset).as_dvec3();
+            let part = spawn(&mut world, name, Transform::from_translation(offset));
+            let mesh = meshes.insert(cuboid(Vec3::from(size), ramp(material)));
+            world.insert(part, MeshInstance { mesh });
+            set_parent(&mut world, part, ship).expect("freshly spawned entities");
+        }
+
+        let mut propagation = TransformPropagation::new();
+        propagation.run(&world);
+        record_previous_transforms(&world);
+
         Self {
             sea_ramp: ramp("sea"),
             sky_ramp: ramp("sky"),
@@ -122,8 +161,10 @@ impl LookTest {
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
             config,
+            world,
+            propagation,
+            camera,
             meshes,
-            ship,
         }
     }
 
@@ -131,20 +172,40 @@ impl LookTest {
         &self.meshes
     }
 
-    /// Fills the snapshot for sim time `t` seconds (interpolated) and the
-    /// current sea state.
-    pub fn extract(&self, t: f64, sea: &SeaState, snapshot: &mut RenderSnapshot) {
+    /// Advances the scene to sim time `t` seconds. Call once per sim tick.
+    pub fn tick(&mut self, t: f64) {
+        record_previous_transforms(&self.world);
+        for (_, (transform, roll)) in self.world.query::<(&mut Transform, &Roll)>().iter() {
+            let period = f64::from(roll.period_secs.max(0.1));
+            let phase = (t / period * std::f64::consts::TAU).sin() as f32;
+            transform.rotation = Quat::from_rotation_z(roll.degrees.to_radians() * phase);
+        }
+        self.propagation.run(&self.world);
+    }
+
+    /// Fills the snapshot. `alpha` blends between the last two ticks; `t`
+    /// is the matching (interpolated) sim time in seconds, for the sea and
+    /// stars; `sea` is the current sea state.
+    pub fn extract(&self, alpha: f32, t: f64, sea: &SeaState, snapshot: &mut RenderSnapshot) {
         let c = &self.config;
-        let eye = Vec3::from(c.camera_position);
-        let forward = (Vec3::from(c.camera_target) - eye).normalize_or(Vec3::NEG_Z);
-        let view = Mat4::look_to_rh(Vec3::ZERO, forward, Vec3::Y);
-        let (_, rotation, _) = view.inverse().to_scale_rotation_translation();
+        let at = |e: Entity| -> Option<GlobalTransform> {
+            let current = self.world.get::<GlobalTransform>(e)?;
+            let previous = self.world.get::<PreviousGlobalTransform>(e)?;
+            Some(current.interpolate_from(&previous.0, alpha))
+        };
+        let camera = at(self.camera).unwrap_or_default();
+        let lens = self.world.get::<Lens>(self.camera).map(|l| *l);
+        let lens = lens.unwrap_or(Lens {
+            fov_degrees: c.fov_degrees,
+            view_distance: c.view_distance,
+        });
+        let eye = camera.translation();
 
         snapshot.camera = Camera {
-            world_position: eye.as_dvec3(),
-            rotation,
-            fov_y: c.fov_degrees.to_radians(),
-            far: c.view_distance,
+            world_position: eye,
+            rotation: camera.rotation(),
+            fov_y: lens.fov_degrees.to_radians(),
+            far: lens.view_distance,
             ..Camera::default()
         };
         snapshot.lighting = Lighting {
@@ -161,7 +222,7 @@ impl LookTest {
         };
         snapshot.clear_color = self.sky_color;
         snapshot.water = Some(Water {
-            center: eye.as_dvec3(),
+            center: eye,
             waves: sea.waves,
             time: t,
             ramp: self.sea_ramp,
@@ -181,18 +242,38 @@ impl LookTest {
             }),
         });
 
-        // Camera-relative placement (D-004): subtract the eye position.
-        let period = f64::from(c.roll_period_secs.max(0.1));
-        let roll = c.roll_degrees.to_radians() * (t / period * std::f64::consts::TAU).sin() as f32;
-        let ship = Mat4::from_translation(-eye)
-            * Mat4::from_quat(Quat::from_euler(EulerRot::ZXY, roll, 0.0, 0.0));
-        for part in &self.ship {
+        // Camera-relative placement (D-004).
+        let mut draws = self
+            .world
+            .query::<(&MeshInstance, &GlobalTransform, &PreviousGlobalTransform)>();
+        for (_, (instance, current, previous)) in draws.iter() {
             snapshot.draws.push(DrawItem {
-                mesh: part.mesh,
-                model: ship * Mat4::from_translation(part.offset),
+                mesh: instance.mesh,
+                model: current
+                    .interpolate_from(&previous.0, alpha)
+                    .relative_matrix(eye),
             });
         }
     }
+}
+
+/// Spawns a named entity with a transform and the previous-tick transform
+/// used for interpolation.
+fn spawn(world: &mut World, name: &str, transform: Transform) -> Entity {
+    let e = world.spawn();
+    world.insert(e, Name::new(name));
+    insert_transform(world, e, transform);
+    world.insert(e, PreviousGlobalTransform(GlobalTransform(transform)));
+    e
+}
+
+/// The fixed camera: at `camera_position`, looking at `camera_target`.
+fn camera_transform(c: &LookTestConfig) -> Transform {
+    let eye = Vec3::from(c.camera_position);
+    let forward = (Vec3::from(c.camera_target) - eye).normalize_or(Vec3::NEG_Z);
+    let view = Mat4::look_to_rh(Vec3::ZERO, forward, Vec3::Y);
+    let (_, rotation, _) = view.inverse().to_scale_rotation_translation();
+    Transform::from_translation(eye.as_dvec3()).with_rotation(rotation)
 }
 
 /// Palette index of a `"rrggbb"` color, or 0 if it is not in the palette.
@@ -211,5 +292,44 @@ mod tests {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/look_test.ron");
         let _: LookTestConfig = engine_core::config::load_ron(&path).unwrap();
+    }
+
+    #[test]
+    fn scene_is_entities_and_the_roll_moves_the_parts() {
+        use engine_render_api::LookConfig;
+        use tcs_sim::sea::{SeaStates, SeaStatesConfig};
+
+        let look = Look::new(&LookConfig::fallback()).unwrap();
+        let mut scene = LookTest::new(LookTestConfig::default(), &look);
+        let seas = SeaStates::new(&SeaStatesConfig::default()).unwrap();
+        let sea = seas.initial();
+
+        // Camera, ship, and six parts, all named.
+        assert_eq!(scene.world.entity_count(), 8);
+        assert_eq!(scene.world.query::<&Name>().iter().count(), 8);
+
+        let mut snapshot = RenderSnapshot::default();
+        let hull_corner = |snapshot: &RenderSnapshot| {
+            snapshot.draws[0]
+                .model
+                .transform_point3(Vec3::new(5.0, 3.0, 0.0))
+        };
+        scene.extract(1.0, 0.0, sea, &mut snapshot);
+        assert_eq!(snapshot.draws.len(), 6);
+        let at_rest = hull_corner(&snapshot);
+
+        // A quarter roll period later the ship is at its peak angle.
+        scene.tick(f64::from(LookTestConfig::default().roll_period_secs) / 4.0);
+        snapshot.clear();
+        scene.extract(1.0, 0.0, sea, &mut snapshot);
+        let rolled = hull_corner(&snapshot);
+        assert!(at_rest.distance(rolled) > 0.5, "{at_rest} vs {rolled}");
+
+        // Halfway between the ticks is halfway along the arc.
+        snapshot.clear();
+        scene.extract(0.5, 0.0, sea, &mut snapshot);
+        let half = hull_corner(&snapshot);
+        let (d0, d1) = (at_rest.distance(half), rolled.distance(half));
+        assert!((d0 - d1).abs() < 0.05, "{d0} vs {d1}");
     }
 }

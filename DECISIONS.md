@@ -259,3 +259,17 @@ All thresholds and rates are in `config/app.ron` (`timestep.fallback`); `mode: N
 ### D-055: Tick-rate governor ignores single stalls (2026-10-06)
 **Problem (found by the live-switch test):** D-045's governor fell back to 30 Hz the moment any frame dropped time, so one render-path switch (a ~0.9 s hitch) dropped the game to 30 Hz until a 10 s calm window passed.
 **Decision:** dropped time is counted per frame within the governor's window; the governor falls back only if at least `min_dropped_frames` (default 2) frames in one window dropped time, or sim load is too high. A genuinely slow device drops time every frame and still falls back. The app also restarts its frame clock after stalls it causes itself (render path switches), so they produce no catch-up ticks. Verified: switching paths live stays at 60 ticks/s in debug and release.
+
+### D-056: Inspector approach (2026-10-06)
+**Decision (Wayne):** For item 7:
+- **Scene content:** the look-test scene moves into an `engine-ecs` `World` (ship root, one child per part, a camera entity), so the inspector has real, live entities now; the greybox (item 8) builds on that World.
+- **Input:** `engine-platform` gets a raw window-event pass-through behind an `inspector` feature, used only by `engine-inspector` with `egui-winit`. winit types still don't reach any other crate.
+- **Edits:** the inspector writes component values straight into the World. This is a developer-only exception to D-043 (the sim as the only writer), compiled only with the inspector feature. A host-authoritative "debug command" path can come later if multiplayer ever happens.
+- **Build flag:** a default-on `dev-tools` feature on the game includes the inspector and the counting allocator; shipping builds use `--no-default-features`, and CI checks that build. **F1** toggles the inspector.
+**Versions:** `egui` / `egui-wgpu` / `egui-winit` 0.36.2 (MIT OR Apache-2.0) match our `wgpu` 30 and `winit` 0.30.13 exactly.
+
+### D-057: Reflecting handles; render interpolation of entities (2026-10-06)
+**Decision:** `Handle<T>` reflects as an **opaque value** (`#[reflect(opaque)]`: shown by its `Debug` text, cloned whole), so components can hold asset handles and stay inspectable. `engine-core` now depends on `bevy_reflect` (no GPU or platform code; D-025's glam pin already matches), and asset types derive `TypePath` (`Mesh` does).
+`engine-scene` adds `Name` (a label for the scene tree) and `PreviousGlobalTransform` with `record_previous_transforms` (call at the start of each tick) and `GlobalTransform::interpolate_from(previous, alpha)`. Rendering draws entities `alpha` of the way from the previous tick to the latest (one tick of latency), which keeps motion smooth at 30 Hz. Sea and sky time use the same moment (`elapsed - (1 - alpha) * dt`), so a floating ship will not drift a tick off its waves.
+**Look-test port:** `MeshInstance`, `Roll`, and `Lens` are components in `tcs-game` for now. When the testbed (item 9) needs to draw meshes too, `MeshInstance` and the extraction loop move into the engine.
+**Open for item 8:** `tcs-sim` may depend only on `engine-core` and `engine-ecs`, so it cannot use `engine-scene` transforms. The greybox's ship motion and player positions are sim state (D-043); either `tcs-sim` is allowed `engine-scene` (it is headless-safe) or the sim keeps its own pose types and the game mirrors them into the scene. To decide with Wayne when item 8 starts.

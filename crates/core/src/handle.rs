@@ -5,12 +5,20 @@
 //! list). The type parameter stops a mesh handle from being used where a
 //! texture handle is expected. The generation makes stale handles detectable
 //! after a slot is freed and reused.
+//!
+//! Handles reflect as opaque values, so a component can hold one and still
+//! show in the inspector (as its `Debug` text). `T` must implement
+//! `TypePath`; asset types derive it.
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
+use bevy_reflect::Reflect;
+
 /// A typed, generational reference to a `T`.
+#[derive(Reflect)]
+#[reflect(opaque, Clone, Debug, PartialEq, Hash)]
 pub struct Handle<T> {
     index: u32,
     generation: u32,
@@ -192,6 +200,20 @@ mod tests {
         let c = alloc.allocate();
         alloc.free(b);
         assert_eq!(alloc.iter().collect::<Vec<_>>(), vec![a, c]);
+    }
+
+    #[test]
+    fn handle_reflects_as_opaque_value() {
+        use bevy_reflect::{FromReflect, ReflectRef, TypePath};
+
+        #[derive(TypePath)]
+        struct Asset;
+
+        let h = Handle::<Asset>::from_raw(3, 7);
+        let r: &dyn bevy_reflect::PartialReflect = &h;
+        assert!(matches!(r.reflect_ref(), ReflectRef::Opaque(_)));
+        assert_eq!(Handle::<Asset>::from_reflect(r), Some(h));
+        assert_eq!(format!("{r:?}"), "Handle<Asset>(3v7)");
     }
 
     #[test]

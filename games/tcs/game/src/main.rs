@@ -35,12 +35,15 @@ impl Tcs {
 impl Game for Tcs {
     fn tick(&mut self, dt: f64, _input: &InputState) {
         self.sim.tick(dt);
+        self.scene.tick(self.sim.elapsed_seconds());
         self.last_dt = dt;
     }
 
     fn extract(&mut self, alpha: f32, snapshot: &mut RenderSnapshot) {
-        let t = self.sim.elapsed_seconds() + f64::from(alpha) * self.last_dt;
-        self.scene.extract(t, self.sim.sea(), snapshot);
+        // Entities are drawn `alpha` of the way from the previous tick to the
+        // latest one, so the sea and sky use that same moment.
+        let t = self.sim.elapsed_seconds() - f64::from(1.0 - alpha) * self.last_dt;
+        self.scene.extract(alpha, t, self.sim.sea(), snapshot);
     }
 
     fn meshes(&self) -> &Assets<Mesh> {
