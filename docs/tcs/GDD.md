@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
 > **Status:** Pre-production (design direction set; engine and greybox in progress)  
-> **Version:** 0.2  
+> **Version:** 0.3  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -15,6 +15,7 @@
 |---|---|
 | 0.1 | Initial concept: premise, pillars, systems, creatures, tone, progression. |
 | 0.2 | Added presentation direction (retro low-poly), ship layout and ship motion as a core system, VHS-style cameras, voyage length, comfort options, platform and scope notes. Replaced the "custom engine" section with technology direction (a reusable engine built alongside the game). Replaced the prototype section with a phased development plan. Updated open questions. |
+| 0.3 | Removed money, economy, and ship upgrades. Progression is now endless deliveries of rising difficulty (more dangerous routes, an aging ship, more enemies); a failed delivery is retried. Added the pre-rendered intro and arrival videos, and the rule that no land is ever visible. Added atmosphere direction (dark, open distance, variable fog, storms visible on the horizon, dark spruce ship). Added the Raspberry Pi Zero stress target. Updated open questions. |
 
 ---
 
@@ -23,6 +24,8 @@
 **The Cursed Sea** is a strategy-focused first-person game about operating a cargo ship across a dangerous, supernatural sea.
 
 The player is a single crew member responsible for an entire shipment. Each journey generally takes one night. The player must keep the ship operating, protect the cargo, manage resources, react to weather, and deal with supernatural problems.
+
+The nights never end. Each delivery is harder than the last, and the only goal is to keep delivering.
 
 The game takes inspiration from the **gameplay structure** of games such as FNAF—monitoring threats, managing limited attention/resources, and surviving a dangerous period—but is **not a FNAF fan game**.
 
@@ -137,14 +140,14 @@ They are responsible for the entire night voyage.
 
 Their job is to:
 
-1. Receive/load a shipment.
+1. Set off from shore with a shipment.
 2. Operate the ship.
 3. Maintain the ship.
 4. Protect the cargo.
 5. Cross the Cursed Sea.
 6. Deal with threats and environmental problems.
-7. Deliver the shipment.
-8. Return/continue to the next assignment.
+7. Deliver enough of the shipment intact.
+8. Continue to the next, harder delivery.
 
 The player is not an elite soldier, pirate, or supernatural hunter.
 
@@ -155,11 +158,9 @@ They are essentially a worker who has been given an unusually dangerous job.
 ## 5. Core Gameplay Loop
 
 ```text
-Receive Shipment
+Intro video: setting off from shore (pre-rendered)
       ↓
-Load / Check Cargo
-      ↓
-Depart Dock
+Out at sea (no land in sight)
       ↓
 Set Course / Autopilot
       ↓
@@ -173,20 +174,36 @@ Manage Weather / Sea Conditions
       ↓
 Protect Cargo
       ↓
-Arrive at Destination
+Arrival video (pre-rendered)
       ↓
-Deliver Shipment
+Delivery report: packages intact vs. packages required
       ↓
-Get Paid / Prepare for Next Voyage
+Passed → next delivery (harder)   |   Failed → retry the same delivery
 ```
 
 The player should be balancing several systems simultaneously rather than completing a linear sequence of tasks.
+
+**No land is ever visible during play.** The shore appears only in the intro video, and the destination only in the arrival video. Out at sea, there is only the sea.
 
 ### 5.1 Voyage Length
 
 A typical voyage is intended to last about **14 to 18 minutes** of real time.
 
 This is a working target, not a fixed rule. The length is a tunable value, to be adjusted once a full voyage can be played. Event spacing, the night clock, and pacing all derive from it.
+
+Every delivery is the same length of night; difficulty never comes from making nights longer.
+
+### 5.2 Endless Deliveries
+
+The game is a sequence of deliveries that never ends, like nights in FNaF that keep going and keep getting harder.
+
+- **Passing a delivery:** arrive with at least the required number of packages intact. The required number is shown before setting off.
+- **Failing a delivery:** arriving with too few intact packages means retrying the same delivery. Progress is never lost; difficulty only rises after a success.
+- **What stays the same:** the ship, the kinds of threats, and the length of the night.
+- **What changes:** each delivery is different, and harder, for three reasons:
+  1. **More dangerous routes:** worse weather, rougher seas, more hazardous waters.
+  2. **An aging ship:** the same ship gets older each delivery, so systems break down more often.
+  3. **More enemies:** more skeletons, and more frequent supernatural trouble.
 
 ---
 
@@ -259,7 +276,7 @@ Possible gameplay hooks:
 
 - Static increases during storms or when the boiler is under stress.
 - A feed can cut out if a skeleton damages the camera.
-- Upgraded cameras give a cleaner picture.
+- As the ship ages over the deliveries, feeds degrade and drop out more often.
 
 **Fairness rule:** degraded feeds cost the player *detail*, never *information*. A threat's silhouette and motion should always remain readable.
 
@@ -300,7 +317,7 @@ Cargo can potentially be:
 - Destroyed
 - Successfully delivered
 
-The player is rewarded for successfully delivering the shipment.
+Delivering at least the required number of intact packages lets the player move on to the next delivery (see 5.2). There is no payment.
 
 ---
 
@@ -465,6 +482,8 @@ Potential effects:
 - More dangerous deck movement
 - More static on camera feeds
 
+**Storms are visible before they arrive.** A coming storm appears in the distance on the horizon, giving the player time to prepare. Distant storms are drawn with very low detail (heavily LOD'd) and become more detailed as they approach.
+
 Storms should not simply be scripted jumpscare events.
 
 They should change how the player operates the ship.
@@ -522,6 +541,8 @@ This is intentionally absurd and is not treated as an important mystery.
 
 # 13. Example Introduction
 
+This conversation takes place on shore, in the pre-rendered intro video.
+
 The player's employer should be unusually calm about the dangers of the Cursed Sea.
 
 The conversation establishes the game's tone without making the supernatural elements seem mysterious.
@@ -556,7 +577,7 @@ The employer does not behave as though any of this is unusual.
 
 # 14. Example Delivery Scene
 
-After completing a voyage, the player arrives at the destination.
+After completing a voyage, the player arrives at the destination. This scene is part of the pre-rendered arrival video, not gameplay.
 
 > **Player:** "Here is your shipment of medicine."
 >
@@ -604,68 +625,44 @@ The supernatural elements interrupt that routine.
 
 # 16. Progression
 
-Each successful shipment can introduce new challenges.
+Progression is the endless sequence of deliveries described in 5.2. Each passed delivery leads to a harder one; a failed delivery is retried.
 
-Possible progression:
+Difficulty rises from three sources, all of them in the world rather than in the player's equipment:
 
-### Early Voyages
+1. **Routes:** each delivery takes a more dangerous route: stronger and more frequent storms, rougher sea states, more hazardous waters.
+2. **Ship age:** the same ship gets older with every delivery. Boiler problems, leaks, camera dropouts, and other breakdowns happen more often.
+3. **Enemies:** more skeletons, and more frequent visits from Jerry and other supernatural trouble.
+
+A rough shape of the curve:
+
+### Early Deliveries
 - Basic ship operation
-- Boiler maintenance
-- Simple cargo
-- Small number of skeletons
-- Basic weather
+- Occasional boiler problems
+- A few skeletons
+- Mostly calm or moderate seas
 - Introduction to Jerry
 
-### Mid Game
-- More complicated routes
-- Larger shipments
-- Stronger storms
+### Mid Deliveries
+- Stormier routes
+- Breakdowns overlapping with threats
 - More skeleton activity
-- More ship maintenance
-- More difficult decisions
+- Harder decisions about leaving the bridge
 
-### Later Game
-- Multiple simultaneous problems
-- More dangerous weather
-- More demanding cargo
-- More complex routes
-- New supernatural phenomena
-- Greater financial consequences
+### Late Deliveries
+- Several problems at once, most of the night
+- Severe storms and rough seas
+- An unreliable old ship
+- Frequent supernatural threats
 
 Progression should primarily increase **decision complexity**, not simply enemy health or enemy count.
 
 ---
 
-# 17. Money and Upgrades
+# 17. No Economy or Upgrades
 
-Successful deliveries provide income.
+TCS has **no money, no shop, and no upgrades**. The ship and equipment stay the same; only the conditions get worse. Success is measured purely by delivering enough packages intact to continue.
 
-Money can be used to improve the ship and equipment.
-
-Possible upgrades:
-
-### Ship
-- Better boiler
-- Better cooling
-- Stronger hull
-- Larger cargo capacity
-- Improved handling
-
-### Equipment
-- Better cameras (cleaner VHS picture, fewer dropouts)
-- Better lighting
-- Improved repair tools
-- Better navigation equipment
-
-### Weapons
-- Better flintlock
-- Better musket
-- Improved reload speed
-- Increased ammunition capacity
-
-Upgrades should provide convenience, reliability, or new strategic options rather than simply making the player unbeatable.
-
-A pick-one-of-several upgrade screen between voyages is a possible presentation (inspired by the stylization of Vampire Survivors, not its horde gameplay).
+This keeps every delivery about the same question: can you keep this ship together tonight?
 
 ---
 
@@ -688,6 +685,14 @@ These two are references for the **look only**. They do not describe how the gam
 - **Deliberate imperfections only.** Accidental shimmer, smooth high-resolution elements, or mixed pixel sizes count as bugs, not style.
 
 Because the style does much of the visual work, development effort can go into making the *systems* great rather than chasing graphical fidelity.
+
+**Atmosphere direction:**
+
+- **Dark overall.** It is night on a cursed sea; the palette leans dark.
+- **Open in the distance.** On clear nights the player can see a long way, out to an open horizon. Visibility is part of the weather: sometimes it is foggy, sometimes it is clear.
+- **Storms on the horizon.** Approaching storms are visible far away, drawn with very low detail, and gain detail as they close in (see section 10).
+- **No land in sight.** Only sea and sky during play (see section 5).
+- **The ship** is a big pirate ship repurposed as a cargo vessel, in a **dark, spruce-like wood**.
 
 **Readability comes first.** Threats, cargo state, and ship status must stay legible in darkness, fog, and storms. Jerry's fire should read clearly as a glow against fog.
 
@@ -743,6 +748,7 @@ TCS began as a small, non-commercial project, with a small Steam release as the 
 - **Desktop first.** Windows, Linux, and macOS are the target platforms. Phone or touch support is possible later but is not a current goal.
 - **Built to commercial standards.** If TCS becomes a real commercial product, the game and its engine should already be solid enough to ship.
 - **Single-player** is assumed for now, though this has not been formally decided.
+- **Stress target: the original Raspberry Pi Zero (2015).** The simulation must hold a steady tick rate there, headless (no rendering), as a stand-in for heavily thermal-throttled devices such as phones. Going from the end of the intro video to being out at sea must take about 10 seconds on its slow microSD storage, with assets loading in stages (the ship first, then details, then enemies). Technical detail is in the engine handoff.
 
 ---
 
@@ -779,8 +785,8 @@ Contents: a boxy 3-deck ship, an ocean driven by waves, ship sway, a first-perso
 ### 22.3 First Playable Voyage
 Once the feel questions are answered, the first full voyage adds the original prototype contents:
 
-- One small ship
-- One cargo shipment with simple tracking
+- The ship (a big repurposed pirate ship)
+- One cargo shipment with simple tracking (packages intact vs. required)
 - One working camera (VHS-style)
 - One boiler problem
 - One skeleton
@@ -788,7 +794,8 @@ Once the feel questions are answered, the first full voyage adds the original pr
 - One storm
 - One basic Jerry encounter
 - A night clock
-- One destination
+- Placeholder intro and arrival (no land in sight during play)
+- The delivery report, with retry on failure
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
 
@@ -800,7 +807,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 4. **Jerry encounter:** glow in the fog, lights-off response.
 5. **Lighting pass:** per-light lighting and consistent creature lighting.
 6. **Audio pass.**
-7. **Economy and upgrades:** destinations, deliveries, upgrades, and a Steam-ready build.
+7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), retry on failure, intro and arrival videos, and a Steam-ready build.
 
 ---
 
@@ -822,6 +829,8 @@ Once the feel questions are answered, the first full voyage adds the original pr
 14. **Ship motion is a feature with an off switch.** It shapes gameplay, and it must be adjustable for comfort.
 15. **Degraded information costs detail, never fairness.** Threats stay readable even through static, fog, and darkness.
 16. **Travel time on the ship is a real cost.** Walking between stations is part of the strategy.
+17. **The world gets harder; the player does not get stronger.** No money, no upgrades. Progress means surviving the next delivery.
+18. **The sea is all there is.** No land is ever in sight during play.
 
 ---
 
@@ -840,13 +849,18 @@ These are intentionally undecided and should be resolved during development.
 - Exact storm mechanics beyond sea-state-driven motion
 - Skeleton types and behaviors
 - Jerry's exact visual design and detection behavior
-- Number of voyages
-- Upgrade system details
+- How many packages each delivery requires, and how that scales
+- How routes differ from one delivery to the next
+- How ship aging works (what breaks, how much more often)
+- How the difficulty curve scales over many deliveries
 
 **World and story**
 - Story and lore depth
-- Whether the game has a defined ending
 - Additional supernatural creatures
+
+**Videos**
+- How the intro and arrival videos are made and played (see the engine handoff)
+- Whether every delivery has its own intro and arrival, or they are shared
 
 **Presentation and audio**
 - Final palette and art direction details
@@ -859,6 +873,8 @@ These are intentionally undecided and should be resolved during development.
 - Phone/touch support (possible later, not a current goal)
 
 **Resolved since 0.1:** perspective (first-person), art direction (retro low-poly, Doom + Vampire Survivors stylization), engine direction (custom, Rust, reusable), ship structure (continuous multi-deck, real floors), ship motion (vital, procedural), camera style (VHS-like), audio direction (real sounds), voyage length target, and platform direction (desktop first).
+
+**Resolved in 0.3:** no economy or upgrades; endless deliveries with rising difficulty from routes, ship age, and enemies; failure means retrying the delivery; the game has no defined ending; intro and arrival are pre-rendered videos; no land is visible during play; atmosphere direction (dark, open distance, variable fog, distant storms, dark spruce ship); Raspberry Pi Zero stress target.
 
 ---
 

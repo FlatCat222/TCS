@@ -171,6 +171,7 @@ Do not build full streaming in Phase 1. Do make these choices in Phase 0 and rec
 - **World-position precision:** use a scheme that supports large worlds (for example, chunk coordinates plus f32 local offsets, or f64 world positions). TCS needs very little, but the choice must not be f32-global by accident.
 - **Spatial structure hook:** the scene crate exposes a place to plug in spatial partitioning (grid or BVH) later without changing how games query entities.
 - **Async asset loading** is in the asset system's design from the start, even if Phase 1 loads synchronously.
+- **Staged loading.** Loading into play happens in priority stages (for TCS: the ship first, then details, then enemies), so the player is out at sea quickly and the rest streams in behind. See section 13 for the load-time target.
 - **Level-of-detail** fields exist on mesh assets, even if unused.
 
 ---
@@ -229,7 +230,7 @@ Deliver, in roughly this order:
 
 **Build exactly this:**
 - **Greybox ship:** about 3 decks of boxes, corridors, a few rooms (stand-ins for bridge, boiler room, cargo hold), and **ladders or stairs** between decks. Real geometry, no fading between floors.
-- **Ocean:** coarse displaced grid, flat shaded, banded fog, plus sky and horizon.
+- **Ocean:** coarse displaced grid, flat shaded, banded fog, plus sky and horizon. On clear nights the sea stays visible out to an open horizon (GDD 18.1), so the ocean must reach the horizon cheaply (for example coarser rings farther out). Fog distance is part of each sea state. No land anywhere.
 - **First-person controller:** mouse look, WASD, run, gamepad support, capsule collision against box colliders **in ship-local space**.
 - **Sway:** the shared wave function (below), with ship pitch, roll, and heave from 4-point sampling. The camera and player inherit a *reduced* portion of the tilt. Roll nudges the player sideways, large waves can cause a small stumble.
 - **Comfort slider (0 to 100%)** scaling camera tilt, bob, and stumble.
@@ -246,13 +247,13 @@ Deliver, in roughly this order:
 
 ## 11. TCS Later Milestones (context only)
 
-- **M2:** `sim` systems: night clock, boiler (one problem type), cargo tracking, plus a headless voyage runner in `tools`.
+- **M2:** `sim` systems: night clock, boiler (one problem type), cargo tracking, plus a headless voyage runner in `tools`. The runner is also the Raspberry Pi Zero stress test (section 13).
 - **M3:** one skeleton (about 500 tris, chunky keyframed animation, climbs the hull with droplet particles), one weapon, limited ammo.
 - **M4:** VHS-style camera feed (low resolution, low fps, static; threat silhouettes always readable).
 - **M5:** Jerry encounter (orange glow visible in fog, lights-off response).
 - **M6:** baked lighting (per-light vertex data mixed by on/off state) and a light-probe grid for creatures, with optional live lighting on high-end settings.
 - **M7:** audio (real recorded-style sound, creaking, steam, distant thuds).
-- **M8:** economy, upgrades, destinations, Steam integration.
+- **M8:** endless deliveries (difficulty from routes, ship age, and enemies; retry on failure; no economy or upgrades, per GDD 0.3), intro and arrival video playback, Steam integration.
 
 ---
 
@@ -278,6 +279,14 @@ These are **starting targets based on estimates, not measurements.** Phase 1 mea
 - **GPU path:** Intel UHD 630 integrated graphics, 8 GB RAM.
 - **Software path (Phase 2):** an older dual-core CPU with no usable GPU, 4 GB RAM class.
 - **Minimum system RAM target:** 2 GB.
+
+### Stress target: Raspberry Pi Zero (2015)
+Single-core 1 GHz ARMv6 (ARM1176, no NEON), 512 MB RAM, slow microSD storage, VideoCore IV GPU (OpenGL ES 2.0 only). It stands in for heavily thermal-throttled devices such as phones. "Runs" here means:
+- **Headless simulation at a steady tick rate.** The TCS sim (through the headless voyage runner, M2) holds its fixed tick rate for a whole voyage with no dropped time. No rendering is required on this device. (The wgpu GPU path cannot run on it, since wgpu's GL backend needs OpenGL ES 3.0. A future `render-soft` could, but it is not part of this target.)
+- **Fits in memory** alongside the operating system.
+- **Loads in about 10 seconds:** from the end of the intro video to being out at sea, on this device's storage, using staged loading (section 8). This shapes the asset format: few large reads (a packed archive) rather than many small files, and compact data.
+
+Concrete numbers for these targets are recorded in `DECISIONS.md` and refined when the voyage runner exists.
 
 ### Frame budgets (retro path, 320x180, 60 fps = 16.6 ms per frame)
 - GPU time: **4 ms or less** on the UHD 630.

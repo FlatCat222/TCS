@@ -162,3 +162,22 @@ All criteria from handoff section 9 met:
 
 ### D-035: Upscale rules and the render boundary (2026-10-05)
 **Decision:** The frame shows at the largest integer scale that fits, centered and letterboxed; when the window is smaller than the frame, scale 1, cropped around the center. Internal resolution is clamped to 640x360. `RenderSnapshot` holds a camera (rotation, projection, world position for reference), camera-relative draw items (`Handle<Mesh>` plus `Mat4`), lighting (ambient plus one directional), fog (start, end, palette index), and a clear color; it is reused each frame. The `Renderer` trait exposes named render paths with live `set_path`, `set_look`, `set_internal_resolution`, and `render(snapshot, meshes)`. It is a first version, to be refined when `render-wgpu` implements it.
+
+### D-036: Game structure changes in GDD 0.3 (2026-10-05)
+**Decision (Wayne):** No money, economy, or upgrades. Progression is an endless sequence of deliveries; passing needs at least X packages intact, failing means retrying the same delivery. Difficulty rises from more dangerous routes, an aging ship that breaks down more, and more enemies; the ship, threat types, and night length stay the same. The game opens with a pre-rendered intro on shore and each delivery ends with a pre-rendered arrival video. No land is ever visible during play. Handoff milestone M8 is rewritten to match.
+**Engine impact:** none on Phase 1. Later: a delivery/difficulty model in `tcs-sim`, and video playback (D-038).
+
+### D-037: Raspberry Pi Zero stress target (2026-10-05)
+**Decision (Wayne):** The original Pi Zero (2015) is a stress target standing in for thermal-throttled devices (handoff section 13). Starting numbers, to refine once the headless voyage runner exists (M2):
+- **Tick:** the headless voyage runner holds 60 Hz for a full voyage with zero dropped time; average tick at most 8 ms and worst tick at most 16 ms on the Pi Zero.
+- **Memory:** the headless runner's process stays at or under 64 MB resident.
+- **Load:** from the end of the intro video to out at sea and controllable in at most 10 s on Pi Zero microSD storage, reading the same packed asset data the full game uses; later stages (details, enemies) may stream in afterwards.
+**Implications:** the sim must be fast as plain single-threaded scalar code (no NEON, one core); `rayon`/the job interface must degrade to one thread; assets ship as a packed archive with few large reads; a CI job will cross-compile `tcs-sim` for `arm-unknown-linux-gnueabihf` (added with the next code PR). Rendering on the Pi Zero is not required (the wgpu GL backend needs OpenGL ES 3.0; the Pi Zero has 2.0).
+
+### D-038: Video playback approach (2026-10-05, proposal, not yet decided)
+**Proposal:** Play intro and arrival videos as engine-native, low-resolution, palette-indexed frame sequences (same 320x180 look, compressed per frame), instead of decoding a standard video codec. Tiny files, no codec dependency or licensing questions, cheap enough for a Pi Zero, and the look matches the game exactly.
+**Decide at:** milestone M8, together with how the videos are produced.
+
+### D-039: Atmosphere direction and palette follow-up (2026-10-05)
+**Direction (Wayne):** dark overall; long view distance to an open horizon on clear nights; fog that varies with weather; storms visible on the horizon before they arrive, drawn with heavy LOD; the ship in a dark, spruce-like wood. Recorded in GDD 18.1 and section 10.
+**Follow-up:** palette and ramp changes (darker sea and sky, a dark spruce ramp for the hull, fog colors per sea state) will be made once the greybox renders in 3D, so they can be judged in-game rather than from swatches. Fog distance and color become per-sea-state values in config.
