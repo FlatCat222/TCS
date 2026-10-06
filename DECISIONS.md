@@ -151,4 +151,14 @@ All criteria from handoff section 9 met:
 ### D-033: Mesh vertex format (2026-10-05)
 **Decision:** 16-byte vertices: position `u16`x3 quantized within the mesh AABB (plus 2 bytes padding), normal `i8`x4 snorm, color RGBA8. Indices are `u16` (at most 65,536 vertices per mesh). Flat-shaded shapes duplicate vertices per face so each carries its face normal. The ocean grid shares vertices; it is displaced on the GPU and flat-shaded there. `Mesh::lods` exists but is unused (handoff 8). `Vertex` derives `bytemuck::Pod` (bytemuck: Zlib/MIT/Apache) for direct upload.
 **Why:** Handoff section 13 asks for quantized positions, packed colors, and packed normals. This is half the size of an `f32` position + normal + color vertex. On a 50 m ship the quantization step is under 1 mm.
-**Revisit:** When the render-api look definition lands (next item), colors may become palette ramp indices instead of RGBA.
+**Update:** Superseded for color by D-034: vertices store a ramp index plus 3 reserved bytes instead of RGBA.
+
+### D-034: The retro look: material ramps and a TCS placeholder palette (2026-10-05)
+**Decision:** Doom-style material ramps. Vertices store a ramp index (replacing the RGBA color in D-033; still 16 bytes). Per pixel: light level → step along the ramp (dithered rounding), then banded fog shown as an ordered-dither density between the lit color and the fog color. Every output is a palette index. Emissive ramps (lantern, fire) ignore lighting. The algorithm is specified in `crates/render-api/src/look.rs`, whose CPU functions are the reference that GPU shaders and a future software renderer must match.
+`config/look.ron` holds an original 32-color placeholder palette for TCS and 11 ramps (sea, foam, sky, wood, canvas, iron, bone, lantern, fire, signal red, signal green). Colors are hex strings; ramps list palette colors brightest first, and `Look::new` rejects any mistake (unknown color, duplicate, empty ramp, bad dither size). Defaults: 4x4 Bayer, full dither strength, 4 fog bands.
+**Why:** Every pixel is a deliberate color from the right material family, banding falls out of the ramp steps, and the CPU reference makes software/GPU parity testable.
+**Approved by:** Wayne (color model and palette approach).
+**Revisit:** Jerry's glow through fog (M5) may need emissive ramps to resist fog.
+
+### D-035: Upscale rules and the render boundary (2026-10-05)
+**Decision:** The frame shows at the largest integer scale that fits, centered and letterboxed; when the window is smaller than the frame, scale 1, cropped around the center. Internal resolution is clamped to 640x360. `RenderSnapshot` holds a camera (rotation, projection, world position for reference), camera-relative draw items (`Handle<Mesh>` plus `Mat4`), lighting (ambient plus one directional), fog (start, end, palette index), and a clear color; it is reused each frame. The `Renderer` trait exposes named render paths with live `set_path`, `set_look`, `set_internal_resolution`, and `render(snapshot, meshes)`. It is a first version, to be refined when `render-wgpu` implements it.

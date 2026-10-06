@@ -1,0 +1,34 @@
+// The retro look: one fixed palette and the light-to-dark ramps built from it.
+// Placeholder palette for TCS (DECISIONS.md D-034), to be art-directed later.
+//
+// - `palette`: up to 256 colors as "rrggbb" hex. Order does not matter.
+// - `ramps`: material families. `colors` run from brightest (fully lit) to
+//   darkest; every entry must be a palette color. Meshes refer to ramps by
+//   position in this list, so append new ramps rather than reordering.
+// - `emissive`: the ramp ignores lighting (always drawn at its first color).
+// - `dither`: ordered (Bayer) dithering at band edges. `matrix_size` is 2, 4,
+//   or 8. `strength` 0 gives hard bands, 1 full dithering.
+// - `fog_bands`: how many discrete fog densities between clear and full fog.
+(
+    palette: [
+        "0b0c10", "141a26", "1d2b3f", "27405a", "355a73", "4a7a8c", "b7d0c8", "1f3d26",
+        "3c8a4a", "2a1c14", "3f2a1d", "5a3c26", "7a5433", "9c7044", "6b5a42", "8f7a58",
+        "b8a27a", "d8c79c", "2b2e33", "44484f", "62666d", "868a8f", "5c3a12", "9a5d17",
+        "d89a2b", "f4d36b", "7a1f0e", "c2401a", "f07a24", "ffc15e", "e8e0cc", "b3262e",
+    ],
+    ramps: [
+        (name: "sea",          colors: ["4a7a8c", "355a73", "27405a", "1d2b3f", "141a26", "0b0c10"]),
+        (name: "foam",         colors: ["b7d0c8", "4a7a8c", "355a73", "27405a", "1d2b3f", "0b0c10"]),
+        (name: "sky",          colors: ["355a73", "27405a", "1d2b3f", "141a26", "0b0c10"]),
+        (name: "wood",         colors: ["9c7044", "7a5433", "5a3c26", "3f2a1d", "2a1c14", "0b0c10"]),
+        (name: "canvas",       colors: ["d8c79c", "b8a27a", "8f7a58", "6b5a42", "3f2a1d", "2a1c14", "0b0c10"]),
+        (name: "iron",         colors: ["868a8f", "62666d", "44484f", "2b2e33", "141a26", "0b0c10"]),
+        (name: "bone",         colors: ["e8e0cc", "b8a27a", "868a8f", "62666d", "44484f", "2b2e33", "0b0c10"]),
+        (name: "lantern",      colors: ["f4d36b", "d89a2b", "9a5d17", "5c3a12", "2a1c14", "0b0c10"], emissive: true),
+        (name: "fire",         colors: ["ffc15e", "f07a24", "c2401a", "7a1f0e", "2a1c14", "0b0c10"], emissive: true),
+        (name: "signal_red",   colors: ["b3262e", "7a1f0e", "2a1c14", "0b0c10"]),
+        (name: "signal_green", colors: ["3c8a4a", "1f3d26", "141a26", "0b0c10"]),
+    ],
+    dither: (matrix_size: 4, strength: 1.0),
+    fog_bands: 4,
+)

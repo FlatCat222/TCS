@@ -531,7 +531,10 @@ dependencies = [
 name = "engine-render-api"
 version = "0.1.0"
 dependencies = [
+ "engine-assets",
  "engine-core",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

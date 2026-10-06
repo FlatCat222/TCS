@@ -17,7 +17,7 @@ One Cargo workspace at the repo root. Package names carry an `engine-` prefix (D
 | `crates/ecs` | `engine-ecs` | Built (Phase 1) | Own ECS |
 | `crates/scene` | `engine-scene` | Built (Phase 1) | Transform hierarchy, spatial structures |
 | `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed handles, loaders, versioned formats (CPU only) |
-| `crates/render-api` | `engine-render-api` | Empty until Phase 1 | `RenderSnapshot`, `Renderer` trait, look definition |
+| `crates/render-api` | `engine-render-api` | Built (Phase 1) | `RenderSnapshot`, `Renderer` trait, look definition |
 | `crates/render-wgpu` | `engine-render-wgpu` | Empty until Phase 1 | wgpu renderer and render paths |
 | `crates/presentation` | `engine-presentation` | Empty until Phase 1 | Integer-scaled blit to the window |
 | `crates/inspector` | `engine-inspector` | Empty until Phase 1 | egui explorer |
@@ -125,3 +125,12 @@ CPU-side asset data only (no GPU types).
 - `Assets<T>`: typed generational handles; `insert`, `get`, `remove` (unload), and async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
 - `mesh`: 16-byte `Vertex` (quantized `u16` position, `i8` normal, RGBA8 color), `u16` indices, `Aabb` bounds, unused `lods` (D-033). `MeshBuilder` (flat triangles and quads), `cuboid`, and `grid` (shared vertices, for the ocean).
 - `format`: versioned container, an 8-byte header plus `postcard` body (D-032). `write_mesh` / `read_mesh`.
+
+## engine-render-api
+
+The render boundary. Plain data only.
+- `look`: `LookConfig` (from `config/look.ron`) is validated into `Look`: palette, named ramps (brightest first, optional `emissive`), Bayer table, dither strength, fog bands. The per-pixel algorithm (D-034) lives here as CPU reference functions: `light_level`, `fog_factor`, `Look::lit_color`, `Look::shade`. GPU shaders must match them.
+- `upscale`: `integer_viewport(frame, window)` and `clamp_internal_resolution` (cap 640x360) (D-035).
+- `snapshot`: `RenderSnapshot` (camera, camera-relative `DrawItem`s, `Lighting`, `Fog`, clear color), reused per frame.
+- `renderer`: the `Renderer` trait (named paths with live switching, look, internal resolution, `render`).
+- Preview the look without a GPU: `cargo run -p engine-render-api --example look_preview -- out.bmp`.

@@ -1,0 +1,159 @@
+//! `RenderSnapshot`: everything a renderer needs for one frame, as plain data.
+//!
+//! The game extracts it from its world each frame; the renderer only reads
+//! it. Positions are **camera-relative** `f32` (D-004): the camera sits at the
+//! origin, and each draw's `model` matrix already has the camera's world
+//! position subtracted (see `engine_scene::GlobalTransform::relative_matrix`).
+//!
+//! Keep one snapshot and call [`RenderSnapshot::clear`] each frame: the draw
+//! list keeps its capacity, so extraction does not allocate after warm-up.
+
+use engine_assets::Mesh;
+use engine_core::Handle;
+use engine_core::math::{DVec3, Mat4, Quat, Vec3};
+
+/// The viewpoint. Sits at the origin of camera-relative space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera {
+    /// World position, for anything that needs it (sky, debugging). Draws are
+    /// already relative to it.
+    pub world_position: DVec3,
+    /// Orientation in world space. Looks down -Z, +Y up, when identity.
+    pub rotation: Quat,
+    /// Vertical field of view in radians.
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            world_position: DVec3::ZERO,
+            rotation: Quat::IDENTITY,
+            fov_y: 70f32.to_radians(),
+            near: 0.05,
+            far: 1000.0,
+        }
+    }
+}
+
+impl Camera {
+    /// World-to-view rotation (the camera is at the origin).
+    pub fn view_matrix(&self) -> Mat4 {
+        Mat4::from_quat(self.rotation.inverse())
+    }
+
+    /// Right-handed perspective projection with a 0..1 depth range (wgpu and
+    /// D3D convention).
+    pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
+        Mat4::perspective_rh(self.fov_y, aspect, self.near, self.far)
+    }
+}
+
+/// One mesh to draw.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawItem {
+    pub mesh: Handle<Mesh>,
+    /// Model-to-camera-relative-world matrix.
+    pub model: Mat4,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DirectionalLight {
+    /// Direction the light travels (from the light toward the scene).
+    pub direction: Vec3,
+    pub intensity: f32,
+}
+
+/// Scene lighting for the retro path. See `look::light_level` for how it
+/// becomes a ramp step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lighting {
+    pub ambient: f32,
+    pub directional: Option<DirectionalLight>,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            ambient: 0.35,
+            directional: Some(DirectionalLight {
+                direction: Vec3::new(-0.4, -1.0, -0.3),
+                intensity: 0.65,
+            }),
+        }
+    }
+}
+
+/// Distance fog. See `look::fog_factor` and `Look::shade`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fog {
+    /// Distance where fog starts.
+    pub start: f32,
+    /// Distance where fog is complete.
+    pub end: f32,
+    /// Palette index of the fog color.
+    pub color: u8,
+}
+
+impl Default for Fog {
+    fn default() -> Self {
+        Self {
+            start: 20.0,
+            end: 120.0,
+            color: 0,
+        }
+    }
+}
+
+/// One frame's worth of render input.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RenderSnapshot {
+    pub camera: Camera,
+    pub draws: Vec<DrawItem>,
+    pub lighting: Lighting,
+    pub fog: Fog,
+    /// Palette index for pixels nothing covers.
+    pub clear_color: u8,
+}
+
+impl RenderSnapshot {
+    /// Empties the per-frame lists, keeping their capacity.
+    pub fn clear(&mut self) {
+        self.draws.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_keeps_capacity() {
+        let mut s = RenderSnapshot::default();
+        s.draws.extend((0..100).map(|i| DrawItem {
+            mesh: Handle::from_raw(i, 0),
+            model: Mat4::IDENTITY,
+        }));
+        let cap = s.draws.capacity();
+        s.clear();
+        assert!(s.draws.is_empty());
+        assert_eq!(s.draws.capacity(), cap);
+    }
+
+    #[test]
+    fn identity_camera_looks_down_negative_z() {
+        let cam = Camera::default();
+        let clip = cam.projection_matrix(16.0 / 9.0)
+            * cam.view_matrix()
+            * Vec3::new(0.0, 0.0, -10.0).extend(1.0);
+        let ndc = clip.truncate() / clip.w;
+        assert!(ndc.x.abs() < 1e-6 && ndc.y.abs() < 1e-6);
+        assert!(
+            (0.0..=1.0).contains(&ndc.z),
+            "in front of the camera: z = {}",
+            ndc.z
+        );
+    }
+}

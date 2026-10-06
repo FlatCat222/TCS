@@ -120,7 +120,7 @@ mod tests {
     use engine_core::math::Vec3;
 
     fn sample() -> Mesh {
-        cuboid(Vec3::new(1.0, 2.0, 3.0), [10, 20, 30, 255])
+        cuboid(Vec3::new(1.0, 2.0, 3.0), 2)
     }
 
     #[test]

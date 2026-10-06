@@ -5,7 +5,9 @@
 //!   `bounds.min + q / 65535 * bounds.extent()`. A 50 m ship gets < 1 mm steps.
 //! - `normal`: `i8` x4 (snorm, `w` unused). Flat-shaded meshes repeat the face
 //!   normal on each of its three vertices.
-//! - `color`: RGBA8. The renderer quantizes final colors to the palette.
+//! - `ramp`: index of the material ramp in the look definition (D-034).
+//!   Lighting and fog choose a step along the ramp, so final colors are always
+//!   palette colors. Three reserved bytes keep the vertex at 16 bytes.
 //!
 //! Mesh data has no GPU types; `Vertex` is `bytemuck::Pod` so a renderer can
 //! upload `vertices` directly.
@@ -22,7 +24,8 @@ pub struct Vertex {
     pub position: [u16; 3],
     pub _pad: u16,
     pub normal: [i8; 4],
-    pub color: [u8; 4],
+    pub ramp: u8,
+    pub _reserved: [u8; 3],
 }
 
 /// Axis-aligned bounding box in mesh space.
@@ -112,7 +115,7 @@ pub enum MeshError {
 pub struct MeshBuilder {
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
-    colors: Vec<[u8; 4]>,
+    ramps: Vec<u8>,
     indices: Vec<u32>,
 }
 
@@ -122,10 +125,10 @@ impl MeshBuilder {
     }
 
     /// Adds one vertex and returns its index.
-    pub fn vertex(&mut self, position: Vec3, normal: Vec3, color: [u8; 4]) -> u32 {
+    pub fn vertex(&mut self, position: Vec3, normal: Vec3, ramp: u8) -> u32 {
         self.positions.push(position);
         self.normals.push(normal);
-        self.colors.push(color);
+        self.ramps.push(ramp);
         (self.positions.len() - 1) as u32
     }
 
@@ -135,21 +138,21 @@ impl MeshBuilder {
 
     /// Adds a flat-shaded triangle (its own three vertices, face normal).
     /// Counter-clockwise winding faces the viewer.
-    pub fn flat_triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [u8; 4]) {
+    pub fn flat_triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, ramp: u8) {
         let normal = (b - a).cross(c - a).normalize_or_zero();
-        let i = self.vertex(a, normal, color);
-        self.vertex(b, normal, color);
-        self.vertex(c, normal, color);
+        let i = self.vertex(a, normal, ramp);
+        self.vertex(b, normal, ramp);
+        self.vertex(c, normal, ramp);
         self.triangle(i, i + 1, i + 2);
     }
 
     /// Adds a flat-shaded quad `a b c d` (counter-clockwise) as two triangles.
-    pub fn flat_quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: [u8; 4]) {
+    pub fn flat_quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ramp: u8) {
         let normal = (b - a).cross(c - a).normalize_or_zero();
-        let i = self.vertex(a, normal, color);
-        self.vertex(b, normal, color);
-        self.vertex(c, normal, color);
-        self.vertex(d, normal, color);
+        let i = self.vertex(a, normal, ramp);
+        self.vertex(b, normal, ramp);
+        self.vertex(c, normal, ramp);
+        self.vertex(d, normal, ramp);
         self.triangle(i, i + 1, i + 2);
         self.triangle(i, i + 2, i + 3);
     }
@@ -166,14 +169,15 @@ impl MeshBuilder {
             .positions
             .iter()
             .zip(&self.normals)
-            .zip(&self.colors)
-            .map(|((&p, &n), &color)| {
+            .zip(&self.ramps)
+            .map(|((&p, &n), &ramp)| {
                 let q = ((p - bounds.min) / extent * 65535.0).round();
                 Vertex {
                     position: [q.x as u16, q.y as u16, q.z as u16],
                     _pad: 0,
                     normal: [snorm8(n.x), snorm8(n.y), snorm8(n.z), 0],
-                    color,
+                    ramp,
+                    _reserved: [0; 3],
                 }
             })
             .collect();
@@ -191,7 +195,7 @@ fn snorm8(v: f32) -> i8 {
 }
 
 /// A flat-shaded box centered on the origin.
-pub fn cuboid(size: Vec3, color: [u8; 4]) -> Mesh {
+pub fn cuboid(size: Vec3, ramp: u8) -> Mesh {
     let h = size / 2.0;
     let corner = |x: f32, y: f32, z: f32| Vec3::new(x * h.x, y * h.y, z * h.z);
     let mut b = MeshBuilder::new();
@@ -201,42 +205,42 @@ pub fn cuboid(size: Vec3, color: [u8; 4]) -> Mesh {
         corner(1., -1., 1.),
         corner(1., 1., 1.),
         corner(-1., 1., 1.),
-        color,
+        ramp,
     ); // +Z
     b.flat_quad(
         corner(1., -1., -1.),
         corner(-1., -1., -1.),
         corner(-1., 1., -1.),
         corner(1., 1., -1.),
-        color,
+        ramp,
     ); // -Z
     b.flat_quad(
         corner(1., -1., 1.),
         corner(1., -1., -1.),
         corner(1., 1., -1.),
         corner(1., 1., 1.),
-        color,
+        ramp,
     ); // +X
     b.flat_quad(
         corner(-1., -1., -1.),
         corner(-1., -1., 1.),
         corner(-1., 1., 1.),
         corner(-1., 1., -1.),
-        color,
+        ramp,
     ); // -X
     b.flat_quad(
         corner(-1., 1., 1.),
         corner(1., 1., 1.),
         corner(1., 1., -1.),
         corner(-1., 1., -1.),
-        color,
+        ramp,
     ); // +Y
     b.flat_quad(
         corner(-1., -1., -1.),
         corner(1., -1., -1.),
         corner(1., -1., 1.),
         corner(-1., -1., 1.),
-        color,
+        ramp,
     ); // -Y
     b.build().expect("a box has 24 vertices")
 }
@@ -244,13 +248,13 @@ pub fn cuboid(size: Vec3, color: [u8; 4]) -> Mesh {
 /// A flat grid in the XZ plane, centered on the origin, with shared vertices
 /// (`(cols + 1) * (rows + 1)` of them). Used for the ocean, which is displaced
 /// in the vertex shader and flat-shaded per face there.
-pub fn grid(cols: u32, rows: u32, cell_size: f32, color: [u8; 4]) -> Result<Mesh, MeshError> {
+pub fn grid(cols: u32, rows: u32, cell_size: f32, ramp: u8) -> Result<Mesh, MeshError> {
     let mut b = MeshBuilder::new();
     let origin = Vec3::new(cols as f32 * cell_size, 0.0, rows as f32 * cell_size) / -2.0;
     for z in 0..=rows {
         for x in 0..=cols {
             let p = origin + Vec3::new(x as f32 * cell_size, 0.0, z as f32 * cell_size);
-            b.vertex(p, Vec3::Y, color);
+            b.vertex(p, Vec3::Y, ramp);
         }
     }
     let stride = cols + 1;
@@ -269,7 +273,7 @@ pub fn grid(cols: u32, rows: u32, cell_size: f32, color: [u8; 4]) -> Result<Mesh
 mod tests {
     use super::*;
 
-    const RED: [u8; 4] = [200, 30, 30, 255];
+    const WOOD: u8 = 3;
 
     #[test]
     fn vertex_is_sixteen_bytes() {
@@ -278,7 +282,7 @@ mod tests {
 
     #[test]
     fn cuboid_is_closed_and_flat_shaded() {
-        let mesh = cuboid(Vec3::new(2.0, 4.0, 6.0), RED);
+        let mesh = cuboid(Vec3::new(2.0, 4.0, 6.0), WOOD);
         assert_eq!(mesh.triangle_count(), 12);
         assert_eq!(mesh.vertices.len(), 24);
         assert_eq!(mesh.bounds.min, Vec3::new(-1.0, -2.0, -3.0));
@@ -302,7 +306,7 @@ mod tests {
     #[test]
     fn quantization_error_is_below_one_step() {
         let size = Vec3::new(50.0, 12.0, 9.0);
-        let mesh = cuboid(size, RED);
+        let mesh = cuboid(size, WOOD);
         let step = size / 65535.0;
         for v in &mesh.vertices {
             let p = mesh.decode_position(v);
@@ -314,7 +318,7 @@ mod tests {
 
     #[test]
     fn grid_counts_and_winding() {
-        let mesh = grid(4, 3, 2.0, RED).unwrap();
+        let mesh = grid(4, 3, 2.0, WOOD).unwrap();
         assert_eq!(mesh.vertices.len(), 5 * 4);
         assert_eq!(mesh.triangle_count(), 4 * 3 * 2);
         assert_eq!(mesh.bounds.min, Vec3::new(-4.0, 0.0, -3.0));
@@ -328,7 +332,7 @@ mod tests {
     #[test]
     fn too_many_vertices_is_an_error() {
         assert_eq!(
-            grid(256, 256, 1.0, RED),
+            grid(256, 256, 1.0, WOOD),
             Err(MeshError::TooManyVertices(257 * 257))
         );
     }
