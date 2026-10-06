@@ -263,7 +263,8 @@ impl TickRateGovernor {
             }
         } else if self.window_elapsed.as_secs_f64() >= fb.recover_secs {
             let ratio = self.config.tick_rate_hz / self.config.fallback_tick_rate_hz;
-            let comfortable = self.window_dropped_frames == 0 && self.load() * ratio < fb.recover_sim_load;
+            let comfortable =
+                self.window_dropped_frames == 0 && self.load() * ratio < fb.recover_sim_load;
             self.reset_window();
             if comfortable {
                 return Some(self.switch(false));
