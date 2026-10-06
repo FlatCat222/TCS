@@ -15,7 +15,7 @@
 |---|---|
 | 0.1 | Initial concept: premise, pillars, systems, creatures, tone, progression. |
 | 0.2 | Added presentation direction (retro low-poly), ship layout and ship motion as a core system, VHS-style cameras, voyage length, comfort options, platform and scope notes. Replaced the "custom engine" section with technology direction (a reusable engine built alongside the game). Replaced the prototype section with a phased development plan. Updated open questions. |
-| 0.3 | Removed money, economy, and ship upgrades. Progression is now endless deliveries of rising difficulty (more dangerous routes, an aging ship, more enemies); a failed delivery is retried. Added the pre-rendered intro and arrival videos, and the rule that no land is ever visible. Added atmosphere direction (dark, open distance, variable fog, storms visible on the horizon, dark spruce ship). Added the Raspberry Pi Zero stress target. Updated open questions. |
+| 0.3 | Removed money, economy, and ship upgrades. Progression is now endless deliveries of rising difficulty (more dangerous routes, an aging ship, more enemies); a failed delivery is retried. Added the pre-rendered intro and arrival videos, and the rule that no land is ever visible. Added atmosphere direction (dark, open distance, variable fog, storms visible on the horizon, dark spruce ship). Added the Raspberry Pi Zero stress target, live 30 Hz tick fallback, low-end fallbacks, and a host-authoritative architecture for possible future co-op. Gameplay happens only at night, at sea. Updated open questions. |
 
 ---
 
@@ -129,6 +129,8 @@ They are simply a crew member doing a cargo transportation job.
 The ship operates at night because it would overheat during the day.
 
 This is treated as a practical fact rather than a major mystery.
+
+**Gameplay only ever happens at night, at sea.** There is no daytime gameplay; daylight and the shore appear only in the pre-rendered videos.
 
 ---
 
@@ -747,8 +749,10 @@ TCS began as a small, non-commercial project, with a small Steam release as the 
 - **Small game, tightly scoped.** One ship, one sea, a focused set of systems.
 - **Desktop first.** Windows, Linux, and macOS are the target platforms. Phone or touch support is possible later but is not a current goal.
 - **Built to commercial standards.** If TCS becomes a real commercial product, the game and its engine should already be solid enough to ship.
-- **Single-player** is assumed for now, though this has not been formally decided.
-- **Stress target: the original Raspberry Pi Zero (2015).** The simulation must hold a steady tick rate there, headless (no rendering), as a stand-in for heavily thermal-throttled devices such as phones. Going from the end of the intro video to being out at sea must take about 10 seconds on its slow microSD storage, with assets loading in stages (the ship first, then details, then enemies). Technical detail is in the engine handoff.
+- **Single-player** at launch. Multiplayer is not planned, but the engine is built **host-authoritative** from the start (one machine runs the real simulation; single-player is a host with nobody connected), so co-op could be added later without a rewrite.
+- **Runs on anything, like Doom.** Players will try it on hardware it was never meant for. The game should degrade gracefully through many fallbacks (lower tick rate, simpler rendering, lower detail) rather than refusing to run. Developer tools must cost essentially nothing during normal play, or be disabled entirely.
+- **Tick rate can drop to 30 live.** On weaker devices the simulation falls back from 60 to 30 ticks per second while playing, without anything behaving differently.
+- **Stress target: the original Raspberry Pi Zero (2015).** The simulation must hold a steady tick rate there (30 at minimum), headless (no rendering), as a stand-in for heavily thermal-throttled devices such as phones. Going from the end of the intro video to being out at sea must take about 10 seconds on its slow microSD storage, with assets loading in stages (the ship first, then details, then enemies). Technical detail is in the engine handoff.
 
 ---
 
@@ -869,12 +873,12 @@ These are intentionally undecided and should be resolved during development.
 
 **Scope**
 - Final voyage length (working target: 14 to 18 minutes)
-- Multiplayer or single-player only (single-player assumed)
+- Whether co-op multiplayer is ever added (single-player at launch; the engine is ready for it)
 - Phone/touch support (possible later, not a current goal)
 
 **Resolved since 0.1:** perspective (first-person), art direction (retro low-poly, Doom + Vampire Survivors stylization), engine direction (custom, Rust, reusable), ship structure (continuous multi-deck, real floors), ship motion (vital, procedural), camera style (VHS-like), audio direction (real sounds), voyage length target, and platform direction (desktop first).
 
-**Resolved in 0.3:** no economy or upgrades; endless deliveries with rising difficulty from routes, ship age, and enemies; failure means retrying the delivery; the game has no defined ending; intro and arrival are pre-rendered videos; no land is visible during play; atmosphere direction (dark, open distance, variable fog, distant storms, dark spruce ship); Raspberry Pi Zero stress target.
+**Resolved in 0.3:** no economy or upgrades; endless deliveries with rising difficulty from routes, ship age, and enemies; failure means retrying the delivery; the game has no defined ending; intro and arrival are pre-rendered videos; no land is visible during play; atmosphere direction (dark, open distance, variable fog, distant storms, dark spruce ship); gameplay only at night at sea; Raspberry Pi Zero stress target; live fallback to 30 ticks per second; many low-end fallbacks; host-authoritative architecture for possible future co-op.
 
 ---
 

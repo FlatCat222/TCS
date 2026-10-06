@@ -169,7 +169,7 @@ All criteria from handoff section 9 met:
 
 ### D-037: Raspberry Pi Zero stress target (2026-10-05)
 **Decision (Wayne):** The original Pi Zero (2015) is a stress target standing in for thermal-throttled devices (handoff section 13). Starting numbers, to refine once the headless voyage runner exists (M2):
-- **Tick:** the headless voyage runner holds 60 Hz for a full voyage with zero dropped time; average tick at most 8 ms and worst tick at most 16 ms on the Pi Zero.
+- **Tick:** the headless voyage runner holds a steady rate for a full voyage with zero dropped time: at least 30 Hz (average tick at most 16 ms, worst at most 33 ms on the Pi Zero), and 60 Hz if it can (average at most 8 ms). Updated by D-040.
 - **Memory:** the headless runner's process stays at or under 64 MB resident.
 - **Load:** from the end of the intro video to out at sea and controllable in at most 10 s on Pi Zero microSD storage, reading the same packed asset data the full game uses; later stages (details, enemies) may stream in afterwards.
 **Implications:** the sim must be fast as plain single-threaded scalar code (no NEON, one core); `rayon`/the job interface must degrade to one thread; assets ship as a packed archive with few large reads; a CI job will cross-compile `tcs-sim` for `arm-unknown-linux-gnueabihf` (added with the next code PR). Rendering on the Pi Zero is not required (the wgpu GL backend needs OpenGL ES 3.0; the Pi Zero has 2.0).
@@ -181,3 +181,18 @@ All criteria from handoff section 9 met:
 ### D-039: Atmosphere direction and palette follow-up (2026-10-05)
 **Direction (Wayne):** dark overall; long view distance to an open horizon on clear nights; fog that varies with weather; storms visible on the horizon before they arrive, drawn with heavy LOD; the ship in a dark, spruce-like wood. Recorded in GDD 18.1 and section 10.
 **Follow-up:** palette and ramp changes (darker sea and sky, a dark spruce ramp for the hull, fog colors per sea state) will be made once the greybox renders in 3D, so they can be judged in-game rather than from swatches. Fog distance and color become per-sea-state values in config.
+
+### D-040: Tick rate fallback (2026-10-05)
+**Decision (Wayne):** The sim runs at 60 Hz and falls back to 30 Hz live, automatically, with a setting to lock it to 60 or 30. In multiplayer the host's rate applies. All sim rates and tunables are in seconds; systems use `dt`; tests check that 30 and 60 Hz agree within a tolerance. Switching never resets state.
+**Engine work (Phase 1):** `FixedTimestep` gains a live rate change; `engine-app` gains the fallback policy (drop after sustained lost time, rise after sustained headroom; thresholds in `config/app.ron`).
+
+### D-041: Developer tools in normal play (2026-10-05)
+**Decision (Wayne):** Developer tools cost essentially nothing in normal play or are compiled out. Inspector, counting allocator, and Tracy stay behind cargo features. The default log filter becomes quiet (`info`, no per-event input logging); a developer config enables `input=debug`.
+**Fix needed:** `config/app.ron` currently enables input debug logging by default; corrected in the next code PR.
+
+### D-042: Low-end fallback chain (2026-10-05)
+**Decision (Wayne):** Never refuse to run for lack of a hardware feature. Startup picks the best working option: GPU via Vulkan/DX12/Metal, then GPU via OpenGL, then the CPU software renderer (Phase 2), plus reduced settings (30 Hz, shorter view distance, coarser ocean, fewer effects, reduced audio). Last resort: a **160x90 low-detail** internal resolution (exactly half of 320x180; same palette, banding, dither, integer scaling), allowed only as a fallback. A safe-mode launch option starts at the bottom of the chain.
+
+### D-043: Host-authoritative, multiplayer-ready architecture (2026-10-05)
+**Decision (Wayne):** Build host-authoritative from Phase 1, though multiplayer is not planned: player input becomes plain-data `PlayerCommand`s (player id, tick) applied by the sim, which is the only writer of game state; players are ordinary entities; sim randomness is seeded and stored in the sim; sim state is serializable; the host sets the tick rate. Single-player is a host with nobody connected; the headless voyage runner (M2) can act as a dedicated server. No networking code until it is actually needed.
+**Rejected:** Deterministic lockstep (needs bit-identical math across ARM and x86, and breaks when one machine falls back to 30 Hz).

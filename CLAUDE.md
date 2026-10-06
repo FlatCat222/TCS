@@ -26,9 +26,12 @@ Do not build anything from a later phase. Build only what a client game needs no
 5. **The renderer never owns or mutates game state.** The game extracts a `RenderSnapshot` (plain data, no GPU types) and a `Renderer` consumes it. Presentation is a separate crate.
 6. **Licenses are permissive only** (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL. Ask before adding anything MPL-2.0. Check `deny.toml`.
 7. **Every feel-related number is a config value** in `config/`, never a hard-coded constant.
-8. **The retro look is a deliberate choice.** One low internal resolution (default 320x180, capped at 640x360), one fixed palette, banded fog and lighting with ordered dithering, integer nearest-neighbor upscaling, one pixel density for art and in-game UI. No smooth gradients, no vertex wobble, no affine texture warping. Higher graphics settings must never break these rules.
+8. **The retro look is a deliberate choice.** One low internal resolution (default 320x180, capped at 640x360; 160x90 only as a last-resort low-detail fallback), one fixed palette, banded fog and lighting with ordered dithering, integer nearest-neighbor upscaling, one pixel density for art and in-game UI. No smooth gradients, no vertex wobble, no affine texture warping. Higher graphics settings must never break these rules.
 9. **Stay inside `wgpu` downlevel limits** for the default retro path (no compute shaders, no storage buffers) so it runs on the OpenGL backend.
 10. **Comfort is required.** All ship motion effects must respect the comfort slider.
+11. **Tick-rate independent.** The sim runs at 60 Hz and falls back to 30 Hz live. Every rate, speed, timer, and tunable is in seconds, never ticks; behavior must match at 30 and 60 (handoff section 15).
+12. **Host-authoritative.** Input becomes plain-data player commands; the sim is the only writer of game state. Players are ordinary entities, sim randomness is seeded and stored in the sim, and sim state is serializable (handoff section 16).
+13. **Runs on anything.** Never crash for lack of a hardware feature: fall back (handoff section 15). Developer tools are compiled out of release builds or cost essentially nothing.
 
 ## Working Agreements
 
