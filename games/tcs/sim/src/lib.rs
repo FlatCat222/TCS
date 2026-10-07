@@ -17,11 +17,13 @@ pub mod sea;
 pub mod ship;
 pub mod traversal;
 
-use engine_ecs::{Entity, World};
+use engine_ecs::{Entity, SnapshotError, World, WorldSnapshot};
 use engine_scene::{
-    GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
-    insert_transform, record_previous_transforms, set_parent,
+    Children, GlobalTransform, Name, Parent, PreviousGlobalTransform, Transform,
+    TransformPropagation, despawn_recursive, insert_transform, record_previous_transforms,
+    set_parent,
 };
+use serde::{Deserialize, Serialize};
 
 use engine_core::math::Vec3;
 
@@ -59,6 +61,11 @@ pub enum Command {
     SetSeaState(String),
     /// One tick of a player's input.
     Player(PlayerCommand),
+    /// A player joins: spawned at the spawn marker. Ignored if that id is
+    /// already playing. (Single-player is the host, player 0, alone.)
+    AddPlayer { player: u8 },
+    /// A player leaves.
+    RemovePlayer { player: u8 },
     /// A player's motion-comfort setting, 0 to 1 (GDD 19): it scales their
     /// stumbles.
     SetPlayerComfort { player: u8, comfort: f32 },
@@ -78,6 +85,9 @@ pub struct Sim {
     /// Layout markers by index: names and ship-space positions.
     marker_names: Vec<String>,
     marker_positions: Vec<Vec3>,
+    /// Where new players start (ship space) and their tunables.
+    spawn: Vec3,
+    player_config: PlayerConfig,
 }
 
 impl Sim {
@@ -118,18 +128,9 @@ impl Sim {
             set_parent(&mut world, e, ship).expect("freshly spawned entities");
         }
 
-        // The player: a child of the ship, so its transform is ship space.
-        let player = world.spawn();
-        world.insert(player, Name::new("player"));
-        world.insert(player, Player { id: 0 });
-        let local = Transform::from_translation(Vec3::from(spawn).as_dvec3());
-        insert_transform(&mut world, player, local);
-        world.insert(player, PreviousGlobalTransform::default());
-        world.insert(player, PlayerInput::default());
-        world.insert(player, PlayerState::default());
-        world.insert(player, TraversalTimer::default());
-        world.insert(player, config.player);
-        set_parent(&mut world, player, ship).expect("freshly spawned entities");
+        register_components(&mut world);
+        let spawn = Vec3::from(spawn);
+        spawn_player(&mut world, ship, 0, spawn, &config.player);
 
         let mut propagation = TransformPropagation::new();
         propagation.run(&world);
@@ -144,6 +145,8 @@ impl Sim {
             ship,
             commands: Vec::new(),
             rng: SimRng::new(config.seed),
+            spawn,
+            player_config: config.player,
             marker_names: config
                 .ship
                 .layout
@@ -197,6 +200,19 @@ impl Sim {
                         if p.id == player {
                             state.comfort = comfort.clamp(0.0, 1.0);
                         }
+                    }
+                }
+                Command::AddPlayer { player } => {
+                    if self.player(player).is_none() {
+                        let config = self.player_config.clone();
+                        spawn_player(&mut self.world, self.ship, player, self.spawn, &config);
+                        tracing::info!(player, "player joined");
+                    }
+                }
+                Command::RemovePlayer { player } => {
+                    if let Some(e) = self.player(player) {
+                        despawn_recursive(&mut self.world, e);
+                        tracing::info!(player, "player left");
                     }
                 }
                 Command::Player(command) => {
@@ -336,6 +352,103 @@ impl Sim {
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.world
     }
+
+    /// Saves the whole sim state, between ticks (handoff section 16). Queued
+    /// commands are input, not state, and are not included.
+    pub fn snapshot(&self) -> Result<SimSnapshot, SnapshotError> {
+        Ok(SimSnapshot {
+            ticks: self.ticks,
+            elapsed_seconds: self.elapsed_seconds,
+            sea: self.sea.name.clone(),
+            rng: self.rng.state(),
+            ship: (self.ship.index(), self.ship.generation()),
+            world: self.world.snapshot()?,
+        })
+    }
+
+    /// Replaces the sim state with `snapshot`. The sim must have been built
+    /// from the same configuration (sea states, ship, player tunables). Clears
+    /// queued commands.
+    pub fn restore(&mut self, snapshot: &SimSnapshot) -> Result<(), RestoreError> {
+        let sea = self
+            .seas
+            .get(&snapshot.sea)
+            .ok_or_else(|| RestoreError::UnknownSeaState(snapshot.sea.clone()))?
+            .clone();
+        self.world.restore(&snapshot.world)?;
+        self.ticks = snapshot.ticks;
+        self.elapsed_seconds = snapshot.elapsed_seconds;
+        self.sea = sea;
+        self.rng = SimRng::new(snapshot.rng);
+        self.ship = Entity::from_raw(snapshot.ship.0, snapshot.ship.1);
+        self.commands.clear();
+        Ok(())
+    }
+}
+
+/// The whole sim state as plain data (`Sim::snapshot`): save files,
+/// replays, and in future multiplayer state transfer. Serialize it with
+/// serde (for example to RON).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimSnapshot {
+    pub ticks: u64,
+    pub elapsed_seconds: f64,
+    /// The current sea state's name.
+    pub sea: String,
+    pub rng: u64,
+    /// The ship entity (index, generation).
+    pub ship: (u32, u32),
+    pub world: WorldSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum RestoreError {
+    #[error("the snapshot's sea state {0:?} is not configured")]
+    UnknownSeaState(String),
+    #[error(transparent)]
+    World(#[from] SnapshotError),
+}
+
+/// Registers every component type the sim uses, so a snapshot can be
+/// restored into a sim that hasn't created them yet.
+fn register_components(world: &mut World) {
+    world.register_component::<Name>();
+    world.register_component::<Transform>();
+    world.register_component::<GlobalTransform>();
+    world.register_component::<PreviousGlobalTransform>();
+    world.register_component::<Parent>();
+    world.register_component::<Children>();
+    world.register_component::<ShipMotion>();
+    world.register_component::<ShipMotionConfig>();
+    world.register_component::<ShipGeometry>();
+    world.register_component::<Marker>();
+    world.register_component::<Player>();
+    world.register_component::<PlayerInput>();
+    world.register_component::<PlayerState>();
+    world.register_component::<PlayerConfig>();
+    world.register_component::<TraversalTimer>();
+}
+
+/// A player entity: a child of the ship, standing at `spawn` (ship space).
+fn spawn_player(
+    world: &mut World,
+    ship: Entity,
+    id: u8,
+    spawn: Vec3,
+    config: &PlayerConfig,
+) -> Entity {
+    let player = world.spawn();
+    world.insert(player, Name::new(format!("player {id}")));
+    world.insert(player, Player { id });
+    let local = Transform::from_translation(spawn.as_dvec3());
+    insert_transform(world, player, local);
+    world.insert(player, PreviousGlobalTransform(GlobalTransform(local)));
+    world.insert(player, PlayerInput::default());
+    world.insert(player, PlayerState::default());
+    world.insert(player, TraversalTimer::default());
+    world.insert(player, config.clone());
+    set_parent(world, player, ship).expect("the ship and a fresh entity");
+    player
 }
 
 #[cfg(test)]
@@ -644,5 +757,104 @@ mod tests {
             "bridge to boiler room took {secs:.1} s"
         );
         println!("bridge -> boiler room: {secs:.1} s at the default speeds");
+    }
+
+    fn sim_with_seed(seed: u64) -> Sim {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
+        let seas: SeaStatesConfig =
+            engine_core::config::load_ron(&dir.join("sea_states.ron")).unwrap();
+        Sim::new(SimConfig {
+            seas: SeaStates::new(&seas).unwrap(),
+            ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
+            player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
+            seed,
+        })
+        .unwrap()
+    }
+
+    /// The same ticks of input: walk forward, turning slowly.
+    fn drive(sim: &mut Sim, ticks: u32) {
+        for i in 0..ticks {
+            sim.push_command(Command::Player(PlayerCommand {
+                player: 0,
+                tick: sim.ticks() + 1,
+                movement: engine_core::math::Vec2::new(0.2, 1.0),
+                run: i % 120 < 60,
+                yaw: i as f32 * 0.01,
+                pitch: 0.0,
+            }));
+            sim.tick(1.0 / 60.0);
+        }
+    }
+
+    /// Handoff section 16: sim state is serializable. A snapshot taken mid-
+    /// voyage, saved as text, and restored into a fresh sim (with a different
+    /// seed) continues exactly like the original, stumbles included.
+    #[test]
+    fn a_restored_snapshot_continues_exactly_like_the_original() {
+        let mut original = sim_with_seed(7);
+        original.push_command(Command::SetSeaState("Storm".into()));
+        place(&mut original, Vec3::new(0.0, 2.0, -3.0));
+        drive(&mut original, 300);
+
+        let snapshot = original.snapshot().unwrap();
+        let text = ron::to_string(&snapshot).unwrap();
+        let snapshot: SimSnapshot = ron::from_str(&text).unwrap();
+        let mut copy = sim_with_seed(12345);
+        copy.restore(&snapshot).unwrap();
+
+        drive(&mut original, 600);
+        drive(&mut copy, 600);
+        assert_eq!(copy.ticks(), original.ticks());
+        assert_eq!(copy.sea().name, "Storm");
+        assert_eq!(
+            feet(&copy),
+            feet(&original),
+            "player positions match exactly"
+        );
+        assert_eq!(ship_pose(&copy), ship_pose(&original));
+        let state = |s: &Sim| *s.world().get::<PlayerState>(s.player(0).unwrap()).unwrap();
+        assert_eq!(state(&copy), state(&original));
+        assert_eq!(copy.snapshot().unwrap(), original.snapshot().unwrap());
+    }
+
+    #[test]
+    fn players_join_move_independently_and_leave() {
+        let mut sim = sim();
+        calm(&mut sim);
+        sim.push_command(Command::AddPlayer { player: 1 });
+        sim.push_command(Command::AddPlayer { player: 1 }); // already playing
+        sim.tick(1.0 / 60.0);
+        assert!(sim.player(1).is_some());
+        assert_eq!(sim.world().query::<&Player>().iter().count(), 2);
+
+        // Only player 1 walks (forward out of the bridge).
+        for _ in 0..60 {
+            sim.push_command(Command::Player(PlayerCommand {
+                player: 1,
+                tick: sim.ticks() + 1,
+                movement: engine_core::math::Vec2::new(0.0, 1.0),
+                ..Default::default()
+            }));
+            sim.tick(1.0 / 60.0);
+        }
+        let at = |sim: &Sim, id: u8| {
+            sim.world()
+                .get::<Transform>(sim.player(id).unwrap())
+                .unwrap()
+                .translation
+                .as_vec3()
+        };
+        assert!(
+            (at(&sim, 0).z - 14.6).abs() < 0.05,
+            "player 0 stayed: {}",
+            at(&sim, 0)
+        );
+        assert!(at(&sim, 1).z < 13.0, "player 1 walked: {}", at(&sim, 1));
+
+        sim.push_command(Command::RemovePlayer { player: 1 });
+        sim.tick(1.0 / 60.0);
+        assert!(sim.player(1).is_none());
+        assert!(sim.player(0).is_some());
     }
 }

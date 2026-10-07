@@ -694,6 +694,9 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "engine-core",
+ "ron",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2491,6 +2494,7 @@ dependencies = [
  "engine-core",
  "engine-ecs",
  "engine-scene",
+ "ron",
  "serde",
  "thiserror 2.0.21",
  "tracing",

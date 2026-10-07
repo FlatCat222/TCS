@@ -1,6 +1,6 @@
 // The player (handoff section 10). Tune walk and run speeds by feel: the
 // target is roughly 8 seconds from the bridge to the boiler room. All of
-// these are also live-editable in the inspector (F1, "sim" world, "player").
+// these are also live-editable in the inspector (F1, "sim" world, "player 0").
 (
     // Where you start: a marker name from config/ship.ron.
     spawn_marker: "bridge",

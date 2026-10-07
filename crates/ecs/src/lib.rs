@@ -38,6 +38,7 @@
 
 mod entity;
 mod query;
+mod snapshot;
 mod storage;
 mod world;
 
@@ -45,6 +46,7 @@ use bevy_reflect::{FromReflect, GetTypeRegistration, Reflect, Typed};
 
 pub use entity::Entity;
 pub use query::{Query, QueryData, QueryFilter, QueryIter, With, Without};
+pub use snapshot::{ComponentSnapshot, ReflectEcsComponent, SnapshotError, WorldSnapshot};
 pub use world::World;
 
 /// A component: any `Reflect` type (derive `Reflect` to make one).

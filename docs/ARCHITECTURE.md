@@ -48,7 +48,7 @@ engine-presentation ──► engine-core, engine-render-api (+ wgpu, pollster, 
 engine-platform     ──► engine-core (+ winit, gilrs)
 engine-render-api   ──► engine-assets, engine-core, engine-ecs, engine-scene (+ bevy_reflect)
 engine-scene        ──► engine-ecs, engine-core (+ bevy_reflect)
-engine-ecs          ──► engine-core (+ bevy_reflect)
+engine-ecs          ──► engine-core (+ bevy_reflect, serde, ron)
 engine-assets       ──► engine-core (+ postcard, bytemuck, bevy_reflect)
 tcs-sim             ──► engine-core, engine-ecs, engine-scene (+ bevy_reflect)
 engine-core         ──► glam, serde, ron, tracing, bevy_reflect (+ tracing-tracy behind a feature)
@@ -81,7 +81,7 @@ World positions are `f64` (`engine-scene` `Transform`, camera `world_position`).
 | Module | What it provides |
 |---|---|
 | `math` | Re-export of `glam` 0.32 (version pinned to match `bevy_reflect`, D-025) |
-| `handle` | `Handle<T>` (typed, generational, `Copy`; reflects as an opaque value, D-057) and `HandleAllocator<T>` |
+| `handle` | `Handle<T>` (typed, generational, `Copy`; reflects as an opaque value, D-057) and `HandleAllocator<T>` (its state saves and restores as `AllocatorState`, D-067) |
 | `time` | `FixedTimestep` (accumulator, interpolation `alpha`, live `set_tick_rate`); `TickRateGovernor` (automatic 60/30 Hz fallback; ignores single stalls, D-045, D-055); `TimestepConfig` (rates, mode Auto/Normal/Fallback, thresholds) |
 | `waves` | The wave function (D-050): `WaveSet` of up to 4 directional sine waves, `height(x, z, t)`, `gpu_params` for precision-safe GPU evaluation. Shared by the sim and both render paths. |
 | `config` | `load_ron`, `load_ron_or_default`, `parse_ron` (tolerates a UTF-8 byte-order mark), `ConfigError` (D-015) |
@@ -109,6 +109,8 @@ Own ECS (D-028). `World` holds generational entities, one `SparseSet<T>` column 
 Queries: `world.query::<(&mut A, &B)>().iter()` yields `(Entity, items)`, driven by the smallest column; `query_filtered::<D, (With<C>, Without<E>)>()`. Conflicting borrows panic with the type's name. The `&mut` fetch is the crate's only `unsafe` (D-029); CI runs the ECS tests under Miri.
 
 Inspector hooks: `world.components(e)` and `world.component_reflect_mut(e, type_path)`.
+
+Snapshots (D-067): `world.snapshot()` / `world.restore(&snapshot)` save and restore every entity (ids preserved, via the allocator state) and component (reflection, RON text). Restoring finds types by name through `ReflectEcsComponent`, registered with each component type (`world.register_component::<T>()` up front). Resources are not included.
 
 ## engine-scene
 
@@ -173,7 +175,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 
 ## TCS (current state)
 
-- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065).
+- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065). Players join and leave with `Command::AddPlayer` and `RemovePlayer` (the host is player 0). `Sim::snapshot` / `restore` save the whole state (`SimSnapshot`: clock, sea state, RNG, world) and a restored sim continues exactly (D-067).
 - `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065).
 
 ## Config files

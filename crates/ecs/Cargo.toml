@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 bevy_reflect.workspace = true
 engine-core.workspace = true
+ron.workspace = true
+serde.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

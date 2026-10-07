@@ -14,10 +14,10 @@ use crate::{Component, Entity};
 
 /// All entities, their components, and global resources.
 pub struct World {
-    entities: HandleAllocator<EntityTag>,
-    columns: HashMap<TypeId, Box<dyn AnyColumn>>,
+    pub(crate) entities: HandleAllocator<EntityTag>,
+    pub(crate) columns: HashMap<TypeId, Box<dyn AnyColumn>>,
     resources: HashMap<TypeId, RefCell<Box<dyn Any + Send>>>,
-    registry: TypeRegistry,
+    pub(crate) registry: TypeRegistry,
 }
 
 impl Default for World {
@@ -214,9 +214,11 @@ impl World {
         Some(&column.0)
     }
 
-    fn column_mut<T: Component>(&mut self) -> &mut SparseSet<T> {
+    pub(crate) fn column_mut<T: Component>(&mut self) -> &mut SparseSet<T> {
         let column = self.columns.entry(TypeId::of::<T>()).or_insert_with(|| {
             self.registry.register::<T>();
+            self.registry
+                .register_type_data::<T, crate::snapshot::ReflectEcsComponent>();
             Box::new(Column::<T>(RefCell::new(SparseSet::new())))
         });
         downcast_mut::<T>(column.as_mut()).get_mut()

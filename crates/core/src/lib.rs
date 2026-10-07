@@ -29,7 +29,7 @@ pub mod math {
     pub use glam::*;
 }
 
-pub use handle::{Handle, HandleAllocator};
+pub use handle::{AllocatorState, Handle, HandleAllocator};
 
 // Used by `profile_scope!` so callers need no direct `tracing` dependency.
 #[doc(hidden)]
