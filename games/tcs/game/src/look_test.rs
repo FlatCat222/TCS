@@ -10,13 +10,13 @@
 use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
 use engine_assets::{Assets, Mesh};
-use engine_core::Handle;
 
 use engine_core::math::{Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
-    Camera, DirectionalLight, DrawItem, Fog, Lighting, Look, RenderSnapshot, Sky, Stars, Water,
+    Camera, DirectionalLight, Fog, Hidden, Lighting, Look, MeshInstance, RenderSnapshot, Sky,
+    Stars, Water, extract_meshes,
 };
 use engine_scene::{
     GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
@@ -68,12 +68,6 @@ impl Default for LookTestConfig {
             star_twinkle_hz: 0.6,
         }
     }
-}
-
-/// Draws a mesh at the entity's world transform.
-#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
-pub struct MeshInstance {
-    pub mesh: Handle<Mesh>,
 }
 
 /// The camera's lens.
@@ -159,6 +153,8 @@ impl LookTest {
             meshes.insert(b.build().expect("one box"))
         };
         world.insert(body, MeshInstance { mesh });
+        // Hidden in first person (the camera is inside it); see `show_body`.
+        world.insert(body, Hidden);
 
         let mut propagation = TransformPropagation::new();
         propagation.run(&world);
@@ -182,6 +178,16 @@ impl LookTest {
 
     pub fn meshes(&self) -> &Assets<Mesh> {
         &self.meshes
+    }
+
+    /// Shows or hides the player's body box (shown from the overview
+    /// camera).
+    pub fn show_body(&mut self, visible: bool) {
+        if visible {
+            self.world.remove::<Hidden>(self.body);
+        } else {
+            self.world.insert(self.body, Hidden);
+        }
     }
 
     /// The scene's entities.
@@ -210,8 +216,7 @@ impl LookTest {
     /// Fills the snapshot. `alpha` blends between the last two ticks; `t`
     /// is the matching (interpolated) sim time in seconds, for the sea and
     /// stars; `sea` is the current sea state. `first_person` is the
-    /// player's camera; `None` shows the fixed overview camera, and the
-    /// player's body box.
+    /// player's camera; `None` shows the fixed overview camera.
     pub fn extract(
         &self,
         alpha: f32,
@@ -221,7 +226,6 @@ impl LookTest {
         snapshot: &mut RenderSnapshot,
     ) {
         let c = &self.config;
-        let overview = first_person.is_none();
         snapshot.camera = first_person.unwrap_or_else(|| self.overview_camera(alpha));
         let eye = snapshot.camera.world_position;
         snapshot.lighting = Lighting {
@@ -258,22 +262,7 @@ impl LookTest {
             }),
         });
 
-        // Camera-relative placement (D-004). The body box only shows from
-        // the overview (in first person the camera is inside it).
-        let mut draws = self
-            .world
-            .query::<(&MeshInstance, &GlobalTransform, &PreviousGlobalTransform)>();
-        for (entity, (instance, current, previous)) in draws.iter() {
-            if entity == self.body && !overview {
-                continue;
-            }
-            snapshot.draws.push(DrawItem {
-                mesh: instance.mesh,
-                model: current
-                    .interpolate_from(&previous.0, alpha)
-                    .relative_matrix(eye),
-            });
-        }
+        extract_meshes(&self.world, alpha, eye, snapshot);
     }
 
     /// The fixed camera overlooking the ship.
@@ -446,7 +435,9 @@ mod tests {
                 .model
                 .transform_point3(Vec3::new(5.0, 3.0, 0.0))
         };
+        scene.show_body(true);
         scene.tick(&GlobalTransform::IDENTITY, &GlobalTransform::IDENTITY);
+        scene.show_body(true);
         scene.tick(&GlobalTransform::IDENTITY, &GlobalTransform::IDENTITY);
         scene.extract(1.0, 0.0, sim.sea(), None, &mut snapshot);
         assert_eq!(

@@ -85,6 +85,10 @@ pub struct AppInfo {
     pub name: &'static str,
     /// Window title.
     pub title: &'static str,
+    /// The game's config folder during development, relative to the repo
+    /// root (for example `"config"`). Shipped builds use `config` next to
+    /// the executable.
+    pub config_dir: &'static str,
     pub version: &'static str,
 }
 
@@ -109,6 +113,9 @@ pub struct RenderSettings {
     pub look_file: String,
     /// How the water grid is built (detail out to the horizon).
     pub water: WaterGrid,
+    /// The render path to start with ("retro" or "forward"); F2 switches
+    /// live.
+    pub path: String,
 }
 
 impl Default for RenderSettings {
@@ -118,6 +125,7 @@ impl Default for RenderSettings {
             internal_resolution: (320, 180),
             look_file: "look.ron".to_owned(),
             water: WaterGrid::default(),
+            path: "retro".to_owned(),
         }
     }
 }
@@ -222,7 +230,7 @@ where
     F: FnOnce(&AppContext) -> Result<G, E>,
     E: Into<Box<dyn Error + Send + Sync>>,
 {
-    let config_dir = engine_platform::paths::find_config_dir();
+    let config_dir = engine_platform::paths::find_config_dir(info.config_dir);
     let data_dir = engine_platform::paths::user_data_dir(info.name);
 
     // Config comes before logging (it configures logging), so a missing file
@@ -461,6 +469,15 @@ impl<G: Game> MainLoop<G> {
         presenter.set_palette(&gpu, self.look.palette());
         let mut renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
         renderer.set_water_grid(&settings.water);
+        if settings.path != renderer.active_path()
+            && let Err(e) = renderer.set_path(&settings.path)
+        {
+            tracing::warn!(
+                "render path {:?}: {e}; using {}",
+                settings.path,
+                renderer.active_path()
+            );
+        }
         let (w, h) = platform.window_size();
         renderer.set_output_size(w, h);
         Some(Graphics {

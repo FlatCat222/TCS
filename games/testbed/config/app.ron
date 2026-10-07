@@ -1,0 +1,11 @@
+// The testbed's engine settings (its own config folder, D-066). Fields left
+// out use the engine's defaults.
+(
+    log: (filter: "info", write_file: true),
+    window: (width: 1280, height: 720, resizable: true, frame_limit_hz: 60.0),
+    render: (
+        // The testbed shows the plain full-resolution path; F2 still switches.
+        path: "forward",
+        look_file: "look.ron",
+    ),
+)

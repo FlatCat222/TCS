@@ -1,0 +1,107 @@
+//! Turning a game's ECS world into draw items: the common case of "draw this
+//! mesh where this entity is". Games call [`extract_meshes`] from their
+//! `extract`; anything special (cameras, water, sky) they add themselves.
+//! Plain data in, plain data out: no GPU types (CLAUDE.md rule 5).
+
+use bevy_reflect::Reflect;
+use engine_assets::Mesh;
+use engine_core::Handle;
+use engine_core::math::DVec3;
+use engine_ecs::{Without, World};
+use engine_scene::{GlobalTransform, PreviousGlobalTransform};
+
+use crate::snapshot::{DrawItem, RenderSnapshot};
+
+/// Draws `mesh` at the entity's world transform.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct MeshInstance {
+    pub mesh: Handle<Mesh>,
+}
+
+/// Marks an entity whose mesh is not drawn right now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Reflect)]
+pub struct Hidden;
+
+/// Adds a draw item for every visible [`MeshInstance`]: at its world
+/// transform `alpha` of the way from the previous tick (entities without a
+/// `PreviousGlobalTransform` draw where they are), placed relative to `eye`
+/// (D-004). Does not allocate beyond the snapshot's reused list.
+pub fn extract_meshes(world: &World, alpha: f32, eye: DVec3, snapshot: &mut RenderSnapshot) {
+    let mut moving = world.query_filtered::<
+        (&MeshInstance, &GlobalTransform, &PreviousGlobalTransform),
+        (Without<Hidden>,),
+    >();
+    for (_, (instance, current, previous)) in moving.iter() {
+        snapshot.draws.push(DrawItem {
+            mesh: instance.mesh,
+            model: current
+                .interpolate_from(&previous.0, alpha)
+                .relative_matrix(eye),
+        });
+    }
+    let mut still = world.query_filtered::<
+        (&MeshInstance, &GlobalTransform),
+        (Without<Hidden>, Without<PreviousGlobalTransform>),
+    >();
+    for (_, (instance, current)) in still.iter() {
+        snapshot.draws.push(DrawItem {
+            mesh: instance.mesh,
+            model: current.relative_matrix(eye),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_core::math::{Vec3, Vec4};
+    use engine_scene::{
+        Transform, TransformPropagation, insert_transform, record_previous_transforms,
+    };
+
+    #[test]
+    fn meshes_are_drawn_interpolated_relative_to_the_eye_unless_hidden() {
+        let mut world = World::new();
+        let mesh = Handle::from_raw(0, 0);
+        let mover = world.spawn();
+        insert_transform(&mut world, mover, Transform::IDENTITY);
+        world.insert(mover, PreviousGlobalTransform::default());
+        world.insert(mover, MeshInstance { mesh });
+        let still = world.spawn();
+        insert_transform(
+            &mut world,
+            still,
+            Transform::from_translation(DVec3::new(0.0, 0.0, -5.0)),
+        );
+        world.insert(still, MeshInstance { mesh });
+        let hidden = world.spawn();
+        insert_transform(&mut world, hidden, Transform::IDENTITY);
+        world.insert(hidden, MeshInstance { mesh });
+        world.insert(hidden, Hidden);
+
+        let mut propagation = TransformPropagation::new();
+        propagation.run(&world);
+        record_previous_transforms(&world);
+        // The mover moves 10 m along +X in one tick.
+        *world.get_mut::<Transform>(mover).unwrap() =
+            Transform::from_translation(DVec3::new(10.0, 0.0, 0.0));
+        propagation.run(&world);
+
+        let mut snapshot = RenderSnapshot::default();
+        let eye = DVec3::new(0.0, 1.0, 0.0);
+        extract_meshes(&world, 0.5, eye, &mut snapshot);
+        assert_eq!(snapshot.draws.len(), 2, "the hidden one is skipped");
+
+        let origin = |i: usize| snapshot.draws[i].model * Vec4::W;
+        assert!(
+            origin(0)
+                .truncate()
+                .abs_diff_eq(Vec3::new(5.0, -1.0, 0.0), 1e-5)
+        );
+        assert!(
+            origin(1)
+                .truncate()
+                .abs_diff_eq(Vec3::new(0.0, -1.0, -5.0), 1e-5)
+        );
+    }
+}

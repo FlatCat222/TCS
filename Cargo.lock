@@ -744,8 +744,11 @@ dependencies = [
 name = "engine-render-api"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "engine-assets",
  "engine-core",
+ "engine-ecs",
+ "engine-scene",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -2490,6 +2493,23 @@ dependencies = [
  "engine-scene",
  "serde",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "testbed"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bevy_reflect",
+ "engine-app",
+ "engine-assets",
+ "engine-core",
+ "engine-ecs",
+ "engine-platform",
+ "engine-render-api",
+ "engine-scene",
+ "serde",
  "tracing",
 ]
 

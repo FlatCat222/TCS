@@ -24,13 +24,16 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics, render-path switching |
 | `games/tcs/sim` | `tcs-sim` | Clock, sea, ship motion and layout, player, trip timer | Headless TCS simulation |
 | `games/tcs/game` | `tcs-game` (bin `tcs`) | The greybox: walk the ship | TCS executable |
+| `games/testbed` | `testbed` | Built | Second project, no TCS code (D-066) |
 | `tools/` | (scripts) | `check-deps.sh` | Dependency-rule check used by CI |
 
-`games/testbed` (item 9) does not exist yet.
+`games/testbed` (package `testbed`) is the second project on the engine, with no TCS code (D-066).
 
 ## Dependency graph
 
 ```
+testbed             ──► engine-app, engine-assets, engine-core, engine-ecs, engine-platform,
+                        engine-render-api, engine-scene (+ bevy_reflect); never tcs-*
 tcs-game            ──► engine-app, engine-assets, engine-core, engine-ecs, engine-platform,
                         engine-render-api, engine-scene, tcs-sim (+ bevy_reflect)
 engine-app          ──► engine-assets, engine-core, engine-ecs, engine-platform,
@@ -43,7 +46,7 @@ engine-render-wgpu  ──► engine-assets, engine-core, engine-presentation,
                         engine-render-api (+ wgpu, bytemuck)
 engine-presentation ──► engine-core, engine-render-api (+ wgpu, pollster, bytemuck)
 engine-platform     ──► engine-core (+ winit, gilrs)
-engine-render-api   ──► engine-assets, engine-core
+engine-render-api   ──► engine-assets, engine-core, engine-ecs, engine-scene (+ bevy_reflect)
 engine-scene        ──► engine-ecs, engine-core (+ bevy_reflect)
 engine-ecs          ──► engine-core (+ bevy_reflect)
 engine-assets       ──► engine-core (+ postcard, bytemuck, bevy_reflect)
@@ -53,7 +56,7 @@ engine-core         ──► glam, serde, ron, tracing, bevy_reflect (+ tracing
 
 Rules (checked in CI by `tools/check-deps.sh`, D-008):
 - Dependencies flow downward only: games, then `engine-app`, then subsystems, then `engine-core`.
-- No engine crate depends on a game crate.
+- No engine crate depends on a game crate, and the testbed depends on no TCS crate.
 - `engine-core`, `engine-ecs`, `engine-scene`, `engine-assets`, `engine-render-api`, and `tcs-sim` have no GPU, windowing, or platform dependencies.
 - `tcs-sim` depends only on `engine-core`, `engine-ecs`, and `engine-scene` (D-062).
 
@@ -126,6 +129,7 @@ The render boundary. Plain data, no GPU types.
 - `water`: `Water` (center, waves, time, ramp) and `WaterGrid` settings.
 - `sky`: `Sky`, `Stars`, `sky_light`, and the seeded `generate_stars` (D-053).
 - `upscale`: integer viewport and the 640x360 cap (D-035).
+- `extract`: `MeshInstance`, `Hidden`, and `extract_meshes`: draw items for a world's meshes, interpolated (D-066).
 - `renderer`: the `Renderer` trait: named paths with live `set_path`, `set_look`, `set_internal_resolution`, `set_output_size`, `render`.
 - Preview the look without a GPU: `cargo run -p engine-render-api --example look_preview -- out.bmp`.
 
@@ -152,7 +156,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 
 ## engine-app
 
-- `run(AppInfo, make_game)`: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep, render), start logging, install the crash hook, load the look, build the game, run the loop.
+- `run(AppInfo, make_game)`: find the game's config folder (`AppInfo::config_dir`, D-066) and the data folder, load `config/app.ron` (`AppConfig`: log, window, timestep, render, including the starting render path), start logging, install the crash hook, load the look, build the game, run the loop.
 - `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `worlds()` (named worlds for the inspector), `debug_lines()` (readouts for the inspector's Game window), `wants_cursor_capture()` and `cursor_captured()` (mouse look; the app captures the mouse while the inspector is closed and the window has focus, Escape releases it, a click captures it again).
 - `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
 - Render-path switches and opening the inspector restart the frame clock, so the stall isn't counted as game time (D-055, D-058).
@@ -170,7 +174,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 ## TCS (current state)
 
 - `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065).
-- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in its own presentation `World`: a camera entity (`Lens`) overlooking the ship, and a visual ship root with a named child part (`MeshInstance`) per layout solid and ladder, drawn interpolated between ticks. The root copies the sim ship's pose each tick, so the box ship rides the real sea. Keys **1**, **2**, **3** switch the sea state. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). `ViewConfig` lives on a "view" entity in the scene world, so it is live-editable; **[** and **]** step comfort (D-065). **F3** shows the fixed overview camera (with the player as a red box). The mouse is captured while playing (Escape releases it, a click captures again). The inspector shows both worlds ("sim" and "scene"). The player camera replaces the fixed camera in 8c.
+- `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065).
 
 ## Config files
 
