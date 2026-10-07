@@ -1,10 +1,12 @@
 //! The Cursed Sea executable.
 
+mod audio;
 mod controls;
 mod look_test;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
+use engine_audio::{AudioSnapshot, Sound};
 use engine_core::math::{DVec3, Quat, Vec2};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
@@ -13,10 +15,11 @@ use engine_render_api::{Camera, RenderSnapshot};
 use engine_scene::{GlobalTransform, Name, PreviousGlobalTransform};
 use tcs_sim::player::{PlayerConfig, PlayerState};
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
-use tcs_sim::ship::{ShipConfig, ShipMotionConfig};
+use tcs_sim::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use tcs_sim::traversal::TraversalTimer;
 use tcs_sim::{Command, Sim, SimConfig};
 
+use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
 use crate::controls::{Bob, Look, ViewConfig};
 use crate::look_test::{LookTest, LookTestConfig};
 
@@ -46,6 +49,8 @@ struct Tcs {
     bob: Bob,
     /// The mouse is captured, so mouse motion looks around.
     mouse_look: bool,
+    /// The ship's sounds (presentation only).
+    audio: ShipAudio,
     /// Showing the overview camera instead of the player's view.
     overview: bool,
 }
@@ -60,6 +65,7 @@ impl Tcs {
         let player: PlayerConfig = ctx.load_config("player.ron")?;
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
+        let audio: AudioConfig = ctx.load_config("audio.ron")?;
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
         // The host picks the seed; a new one each run.
         let seed = std::time::SystemTime::now()
@@ -72,6 +78,10 @@ impl Tcs {
             seed,
         })?;
         scene.tick(&ship_pose(&sim), &player_pose(&sim));
+        let audio = {
+            let _memory = memory::scope(Category::Audio);
+            ShipAudio::new(audio, ctx.assets_dir(), seed.rotate_left(17))
+        };
         // The view settings live in the scene world, so the inspector can
         // tune them while playing.
         let world = scene.world_mut();
@@ -88,6 +98,7 @@ impl Tcs {
             bob: Bob::default(),
             mouse_look: false,
             overview: false,
+            audio,
         })
     }
 
@@ -156,6 +167,28 @@ impl Tcs {
         let walking = state.grounded && !state.on_ladder;
         self.bob.tick(speed, walking, config.walk_speed, view, dt);
     }
+
+    /// Lets the ship's sounds react to this tick's sim state.
+    fn update_audio(&mut self, dt: f32) {
+        let sim = &self.sim;
+        let world = sim.world();
+        let motion = world
+            .get::<ShipMotion>(sim.ship())
+            .map(|m| *m)
+            .unwrap_or_default();
+        let state = sim
+            .player(0)
+            .and_then(|p| world.get::<PlayerState>(p).map(|s| *s))
+            .unwrap_or_default();
+        let now = ShipSounds {
+            sea_state: &sim.sea().name,
+            motion,
+            velocity: state.velocity,
+            on_ladder: state.on_ladder,
+            stepped: self.bob.stepped(),
+        };
+        self.audio.tick(&now, dt);
+    }
 }
 
 /// An entity's world transform `alpha` of the way from the previous tick.
@@ -198,6 +231,7 @@ impl Game for Tcs {
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));
         self.update_bob(&view, dt as f32);
+        self.update_audio(dt as f32);
         self.last_dt = dt;
     }
 
@@ -245,6 +279,14 @@ impl Game for Tcs {
             .extract(alpha, t, self.sim.sea(), camera, snapshot);
     }
 
+    fn audio(&mut self, snapshot: &mut AudioSnapshot) {
+        self.audio.drain_into(snapshot);
+    }
+
+    fn sounds(&self) -> &Assets<Sound> {
+        self.audio.sounds()
+    }
+
     fn meshes(&self) -> &Assets<Mesh> {
         self.scene.meshes()
     }
@@ -259,6 +301,7 @@ impl Game for Tcs {
     fn debug_lines(&mut self, lines: &mut Vec<(&'static str, String)>) {
         let sim = &self.sim;
         lines.push(("sea state", sim.sea().name.clone()));
+        lines.push(("sounds played", self.audio.played().to_string()));
         lines.push((
             "comfort",
             format!("{:.0}%  ([ and ] to change)", self.view().comfort * 100.0),
@@ -323,6 +366,7 @@ fn main() -> anyhow::Result<()> {
         name: "TCS",
         title: "The Cursed Sea",
         config_dir: "config",
+        assets_dir: "assets",
         version: env!("CARGO_PKG_VERSION"),
     };
     engine_app::run(info, Tcs::new)?;

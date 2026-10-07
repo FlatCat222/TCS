@@ -1,0 +1,456 @@
+//! The ship's sounds (D-074): waves against the hull, creaking timbers, and
+//! footsteps, all placeholders. Presentation only: they are derived from sim
+//! state after each tick, and the sim never knows about sound. Randomness
+//! here (which recording, small pitch changes) is the client's own, not the
+//! sim's seeded RNG.
+//!
+//! Every number is in `config/audio.ron` (CLAUDE.md rule 7).
+
+use std::path::Path;
+
+use engine_assets::Assets;
+use engine_audio::{AudioSnapshot, Sound, SoundEvent};
+use engine_core::Handle;
+use engine_core::math::Vec3;
+use serde::{Deserialize, Serialize};
+use tcs_sim::ship::ShipMotion;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AudioConfig {
+    pub waves: WavesConfig,
+    pub creaks: CreaksConfig,
+    pub footsteps: FootstepsConfig,
+}
+
+/// Waves breaking against the hull, more often and louder in rough seas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WavesConfig {
+    /// Sound files in the assets folder; one is picked at random each time.
+    pub files: Vec<String>,
+    /// How often and how loud, per sea state (by name). A sea state not
+    /// listed has no wave sounds.
+    pub sea_states: Vec<WaveRate>,
+    /// Playback speed picked between these (pitch variety).
+    pub rate: (f32, f32),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaveRate {
+    pub sea_state: String,
+    /// Seconds between waves, picked between these.
+    pub interval: (f32, f32),
+    /// Amplitude factor, 0 to 1.
+    pub volume: f32,
+}
+
+/// Timbers creaking when the ship turns at the end of a roll or pitch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CreaksConfig {
+    pub files: Vec<String>,
+    /// No creak for turns at smaller tilts than this, in degrees.
+    pub min_tilt_degrees: f32,
+    /// Turns at this tilt or more creak at full volume.
+    pub full_tilt_degrees: f32,
+    /// Volume at the smallest and the full tilt.
+    pub volume: (f32, f32),
+    pub rate: (f32, f32),
+    /// At least this many seconds between creaks.
+    pub min_gap_seconds: f32,
+}
+
+/// Footsteps on the deck (in step with the head bob) and on ladders.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FootstepsConfig {
+    pub files: Vec<String>,
+    pub walk_volume: f32,
+    pub run_volume: f32,
+    /// Faster than this (m/s) counts as running.
+    pub run_above_speed: f32,
+    /// Meters climbed per ladder step sound.
+    pub ladder_rung: f32,
+    pub ladder_volume: f32,
+    pub rate: (f32, f32),
+}
+
+impl Default for WavesConfig {
+    fn default() -> Self {
+        Self {
+            files: Vec::new(),
+            sea_states: Vec::new(),
+            rate: (0.9, 1.1),
+        }
+    }
+}
+
+impl Default for CreaksConfig {
+    fn default() -> Self {
+        Self {
+            files: Vec::new(),
+            min_tilt_degrees: 1.5,
+            full_tilt_degrees: 8.0,
+            volume: (0.15, 0.6),
+            rate: (0.85, 1.1),
+            min_gap_seconds: 1.5,
+        }
+    }
+}
+
+impl Default for FootstepsConfig {
+    fn default() -> Self {
+        Self {
+            files: Vec::new(),
+            walk_volume: 0.4,
+            run_volume: 0.6,
+            run_above_speed: 4.0,
+            ladder_rung: 0.4,
+            ladder_volume: 0.3,
+            rate: (0.92, 1.08),
+        }
+    }
+}
+
+/// What the ship sounds react to after one sim tick.
+pub struct ShipSounds<'a> {
+    pub sea_state: &'a str,
+    pub motion: ShipMotion,
+    /// Ship-space velocity of the player, m/s.
+    pub velocity: Vec3,
+    pub on_ladder: bool,
+    /// The head bob crossed a step this tick (a foot touched the deck).
+    pub stepped: bool,
+}
+
+pub struct ShipAudio {
+    config: AudioConfig,
+    sounds: Assets<Sound>,
+    waves: Vec<Handle<Sound>>,
+    creaks: Vec<Handle<Sound>>,
+    steps: Vec<Handle<Sound>>,
+    rng: ClientRng,
+    /// Seconds until the next wave sound.
+    next_wave: f32,
+    since_creak: f32,
+    previous_rates: Option<(f32, f32)>,
+    /// Meters climbed since the last ladder step.
+    climbed: f32,
+    last_step: usize,
+    /// Sounds started so far, for the inspector.
+    played: u64,
+    /// Sounds started since the last frame.
+    pending: Vec<SoundEvent>,
+}
+
+impl ShipAudio {
+    /// Loads the sounds named in `config` from `assets_dir`. A missing or
+    /// broken file is logged and left out; the game still runs.
+    pub fn new(config: AudioConfig, assets_dir: Option<&Path>, seed: u64) -> Self {
+        let mut sounds = Assets::new();
+        let mut load = |files: &[String]| -> Vec<Handle<Sound>> {
+            let Some(dir) = assets_dir else {
+                return Vec::new();
+            };
+            files
+                .iter()
+                .filter_map(|f| match Sound::load(&dir.join(f)) {
+                    Ok(sound) => Some(sounds.insert(sound)),
+                    Err(e) => {
+                        tracing::warn!("sound {f}: {e}");
+                        None
+                    }
+                })
+                .collect()
+        };
+        let waves = load(&config.waves.files);
+        let creaks = load(&config.creaks.files);
+        let steps = load(&config.footsteps.files);
+        if assets_dir.is_none() {
+            tracing::warn!("no assets folder found: the ship is silent");
+        }
+        let bytes: usize = sounds.iter().map(|(_, s)| s.byte_size()).sum();
+        tracing::info!(
+            sounds = sounds.len(),
+            kib = bytes / 1024,
+            "ship sounds loaded"
+        );
+        Self {
+            config,
+            sounds,
+            waves,
+            creaks,
+            steps,
+            rng: ClientRng::new(seed),
+            next_wave: 0.5,
+            since_creak: 0.0,
+            previous_rates: None,
+            climbed: 0.0,
+            last_step: 0,
+            played: 0,
+            pending: Vec::new(),
+        }
+    }
+
+    /// How many sounds have started since the game began.
+    pub fn played(&self) -> u64 {
+        self.played
+    }
+
+    pub fn sounds(&self) -> &Assets<Sound> {
+        &self.sounds
+    }
+
+    /// Reacts to one sim tick of `dt` seconds.
+    pub fn tick(&mut self, now: &ShipSounds<'_>, dt: f32) {
+        self.waves(now.sea_state, dt);
+        self.creaks(&now.motion, dt);
+        self.footsteps(now, dt);
+    }
+
+    /// Moves this frame's sounds into `snapshot`.
+    pub fn drain_into(&mut self, snapshot: &mut AudioSnapshot) {
+        snapshot.events.append(&mut self.pending);
+    }
+
+    fn waves(&mut self, sea_state: &str, dt: f32) {
+        let config = &self.config.waves;
+        let Some(rate) = config.sea_states.iter().find(|s| s.sea_state == sea_state) else {
+            return;
+        };
+        self.next_wave -= dt;
+        if self.next_wave > 0.0 {
+            return;
+        }
+        self.next_wave = self.rng.range(rate.interval);
+        let (volume, speed) = (rate.volume, self.rng.range(config.rate));
+        if let Some(sound) = self.rng.pick(&self.waves) {
+            self.play(sound, volume, speed);
+        }
+    }
+
+    /// A creak when roll or pitch turns around far enough from level.
+    fn creaks(&mut self, motion: &ShipMotion, dt: f32) {
+        self.since_creak += dt;
+        let rates = (motion.roll_rate, motion.pitch_rate);
+        let Some(previous) = self.previous_rates.replace(rates) else {
+            return;
+        };
+        let turned = |before: f32, now: f32| before * now < 0.0;
+        let mut tilt: f32 = 0.0;
+        if turned(previous.0, rates.0) {
+            tilt = tilt.max(motion.roll.abs());
+        }
+        if turned(previous.1, rates.1) {
+            tilt = tilt.max(motion.pitch.abs());
+        }
+        let c = &self.config.creaks;
+        let tilt = tilt.to_degrees();
+        if tilt < c.min_tilt_degrees || self.since_creak < c.min_gap_seconds {
+            return;
+        }
+        let span = (c.full_tilt_degrees - c.min_tilt_degrees).max(0.01);
+        let t = ((tilt - c.min_tilt_degrees) / span).clamp(0.0, 1.0);
+        let volume = c.volume.0 + (c.volume.1 - c.volume.0) * t;
+        let speed = self.rng.range(c.rate);
+        if let Some(sound) = self.rng.pick(&self.creaks) {
+            self.since_creak = 0.0;
+            self.play(sound, volume, speed);
+        }
+    }
+
+    fn footsteps(&mut self, now: &ShipSounds<'_>, dt: f32) {
+        let c = &self.config.footsteps;
+        let volume = if now.on_ladder {
+            self.climbed += now.velocity.y.abs() * dt;
+            let rung = c.ladder_rung.max(0.05);
+            if self.climbed < rung {
+                return;
+            }
+            // Keep the overshoot, so steps follow distance, not ticks.
+            self.climbed -= rung;
+            c.ladder_volume
+        } else {
+            self.climbed = 0.0;
+            if !now.stepped {
+                return;
+            }
+            let speed = (now.velocity.x * now.velocity.x + now.velocity.z * now.velocity.z).sqrt();
+            if speed > c.run_above_speed {
+                c.run_volume
+            } else {
+                c.walk_volume
+            }
+        };
+        let speed = self.rng.range(c.rate);
+        if self.steps.is_empty() {
+            return;
+        }
+        // Never the same recording twice in a row.
+        let mut i = self.rng.index(self.steps.len());
+        if self.steps.len() > 1 && i == self.last_step {
+            i = (i + 1) % self.steps.len();
+        }
+        self.last_step = i;
+        self.play(self.steps[i], volume, speed);
+    }
+
+    fn play(&mut self, sound: Handle<Sound>, volume: f32, rate: f32) {
+        self.played += 1;
+        self.pending.push(SoundEvent {
+            sound,
+            volume,
+            rate,
+        });
+    }
+}
+
+/// A tiny xorshift generator for presentation-only randomness.
+struct ClientRng(u64);
+
+impl ClientRng {
+    fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
+    /// Uniform in 0..1.
+    fn next(&mut self) -> f32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        (x >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    fn range(&mut self, (lo, hi): (f32, f32)) -> f32 {
+        lo + (hi - lo) * self.next()
+    }
+
+    fn index(&mut self, len: usize) -> usize {
+        ((self.next() * len as f32) as usize).min(len.saturating_sub(1))
+    }
+
+    fn pick(&mut self, from: &[Handle<Sound>]) -> Option<Handle<Sound>> {
+        (!from.is_empty()).then(|| from[self.index(from.len())])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn audio() -> ShipAudio {
+        let config: AudioConfig = engine_core::config::load_ron(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/audio.ron"),
+        )
+        .unwrap();
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
+        ShipAudio::new(config, Some(&assets), 7)
+    }
+
+    fn calm_deck<'a>() -> ShipSounds<'a> {
+        ShipSounds {
+            sea_state: "Calm",
+            motion: ShipMotion::default(),
+            velocity: Vec3::ZERO,
+            on_ladder: false,
+            stepped: false,
+        }
+    }
+
+    fn count(audio: &mut ShipAudio) -> usize {
+        let mut snapshot = AudioSnapshot::default();
+        audio.drain_into(&mut snapshot);
+        snapshot.events.len()
+    }
+
+    #[test]
+    fn shipped_sounds_and_config_load() {
+        let a = audio();
+        assert_eq!(a.waves.len(), 4);
+        assert_eq!(a.creaks.len(), 1);
+        assert_eq!(a.steps.len(), 5);
+    }
+
+    #[test]
+    fn storms_bring_more_waves_than_calm() {
+        let waves_in = |state: &str| {
+            let mut a = audio();
+            let mut now = calm_deck();
+            now.sea_state = state;
+            let mut n = 0;
+            for _ in 0..60 * 60 {
+                a.tick(&now, 1.0 / 60.0);
+                n += count(&mut a);
+            }
+            n
+        };
+        assert!(waves_in("Storm") > waves_in("Calm") * 2);
+    }
+
+    #[test]
+    fn a_step_on_deck_and_rungs_on_a_ladder_make_footsteps() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none"; // no wave sounds in this test
+        now.stepped = true;
+        now.velocity = Vec3::new(3.0, 0.0, 0.0);
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(count(&mut a), 1);
+        // Two meters up a ladder: five rungs at 0.4 m.
+        let mut climb = calm_deck();
+        climb.sea_state = "none";
+        climb.on_ladder = true;
+        climb.velocity = Vec3::new(0.0, 2.0, 0.0);
+        let mut steps = 0;
+        for _ in 0..60 {
+            a.tick(&climb, 1.0 / 60.0);
+            steps += count(&mut a);
+        }
+        assert_eq!(steps, 5);
+    }
+
+    #[test]
+    fn creaks_come_when_a_big_roll_turns_around() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.motion.roll = 6f32.to_radians();
+        now.motion.roll_rate = 0.1;
+        for _ in 0..120 {
+            a.tick(&now, 1.0 / 60.0);
+        }
+        count(&mut a);
+        now.motion.roll_rate = -0.1; // turns at 6 degrees
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(count(&mut a), 1);
+        // A tiny roll turning around is silent.
+        now.motion.roll = 0.5f32.to_radians();
+        now.motion.roll_rate = 0.1;
+        for _ in 0..240 {
+            a.tick(&now, 1.0 / 60.0);
+        }
+        assert_eq!(count(&mut a), 0);
+    }
+
+    #[test]
+    fn behaves_the_same_at_30_and_60_ticks() {
+        // Ladder steps depend on distance, not ticks (CLAUDE.md rule 11).
+        let steps_at = |hz: f32| {
+            let mut a = audio();
+            let mut climb = calm_deck();
+            climb.sea_state = "none";
+            climb.on_ladder = true;
+            climb.velocity = Vec3::new(0.0, 2.2, 0.0);
+            let mut n = 0;
+            for _ in 0..(hz * 3.0) as usize {
+                a.tick(&climb, 1.0 / hz);
+                n += count(&mut a);
+            }
+            n
+        };
+        assert_eq!(steps_at(30.0), steps_at(60.0));
+    }
+}

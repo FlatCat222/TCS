@@ -36,10 +36,16 @@ pub fn user_data_dir(app_name: &str) -> PathBuf {
 /// builds). Returns `None` if neither exists; callers then use built-in
 /// defaults.
 pub fn find_config_dir(dev_path: &str) -> Option<PathBuf> {
+    find_data_dir(dev_path, "config")
+}
+
+/// Finds a game's data folder (config, assets): `dev_path` under the
+/// working directory, else `shipped_name` next to the executable.
+pub fn find_data_dir(dev_path: &str, shipped_name: &str) -> Option<PathBuf> {
     let from_cwd = std::env::current_dir().ok().map(|d| d.join(dev_path));
     let from_exe = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|d| d.join("config")));
+        .and_then(|exe| exe.parent().map(|d| d.join(shipped_name)));
     [from_cwd, from_exe]
         .into_iter()
         .flatten()

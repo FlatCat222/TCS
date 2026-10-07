@@ -1,0 +1,39 @@
+// The ship's sounds (D-074): placeholders, all CC0 (assets/sounds/CREDITS.md).
+// Files are in the assets folder. Volumes are amplitude factors (0 to 1,
+// before the overall volume in app.ron); rates are playback speeds (pitch).
+(
+    // Waves breaking against the hull, more often and louder in rough seas.
+    waves: (
+        files: ["sounds/wave_01.flac", "sounds/wave_02.flac", "sounds/wave_03.flac", "sounds/wave_04.flac"],
+        // Per sea state: seconds between waves (picked between the two),
+        // and volume. A sea state not listed here has no wave sounds.
+        sea_states: [
+            (sea_state: "Calm",     interval: (6.0, 12.0), volume: 0.25),
+            (sea_state: "Moderate", interval: (2.5, 5.5),  volume: 0.45),
+            (sea_state: "Storm",    interval: (0.8, 2.2),  volume: 0.75),
+        ],
+        rate: (0.85, 1.1),
+    ),
+    // Timbers creak when a roll or pitch turns around far enough from level.
+    creaks: (
+        files: ["sounds/creak.ogg"],
+        min_tilt_degrees: 1.5,
+        full_tilt_degrees: 8.0,
+        // Volume at the smallest tilt that creaks, and at the full tilt.
+        volume: (0.15, 0.6),
+        rate: (0.8, 1.15),
+        min_gap_seconds: 1.5,
+    ),
+    // Footsteps: on deck, one per head-bob step (view.ron bob_stride);
+    // on ladders, one per rung climbed.
+    footsteps: (
+        files: ["sounds/step_01.ogg", "sounds/step_02.ogg", "sounds/step_03.ogg", "sounds/step_04.ogg", "sounds/step_05.ogg"],
+        walk_volume: 0.4,
+        run_volume: 0.6,
+        // Faster than this (m/s) counts as running (walk is 3.0, run 5.5).
+        run_above_speed: 4.0,
+        ladder_rung: 0.4,
+        ladder_volume: 0.3,
+        rate: (0.92, 1.08),
+    ),
+)

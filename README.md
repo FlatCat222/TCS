@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is in progress:** the CPU software renderer is built (the game now runs without any GPU); audio is next.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is in progress:** the CPU software renderer is built (the game now runs without any GPU), and the ship has sound: waves on the hull, creaking timbers, and footsteps (placeholders).
 
 ---
 
@@ -48,13 +48,14 @@ If the design document and the engine handoff disagree about game design, the de
 
 - **Language:** Rust (stable)
 - **Windowing and input:** `winit`, `gilrs` for gamepads
-- **Graphics:** `wgpu` (Vulkan, Metal, DX12, OpenGL), shaders in WGSL
+- **Graphics:** `wgpu` (Vulkan, Metal, DX12, OpenGL), shaders in WGSL; a CPU software renderer of our own
+- **Audio:** `kira` (output through `cpal`); sounds decoded by `lewton` (Ogg Vorbis) and `claxon` (FLAC)
 - **Math:** `glam`
 - **Reflection:** `bevy_reflect`, used standalone (powers the inspector and, later, scene files)
 - **Data:** `serde` with `ron` (config files and simulation snapshots) and `postcard` (binary assets)
 - **Developer tools:** `tracing` with Tracy for profiling; `egui` for the in-game inspector
 - **Own implementations:** the ECS, the render boundary, and the retro look
-- **Planned:** `kira` for audio, `rapier` for physics, `steamworks` for Steam
+- **Planned:** `rapier` for physics, `steamworks` for Steam
 
 The full dependency list, the reasoning behind it, and the license policy are in [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md).
 
@@ -69,6 +70,7 @@ The full dependency list, the reasoning behind it, and the license policy are in
 ├── DECISIONS.md            Decision log
 ├── docs/                   Architecture notes and the TCS design document
 ├── config/                 Tunable values and data files
+├── assets/                 Game assets (sounds), with their credits
 ├── crates/                 The engine
 │   ├── core/               Math, handles, time, config, logging, profiling, errors
 │   ├── platform/           Window, input, gamepad, filesystem, event loop
@@ -77,7 +79,10 @@ The full dependency list, the reasoning behind it, and the license policy are in
 │   ├── assets/             Handles, loaders, async loading, versioned formats
 │   ├── render-api/         Render snapshot and renderer interface (no GPU types)
 │   ├── render-wgpu/        GPU renderer and render paths
+│   ├── render-soft/        CPU software renderer (retro path, no GPU)
 │   ├── presentation/       Gets finished frames to the window
+│   ├── audio/              Sounds, audio snapshot, output interface (no OS audio)
+│   ├── audio-kira/         Audio output through kira
 │   ├── inspector/          The in-game explorer
 │   └── app/                Main loop, fixed timestep, live renderer switching
 ├── games/
@@ -129,7 +134,7 @@ cargo build -p tcs-game --release --no-default-features   # shipping build: no d
 cargo run -p testbed                     # the engine testbed (no TCS code)
 ```
 
-Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel.
+Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel. You hear waves against the hull (more often and louder in rougher seas), the timbers creaking as the ship rolls, and your footsteps on deck and ladders (placeholder sounds, credited in `assets/sounds/CREDITS.md`).
 
 | Key | Action |
 |---|---|
@@ -147,13 +152,14 @@ Settings live in `config/`:
 
 | File | What you can change |
 |---|---|
-| `app.ron` | Window, renderer (GPU or software) and graphics backend, vsync, internal resolution, tick rate and its fallback, water detail, safe-mode settings, logging |
+| `app.ron` | Window, renderer (GPU or software) and graphics backend, vsync, internal resolution, tick rate and its fallback, water detail, audio on/off and volume, safe-mode settings, logging |
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
 | `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start |
 | `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship, motion comfort, head bob |
 | `look_test.ron` | The scene: overview camera, moonlight, sky gradient, stars |
+| `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
 
@@ -179,7 +185,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
 | 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Done (2026-10-07) |
-| 2 | CPU software renderer, audio (the physics upgrade waits until a system needs it) | In progress: software renderer done |
+| 2 | CPU software renderer, audio (the physics upgrade waits until a system needs it) | In progress: software renderer and audio done |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
 Phase 1 exists to answer four feel questions about the game before more is built:

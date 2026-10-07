@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use engine_assets::{Assets, Mesh};
+use engine_audio::{AudioOutput, AudioSnapshot, SilentOutput, Sound};
 use engine_core::config::{self, ConfigError};
 use engine_core::log::{self, LogConfig, LogError};
 use engine_core::memory::{self, Category};
@@ -80,6 +81,9 @@ const TIMING_REPORT_INTERVAL: Duration = Duration::from_secs(1);
 /// Mesh store for games that have no meshes.
 static NO_MESHES: Assets<Mesh> = Assets::new();
 
+/// Sound store for games that have no sounds.
+static NO_SOUNDS: Assets<Sound> = Assets::new();
+
 /// Who is running. Used for the window title, log and crash-log names, and the
 /// per-user data folder.
 #[derive(Debug, Clone, Copy)]
@@ -92,6 +96,10 @@ pub struct AppInfo {
     /// root (for example `"config"`). Shipped builds use `config` next to
     /// the executable.
     pub config_dir: &'static str,
+    /// The game's assets folder (sounds) during development, relative to
+    /// the repo root (for example `"assets"`). Shipped builds use `assets`
+    /// next to the executable.
+    pub assets_dir: &'static str,
     pub version: &'static str,
 }
 
@@ -104,6 +112,26 @@ pub struct AppConfig {
     pub timestep: TimestepConfig,
     pub render: RenderSettings,
     pub safe_mode: SafeModeSettings,
+    pub audio: AudioSettings,
+}
+
+/// Audio settings (`audio` in `config/app.ron`, D-074).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AudioSettings {
+    /// Off: no audio device is opened (the fallback chain's "no audio").
+    pub enabled: bool,
+    /// Overall volume, 0 to 1.
+    pub volume: f32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: 0.8,
+        }
+    }
 }
 
 /// The launch flag that starts at the bottom of the fallback chain
@@ -197,6 +225,7 @@ pub enum AppError {
 #[derive(Debug)]
 pub struct AppContext {
     config_dir: Option<PathBuf>,
+    assets_dir: Option<PathBuf>,
     data_dir: PathBuf,
     look: Look,
 }
@@ -205,6 +234,11 @@ impl AppContext {
     /// The `config/` folder in use, if one was found.
     pub fn config_dir(&self) -> Option<&Path> {
         self.config_dir.as_deref()
+    }
+
+    /// The assets folder in use (sounds), if one was found.
+    pub fn assets_dir(&self) -> Option<&Path> {
+        self.assets_dir.as_deref()
     }
 
     /// The per-user folder for logs, crash logs, and (later) saves.
@@ -240,6 +274,15 @@ pub trait Game {
     fn extract(&mut self, _alpha: f32, _snapshot: &mut RenderSnapshot) {}
 
     /// The meshes the snapshot's draw items refer to.
+    /// Starts this frame's sounds: called once per frame after `extract`.
+    /// `snapshot` has been cleared.
+    fn audio(&mut self, _snapshot: &mut AudioSnapshot) {}
+
+    /// The sounds the audio snapshot's events refer to.
+    fn sounds(&self) -> &Assets<Sound> {
+        &NO_SOUNDS
+    }
+
     fn meshes(&self) -> &Assets<Mesh> {
         &NO_MESHES
     }
@@ -280,6 +323,7 @@ where
     E: Into<Box<dyn Error + Send + Sync>>,
 {
     let config_dir = engine_platform::paths::find_config_dir(info.config_dir);
+    let assets_dir = engine_platform::paths::find_data_dir(info.assets_dir, "assets");
     let data_dir = engine_platform::paths::user_data_dir(info.name);
 
     // Config comes before logging (it configures logging), so a missing file
@@ -326,10 +370,12 @@ where
     let look = load_look(config_dir.as_deref(), &app_config.render.look_file)?;
     let ctx = AppContext {
         config_dir,
+        assets_dir,
         data_dir,
         look,
     };
     let game = make_game(&ctx).map_err(|e| AppError::GameInit(e.into()))?;
+    let audio = open_audio(&app_config.audio);
     let main_loop = MainLoop {
         game,
         timestep: FixedTimestep::new(&app_config.timestep),
@@ -348,10 +394,32 @@ where
         inspector: None,
         restart_frame_clock: false,
         capture: CursorCapture::default(),
+        audio,
+        audio_snapshot: AudioSnapshot::default(),
     };
     engine_platform::run(info.title, &app_config.window, main_loop)?;
     tracing::info!("shut down cleanly");
     Ok(())
+}
+
+/// Opens the audio output. Never fails: without a working audio device the
+/// game runs silent (handoff section 15).
+fn open_audio(settings: &AudioSettings) -> Box<dyn AudioOutput> {
+    let mut output: Box<dyn AudioOutput> = if !settings.enabled {
+        tracing::info!("audio is off");
+        Box::new(SilentOutput::default())
+    } else {
+        let _memory = memory::scope(Category::Audio);
+        match engine_audio_kira::KiraOutput::new() {
+            Ok(kira) => Box::new(kira),
+            Err(e) => {
+                tracing::warn!("no audio: {e}");
+                Box::new(SilentOutput::default())
+            }
+        }
+    };
+    output.set_volume(settings.volume.clamp(0.0, 1.0));
+    output
 }
 
 /// Loads the look. A missing file falls back to a built-in grey look (the
@@ -403,6 +471,9 @@ struct MainLoop<G> {
     /// clock restarts after it so the stall isn't game time (D-055).
     restart_frame_clock: bool,
     capture: CursorCapture,
+    /// Plays the game's sounds (silent if audio is off or no device works).
+    audio: Box<dyn AudioOutput>,
+    audio_snapshot: AudioSnapshot,
 }
 
 impl<G: Game> MainLoop<G> {
@@ -641,6 +712,13 @@ impl<G: Game> PlatformApp for MainLoop<G> {
             #[cfg(not(feature = "inspector"))]
             let overlay = None;
             g.present(overlay);
+        }
+        {
+            profile_scope!("audio");
+            let _memory = memory::scope(Category::Audio);
+            self.audio_snapshot.clear();
+            self.game.audio(&mut self.audio_snapshot);
+            self.audio.play(&self.audio_snapshot, self.game.sounds());
         }
         profiling::frame_mark();
         if self.restart_frame_clock {

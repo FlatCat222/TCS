@@ -60,6 +60,13 @@
             min_dropped_frames: 2,
         ),
     ),
+    // Sound (D-074). Off, or with no working audio device, the game is
+    // silent. The game's own sounds are in audio.ron.
+    audio: (
+        enabled: true,
+        // Overall volume, 0 to 1.
+        volume: 0.8,
+    ),
     // What the --safe-mode launch flag (`run safe`) uses, on top of the
     // software renderer and the fallback tick rate (D-072).
     safe_mode: (

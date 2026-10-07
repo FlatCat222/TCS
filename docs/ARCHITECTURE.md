@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 2 is in progress (D-072): the software renderer is built (D-073); audio is next; the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
+**Current phase:** Phase 2 is in progress (D-072): the software renderer (D-073) and audio with placeholder ship sounds (D-074) are built; the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
 
 ---
 
@@ -20,6 +20,8 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules |
 | `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths | wgpu renderer |
 | `crates/render-soft` | `engine-render-soft` | Built: retro path (D-073) | CPU software renderer, no GPU types |
+| `crates/audio` | `engine-audio` | Built (D-074) | Sounds (decoded mono), Ogg and FLAC decoding, the audio snapshot, the output trait; no OS audio |
+| `crates/audio-kira` | `engine-audio-kira` | Built (D-074) | The audio output on kira (cpal) |
 | `crates/presentation` | `engine-presentation` | Built | GPU setup with fallbacks, window surface, palette and color blits, CPU presentation without a GPU |
 | `crates/inspector` | `engine-inspector` | Built | egui explorer (developer builds only) |
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics with GPU or CPU display, render-mode switching, safe mode |
@@ -39,7 +41,7 @@ tcs-game            ──► engine-app, engine-assets, engine-core, engine-ecs
                         engine-render-api, engine-scene, tcs-sim (+ bevy_reflect)
 engine-app          ──► engine-assets, engine-core, engine-ecs, engine-platform,
                         engine-presentation, engine-render-api, engine-render-wgpu,
-                        engine-render-soft
+                        engine-render-soft, engine-audio, engine-audio-kira
                         (+ engine-inspector behind the `inspector` feature)
 engine-inspector    ──► engine-core, engine-ecs, engine-scene, engine-presentation,
                         engine-platform with `raw-events`
@@ -47,6 +49,8 @@ engine-inspector    ──► engine-core, engine-ecs, engine-scene, engine-pres
 engine-render-wgpu  ──► engine-assets, engine-core, engine-presentation,
                         engine-render-api (+ wgpu, bytemuck)
 engine-render-soft   ──► engine-assets, engine-core (with `jobs`), engine-render-api
+engine-audio-kira   ──► engine-assets, engine-audio, engine-core (+ kira with cpal)
+engine-audio        ──► engine-assets, engine-core (+ lewton, claxon, bevy_reflect)
 engine-presentation ──► engine-core, engine-render-api (+ wgpu, pollster, bytemuck,
                         softbuffer, raw-window-handle)
 engine-platform     ──► engine-core (+ winit, gilrs)
@@ -62,7 +66,7 @@ engine-core         ──► glam, serde, ron, tracing, bevy_reflect (+ tracing
 Rules (checked in CI by `tools/check-deps.sh`, D-008):
 - Dependencies flow downward only: games, then `engine-app`, then subsystems, then `engine-core`.
 - No engine crate depends on a game crate, and the testbed depends on no TCS crate.
-- `engine-core`, `engine-ecs`, `engine-scene`, `engine-assets`, `engine-render-api`, `engine-render-soft`, and `tcs-sim` have no GPU, windowing, or platform dependencies.
+- `engine-core`, `engine-ecs`, `engine-scene`, `engine-assets`, `engine-render-api`, `engine-render-soft`, `engine-audio`, and `tcs-sim` have no GPU, windowing, audio-device, or platform dependencies.
 - `tcs-sim` depends only on `engine-core`, `engine-ecs`, and `engine-scene` (D-062).
 
 ## Frame flow
@@ -72,6 +76,7 @@ Rules (checked in CI by `tools/check-deps.sh`, D-008):
 2. `snapshot.clear()`, then `Game::extract(alpha, &mut snapshot)`: the game describes the frame as plain data.
 3. `renderer.render(&snapshot, game.meshes())`.
 4. Present the frame (`Graphics::present`): through the GPU blit, with the inspector drawn on top at window resolution when it is open, or through the CPU when there is no GPU (D-072).
+5. Audio: clear the `AudioSnapshot`, call `Game::audio(&mut snapshot)`, and play it through the `AudioOutput` (kira, or silent) against `Game::sounds()` (D-074).
 
 Graphics are created when the window exists (`graphics.rs`): the GPU when any backend works, otherwise the software renderer shown through the CPU; only if even that fails does the sim run unrendered. **F2** cycles render modes live (`retro`, `forward`, `soft` with a GPU); **F1** opens the inspector (developer builds, GPU only).
 
@@ -174,11 +179,22 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 - Frames are drawn in 8-row bands (each with its own color and depth rows) as parallel jobs, then copied into the frame. Buffers are reused, so frames don't allocate after warm-up.
 - Tests (no GPU needed): the CPU look reference (exact), the wgpu golden cube scene (14 of 57,600 pixels differ), the sea vs. the sim's surface (6.7 mm), the dry box, determinism; `tests/parity.rs` renders one full scene on both renderers (5 of 57,600 pixels differ on DX12, 6 on OpenGL; skips without a GPU). `examples/soft_bench.rs` times a TCS-like scene (`RAYON_NUM_THREADS` limits threads).
 
+## engine-audio
+
+Plain data, no OS audio (D-074).
+- `Sound`: mono 16-bit samples and a sample rate. `Sound::load` decodes `.ogg` (`lewton`) or `.flac` (`claxon`), mixing stereo down to mono.
+- `AudioSnapshot`: the sounds a frame starts (`SoundEvent`: sound handle, volume as an amplitude factor, playback rate), reused per frame.
+- `AudioOutput`: the thin trait an output implements (`name`, `set_volume`, `play`). `SilentOutput` is the fallback; it counts what it was asked to play.
+
+## engine-audio-kira
+
+`KiraOutput` opens the default audio device through kira 0.12, using only its `cpal` feature (kira's own decoders would pull in the MPL-2.0 symphonia). It plays each snapshot, converting a sound to kira's stereo float frames the first time it plays and forgetting it once unloaded. Volumes become decibels. kira's `triple_buffer` dependency is the one MPL-2.0 exception in `deny.toml` (D-074).
+
 ## engine-app
 
-- `run(AppInfo, make_game)`: find the game's config folder (`AppInfo::config_dir`, D-066) and the data folder, load `config/app.ron` (`AppConfig`: log, window, timestep, render, including the renderer and starting render mode, and safe mode), apply `--safe-mode` if given, start logging, install the crash hook, load the look, build the game, run the loop.
+- `run(AppInfo, make_game)`: find the game's config and assets folders (`AppInfo::config_dir`, `assets_dir`; D-066, D-074) and the data folder, load `config/app.ron` (`AppConfig`: log, window, timestep, render, including the renderer and starting render mode, and safe mode), apply `--safe-mode` if given, start logging, install the crash hook, load the look, build the game, open the audio output (silent if audio is off or no device works), run the loop.
 - `graphics.rs` (D-072, D-073): the `Display` (GPU presenter or `SoftPresenter`), the active renderer (`WgpuRenderer` or `SoftRenderer`), and **render modes** (a renderer plus a path: `retro`, `forward`, `soft`). `render.renderer` is `Auto` (GPU, else software) or `Soft` (no GPU touched). Switching renderers builds the new one from CPU-side data and drops the old one. `--safe-mode`: software renderer, fallback tick rate, and the `safe_mode` settings (160x90, a coarse sea).
-- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `worlds()` (named worlds for the inspector), `debug_lines()` (readouts for the inspector's Game window), `wants_cursor_capture()` and `cursor_captured()` (mouse look; the app captures the mouse while the inspector is closed and the window has focus, Escape releases it, a click captures it again).
+- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `audio(&mut AudioSnapshot)` and `sounds()` (D-074), `input_event(event)`, `worlds()` (named worlds for the inspector), `debug_lines()` (readouts for the inspector's Game window), `wants_cursor_capture()` and `cursor_captured()` (mouse look; the app captures the mouse while the inspector is closed and the window has focus, Escape releases it, a click captures it again).
 - `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
 - Render-mode switches and opening the inspector restart the frame clock, so the stall isn't counted as game time (D-055, D-058).
 - `inspector` feature: owns the `Inspector` (created only when frames go through a GPU, since it draws with one), forwards raw window events to it, feeds it timing and render info and the game's `World`, applies its requests (render mode), and toggles it with **F1**.
@@ -195,19 +211,20 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 ## TCS (current state)
 
 - `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065). Players join and leave with `Command::AddPlayer` and `RemovePlayer` (the host is player 0). `Sim::snapshot` / `restore` save the whole state (`SimSnapshot`: clock, sea state, RNG, world) and a restored sim continues exactly (D-067).
-- `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick; the hull's `dry_area` keeps the sea out of the ship, D-069), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065).
+- `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick; the hull's `dry_area` keeps the sea out of the ship, D-069), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065). `audio.rs` (`config/audio.ron`, D-074) derives sounds from sim state after each tick, with its own randomness: waves on the hull by sea state, creaks when roll or pitch turns around, footsteps in time with the head bob (`Bob::stepped`) and per ladder rung. Sounds load from `assets/sounds` (CC0 placeholders, `CREDITS.md`).
 
 ## Config files
 
 | File | Contents |
 |---|---|
-| `config/app.ron` | Logging, window, timestep and tick-rate fallback, render settings (renderer, GPU backend, vsync, internal resolution, look file, water grid, starting render mode), safe-mode settings |
+| `config/app.ron` | Logging, window, timestep and tick-rate fallback, render settings (renderer, GPU backend, vsync, internal resolution, look file, water grid, starting render mode), audio (on/off, volume), safe-mode settings |
 | `config/look.ron` | Palette, ramps, dither, fog bands |
 | `config/sea_states.ron` | Sea states: waves, fog, sky haze, star visibility; the initial state |
 | `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers) |
 | `config/player.ron` | The player: speeds, acceleration, ladders, capsule size, step height, tilt drift, stumbles, spawn marker |
 | `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt, comfort, head bob |
 | `config/look_test.ron` | The presentation scene: overview camera, moonlight, sky gradient, stars (the name is historical) |
+| `config/audio.ron` | The ship's sounds: wave files, intervals, and volumes per sea state; creak thresholds; footstep volumes and ladder rung spacing |
 
 ## Build, test, and CI
 
@@ -229,3 +246,4 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | Per-frame allocations | sim and extraction: none (tested); renderer: about 170 per frame inside wgpu (D-059) |
 | Software renderer (i5-9400, 320x180, `soft_bench`) | about 2.4 ms on 6 threads, 5.0 ms on 2, 9.0 ms on 1; budget 10 ms on an older dual-core (D-073) |
 | Software renderer in the game | 60 fps; working set 27 MB at 320x180, 25 MB in safe mode (budget 100 MB); game-owned 3.6 MB (D-073) |
+| Audio | 10 placeholder sounds decode to 1.5 MB; game-owned memory 7.2 MB in total with kira's copies (audio budget 24 MB); 60 fps (D-074) |

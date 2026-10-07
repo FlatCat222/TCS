@@ -27,6 +27,13 @@ allow = [
     "CC0-1.0",
 ]
 confidence-threshold = 0.9
+# MPL-2.0 is allowed only for these crates, each approved by Wayne (CLAUDE.md
+# rule 6). It is file-level copyleft: used unmodified, nothing of ours must
+# be published.
+exceptions = [
+    # kira's lock-free buffer; kira cannot build without it (D-074).
+    { crate = "triple_buffer", allow = ["MPL-2.0"] },
+]
 # The allow list is policy, not an inventory: unused entries are fine.
 unused-allowed-license = "allow"
 

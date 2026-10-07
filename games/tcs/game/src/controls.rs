@@ -99,6 +99,13 @@ impl Bob {
         };
     }
 
+    /// Whether a foot touched the deck in the last tick: the bob passed the
+    /// bottom of a step (twice per stride) while walking.
+    pub fn stepped(&self) -> bool {
+        let step = std::f32::consts::PI;
+        self.amount > 0.0 && (self.previous_phase / step).floor() != (self.phase / step).floor()
+    }
+
     /// Height offset in meters, `alpha` of the way from the previous tick,
     /// scaled by comfort. Two bumps per stride, one per step, always up from
     /// the resting eye height.
@@ -196,6 +203,26 @@ pub fn player_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_footsteps_per_bob_stride_at_any_tick_rate() {
+        let config = ViewConfig::default();
+        for hz in [30.0f32, 60.0] {
+            let mut bob = Bob::default();
+            let mut steps = 0;
+            // Walk ten strides.
+            let speed = 3.0;
+            let ticks = (10.0 * config.bob_stride / speed * hz) as usize;
+            for _ in 0..ticks {
+                bob.tick(speed, true, 3.0, &config, 1.0 / hz);
+                steps += usize::from(bob.stepped());
+            }
+            assert!((19..=20).contains(&steps), "{steps} steps at {hz} Hz");
+            // Standing still: no steps.
+            bob.tick(0.0, false, 3.0, &config, 1.0 / hz);
+            assert!(!bob.stepped());
+        }
+    }
 
     #[test]
     fn mouse_right_turns_right_and_up_looks_up() {
