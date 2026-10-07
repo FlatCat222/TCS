@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 1 (Vertical Slice). Items 1 to 6 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), and a second render path with live switching. Item 7 (the inspector) is mostly built: scene tree, component editing, performance panel, and render-path control; the counting allocator and memory panel come next. Then the TCS greybox (item 8) and the testbed (item 9).
+**Current phase:** Phase 1 (Vertical Slice). Items 1 to 7 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, and the inspector (scene tree, component editing, performance and memory panels, render-path control, counting allocator). Next: the TCS greybox (item 8) and the testbed (item 9).
 
 ---
 
@@ -20,7 +20,7 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules |
 | `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths | wgpu renderer |
 | `crates/presentation` | `engine-presentation` | Built | GPU setup with fallbacks, window surface, palette and color blits |
-| `crates/inspector` | `engine-inspector` | Built, minus the memory panel | egui explorer (developer builds only) |
+| `crates/inspector` | `engine-inspector` | Built | egui explorer (developer builds only) |
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics, render-path switching |
 | `games/tcs/sim` | `tcs-sim` | Sim clock and sea states | Headless TCS simulation |
 | `games/tcs/game` | `tcs-game` (bin `tcs`) | Temporary look-test scene | TCS executable |
@@ -85,6 +85,7 @@ World positions are `f64` (`engine-scene` `Transform`, camera `world_position`).
 | `log` | `log::init`: `tracing` to stderr and `<app>.log`; `RUST_LOG` overrides; the filter applies to log output only, so Tracy sees every zone |
 | `profiling` | `profile_scope!`, `frame_mark()`; Tracy through the `tracy` feature (D-014) |
 | `crash` | `install_panic_hook`: writes a crash log on any panic (D-017) |
+| `memory` | `Category` (budget categories plus tools), `scope` guards, `snapshot`, budgets; `CountingAllocator` behind `alloc-stats` (D-059) |
 
 Error conventions (top of `crates/core/src/lib.rs`): `thiserror` enums in libraries, `anyhow` in binaries, panics only for bugs.
 
@@ -95,6 +96,7 @@ The only engine crate that uses `winit` (0.30) and `gilrs` directly.
 - `Platform` gives callbacks the input state, window size, title, `exit()`, and `window_target()` (a `WindowTarget` for GPU surface creation; no `winit` types leak upward).
 - `InputState`: held keys, mouse and gamepad buttons, gamepad axes, per-frame mouse and wheel deltas (D-023). Focus loss releases all keys.
 - `paths::user_data_dir`, `paths::find_config_dir` (D-020).
+- `memory::process_memory`: working set and committed memory as the OS reports them (D-059).
 - `raw-events` feature (developer tools only): `PlatformApp::raw_window_event` sees every raw window event first and can consume it (consumed presses never become `InputEvent`s; releases always do), `Platform::raw_window`, and a `winit` re-export (D-058).
 
 ## engine-ecs
@@ -160,6 +162,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 
 Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s default `dev-tools`; shipping builds use `--no-default-features`, D-056). egui 0.36 drawn at native resolution, with the embedded ProggyClean font (MIT; egui's own fonts are not on our license list, D-058).
 - **Performance** window: fps, frame and tick times, sim rate, dropped time, entity count, a frame-time graph, the GPU, and the render-path selector.
+- **Memory** window: game-owned memory by category (now, peak, budget, allocations per second), the game-owned total against 64 MiB, and the process working set against 250 MB (D-059).
 - **Scene** window: the entity tree (`Parent`/`Children`, labeled by `Name`) and the selected entity's components, edited through reflection (`edit.rs`). Hierarchy and derived transforms are read-only. Edits write straight into the `World` (a developer-only exception to the sim being the only writer, D-056).
 - `Inspector` implements presentation's `Overlay`; texture changes are applied (or explicitly cleared) before being dropped, as epaint requires.
 
@@ -179,16 +182,17 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 
 ## Build, test, and CI
 
+- `run.cmd` (Windows) builds and starts TCS: `run`, `run debug`, `run ship` (D-060).
 - `cargo build --workspace`, `cargo test --workspace`; `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs GPU tests on OpenGL.
-- CI (`.github/workflows/ci.yml`) on every PR: fmt, clippy (also with all features), dependency rules, cargo-deny, build and test on Windows (GPU tests on WARP) and Linux (Mesa llvmpipe), Miri on the ECS, and a `tcs-sim` build for the Raspberry Pi Zero (`arm-unknown-linux-gnueabihf`). macOS runs on `main` and manual dispatch (D-005).
+- CI (`.github/workflows/ci.yml`) on every PR: fmt, clippy (also with all features, and the shipping build without developer tools), dependency rules, cargo-deny, build and test on Windows (GPU tests on WARP) and Linux (Mesa llvmpipe), Miri on the ECS and the counting allocator, and a `tcs-sim` build for the Raspberry Pi Zero (`arm-unknown-linux-gnueabihf`). macOS runs on `main` and manual dispatch (D-005).
 - Dev profile optimizes dependencies only (D-010).
 
-## Measured so far (Intel UHD 630, 8 GB)
+## Measured so far (Intel UHD 630, 8 GB, release build)
 
 | What | Result |
 |---|---|
-| Look-test scene, retro path | 60 fps, 60 ticks/s (DX12 and OpenGL) |
-| Process working set | DX12 about 140 to 170 MB, OpenGL about 80 MB (budget 250 MB, D-049) |
-| Sim tick cost | well under 0.01 ms (only the clock and sea so far) |
-
-Game-owned memory by category needs the counting allocator (with the inspector, item 7).
+| Look-test scene, retro path | 60 fps, 60 ticks/s (DX12 and OpenGL), also with the inspector open |
+| Process working set | DX12 145 MB at startup, 164 MB after a render-path switch; OpenGL 83 MB, 93 MB after a switch (budget 250 MB, D-049, D-059) |
+| Game-owned memory | 1.2 MB (budget 64 MB; engine-alone target 16 MB) |
+| Sim tick cost | about 0.01 ms (look-test scene in the ECS, sea, clock) |
+| Per-frame allocations | sim and extraction: none (tested); renderer: about 170 per frame inside wgpu (D-059) |

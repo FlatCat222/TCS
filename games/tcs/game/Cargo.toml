@@ -11,9 +11,9 @@ path = "src/main.rs"
 
 [features]
 default = ["dev-tools"]
-# Developer tools: the inspector (F1). Shipping builds use
+# Developer tools: the inspector (F1) and the counting allocator. Shipping builds use
 # `--no-default-features` so none of it is compiled in (D-056).
-dev-tools = ["engine-app/inspector"]
+dev-tools = ["engine-app/inspector", "engine-core/alloc-stats"]
 # Stream profiling zones to the Tracy profiler: `cargo run -p tcs-game --features tracy`.
 tracy = ["engine-core/tracy"]
 

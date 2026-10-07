@@ -15,7 +15,7 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 **Phase 1: Vertical Slice** (update this line as phases complete). Phase 0 completed 2026-10-05.
 
-Phase 1 progress: items 1 to 6 done (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching). Item 7 (inspector) mostly done; the counting allocator and memory panel remain. Next: TCS greybox (8), testbed (9). `docs/ARCHITECTURE.md` describes what exists.
+Phase 1 progress: items 1 to 7 done (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel). Next: TCS greybox (8), testbed (9). `docs/ARCHITECTURE.md` describes what exists.
 
 Do not build anything from a later phase. Build only what a client game needs now.
 
@@ -60,6 +60,7 @@ bash tools/check-deps.sh
 ```
 
 ```sh
+.\run.cmd                                # Windows launcher (also: debug, ship; D-060)
 cargo run -p tcs-game                    # run TCS
 cargo run -p tcs-game --features tracy   # run TCS with Tracy profiling
 cargo build -p tcs-game --release --no-default-features   # shipping build (no inspector, D-056)

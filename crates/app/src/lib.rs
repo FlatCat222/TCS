@@ -18,11 +18,13 @@ use std::time::{Duration, Instant};
 use engine_assets::{Assets, Mesh};
 use engine_core::config::{self, ConfigError};
 use engine_core::log::{self, LogConfig, LogError};
+use engine_core::memory::{self, Category};
 use engine_core::time::{FixedTimestep, TickRateGovernor, TimestepConfig};
 use engine_core::{crash, profile_scope, profiling};
 use engine_ecs::World;
 #[cfg(feature = "inspector")]
 use engine_inspector::{Inspector, InspectorInput, PerfInfo};
+use engine_platform::memory::ProcessMemory;
 use engine_platform::{
     InputEvent, InputState, KeyCode, Platform, PlatformApp, PlatformError, WindowConfig,
 };
@@ -234,6 +236,7 @@ where
         graphics: None,
         snapshot: RenderSnapshot::default(),
         last_report: None,
+        process_memory: None,
         #[cfg(feature = "inspector")]
         inspector: None,
         restart_frame_clock: false,
@@ -290,6 +293,8 @@ struct MainLoop<G> {
     /// The latest once-per-second timing summary.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     last_report: Option<TimingReport>,
+    /// What the OS reported at the last timing report.
+    process_memory: Option<ProcessMemory>,
     /// Created with the window.
     #[cfg(feature = "inspector")]
     inspector: Option<Inspector>,
@@ -313,6 +318,7 @@ impl<G: Game> MainLoop<G> {
 
     fn set_render_path(&mut self, path: &str) {
         let Some(g) = &mut self.graphics else { return };
+        let _memory = memory::scope(Category::Render);
         if let Err(e) = g.renderer.set_path(path) {
             tracing::error!("render path switch failed: {e}");
         }
@@ -352,6 +358,8 @@ impl<G: Game> MainLoop<G> {
                 render_paths: g.renderer.paths(),
                 active_path: g.renderer.active_path(),
                 internal_resolution: self.render_settings.internal_resolution,
+                memory: memory::snapshot(),
+                process_memory: self.process_memory,
                 world: self.game.world(),
             },
         );
@@ -362,6 +370,7 @@ impl<G: Game> MainLoop<G> {
 
     fn init_graphics(&self, platform: &Platform) -> Option<Graphics> {
         let settings = &self.render_settings;
+        let _memory = memory::scope(Category::Render);
         let (gpu, surface) = match Gpu::with_surface(
             platform.window_target(),
             &settings.gpu,
@@ -463,6 +472,7 @@ impl<G: Game> PlatformApp for MainLoop<G> {
         for _ in 0..ticks {
             profile_scope!("sim_tick");
             let start = Instant::now();
+            let _memory = memory::scope(Category::Sim);
             self.game.tick(dt, platform.input());
             let cost = start.elapsed();
             tick_cost += cost;
@@ -483,6 +493,7 @@ impl<G: Game> PlatformApp for MainLoop<G> {
 
         if let Some(g) = &mut self.graphics {
             profile_scope!("render");
+            let _memory = memory::scope(Category::Render);
             self.snapshot.clear();
             self.game.extract(self.timestep.alpha(), &mut self.snapshot);
             if let Err(e) = g.renderer.render(&self.snapshot, self.game.meshes()) {
@@ -504,6 +515,8 @@ impl<G: Game> PlatformApp for MainLoop<G> {
 
         if let Some(r) = self.stats.record_frame(frame_time) {
             self.last_report = Some(r);
+            self.process_memory = engine_platform::memory::process_memory();
+            let game_owned = memory::snapshot().map(|s| s.game_owned());
             tracing::info!(
                 target: "timing",
                 fps = format_args!("{:.1}", r.fps()),
@@ -513,12 +526,23 @@ impl<G: Game> PlatformApp for MainLoop<G> {
                 tick_ms_avg = format_args!("{:.3}", ms(r.tick_time_avg)),
                 tick_ms_max = format_args!("{:.3}", ms(r.tick_time_max)),
                 dropped_ms_total = format_args!("{:.1}", ms(self.timestep.dropped_time())),
+                working_set_mb = %mib(self.process_memory.map(|m| m.working_set)),
+                game_owned_mb = %mib(game_owned),
             );
         }
     }
 
     fn exiting(&mut self) {
         tracing::info!(sim_ticks = self.timestep.tick_count(), "main loop finished");
+    }
+}
+
+/// Bytes as mebibytes with one decimal, or `-` when unknown (for example
+/// game-owned memory in a build without the counting allocator).
+fn mib(bytes: Option<u64>) -> String {
+    match bytes {
+        Some(b) => format!("{:.1}", b as f64 / (1024.0 * 1024.0)),
+        None => "-".to_owned(),
     }
 }
 

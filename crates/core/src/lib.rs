@@ -18,6 +18,7 @@ pub mod config;
 pub mod crash;
 pub mod handle;
 pub mod log;
+pub mod memory;
 pub mod profiling;
 pub mod time;
 pub mod waves;

@@ -8,6 +8,9 @@ publish.workspace = true
 [features]
 # Streams tracing spans to the Tracy profiler as zones. Off by default.
 tracy = ["dep:tracing-tracy"]
+# The counting global allocator (game-owned memory by category). Developer
+# builds only; the game binary installs it (D-059).
+alloc-stats = []
 
 [dependencies]
 bevy_reflect.workspace = true
@@ -21,3 +24,7 @@ tracing-tracy = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "counting_alloc"
+required-features = ["alloc-stats"]

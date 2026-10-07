@@ -13,6 +13,7 @@ raw-events = []
 [dependencies]
 engine-core.workspace = true
 gilrs.workspace = true
+memory-stats.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
