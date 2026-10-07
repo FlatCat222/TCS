@@ -163,7 +163,8 @@ pub struct PlayerState {
     /// Seconds until another stumble may happen.
     pub stumble_cooldown: f32,
     /// The player's motion-comfort setting, 0 to 1 (GDD 19): scales
-    /// stumbles. Set from the player's settings (item 8d).
+    /// stumbles. Set by `Command::SetPlayerComfort` from the player's view
+    /// settings.
     pub comfort: f32,
 }
 
