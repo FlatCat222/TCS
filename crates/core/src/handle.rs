@@ -86,6 +86,45 @@ pub struct HandleAllocator<T> {
     _marker: PhantomData<fn() -> T>,
 }
 
+/// Everything a [`HandleAllocator`] knows, as plain data, for saving and
+/// restoring (sim snapshots). Restoring it reproduces the same future
+/// handles.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AllocatorState {
+    pub generations: Vec<u32>,
+    pub alive: Vec<bool>,
+    pub free: Vec<u32>,
+}
+
+impl<T> HandleAllocator<T> {
+    /// A copy of the allocator's state.
+    pub fn state(&self) -> AllocatorState {
+        AllocatorState {
+            generations: self.generations.clone(),
+            alive: self.alive.clone(),
+            free: self.free.clone(),
+        }
+    }
+
+    /// Rebuilds an allocator from [`HandleAllocator::state`]. `None` if the
+    /// state is inconsistent (mismatched lengths, or a free slot that is
+    /// alive or out of range).
+    pub fn from_state(state: AllocatorState) -> Option<Self> {
+        let ok = state.generations.len() == state.alive.len()
+            && state
+                .free
+                .iter()
+                .all(|&i| state.alive.get(i as usize).is_some_and(|alive| !alive))
+            && state.alive.iter().filter(|a| !**a).count() == state.free.len();
+        ok.then_some(Self {
+            generations: state.generations,
+            alive: state.alive,
+            free: state.free,
+            _marker: PhantomData,
+        })
+    }
+}
+
 impl<T> Default for HandleAllocator<T> {
     fn default() -> Self {
         Self::new()
@@ -214,6 +253,24 @@ mod tests {
         assert!(matches!(r.reflect_ref(), ReflectRef::Opaque(_)));
         assert_eq!(Handle::<Asset>::from_reflect(r), Some(h));
         assert_eq!(format!("{r:?}"), "Handle<Asset>(3v7)");
+    }
+
+    #[test]
+    fn state_round_trip_issues_the_same_future_handles() {
+        let mut alloc = HandleAllocator::<Mesh>::new();
+        let a = alloc.allocate();
+        let _b = alloc.allocate();
+        alloc.free(a);
+        let mut copy = HandleAllocator::<Mesh>::from_state(alloc.state()).unwrap();
+        assert_eq!(copy.allocate(), alloc.allocate());
+        assert_eq!(copy.allocate(), alloc.allocate());
+
+        let broken = AllocatorState {
+            generations: vec![0],
+            alive: vec![true],
+            free: vec![0],
+        };
+        assert!(HandleAllocator::<Mesh>::from_state(broken).is_none());
     }
 
     #[test]

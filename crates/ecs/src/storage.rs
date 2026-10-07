@@ -81,7 +81,8 @@ impl<T> SparseSet<T> {
     }
 }
 
-/// Type-erased access to a column, for despawn and the inspector.
+/// Type-erased access to a column, for despawn, the inspector, and
+/// snapshots.
 pub(crate) trait AnyColumn: Send {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
@@ -89,6 +90,10 @@ pub(crate) trait AnyColumn: Send {
     fn remove_entity(&mut self, entity: Entity);
     fn reflect(&self, entity: Entity) -> Option<Ref<'_, dyn Reflect>>;
     fn reflect_mut(&mut self, entity: Entity) -> Option<&mut dyn Reflect>;
+    /// Calls `f` for every component in the column, in storage order.
+    fn for_each_reflect(&self, f: &mut dyn FnMut(Entity, &dyn Reflect));
+    /// Removes every component.
+    fn clear(&mut self);
 }
 
 /// One component type's storage. The `RefCell` lets queries borrow different
@@ -117,6 +122,17 @@ impl<T: Component> AnyColumn for Column<T> {
             set.get(entity).map(|c| c as &dyn Reflect)
         })
         .ok()
+    }
+
+    fn for_each_reflect(&self, f: &mut dyn FnMut(Entity, &dyn Reflect)) {
+        let set = self.0.borrow();
+        for (entity, value) in set.entities.iter().zip(&set.data) {
+            f(*entity, value);
+        }
+    }
+
+    fn clear(&mut self) {
+        *self.0.get_mut() = SparseSet::new();
     }
 
     fn reflect_mut(&mut self, entity: Entity) -> Option<&mut dyn Reflect> {

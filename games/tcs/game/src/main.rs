@@ -284,7 +284,7 @@ impl Game for Tcs {
             lines.push((
                 "walk / run",
                 format!(
-                    "{:.1} / {:.1} m/s (sim > player > PlayerConfig)",
+                    "{:.1} / {:.1} m/s (sim > player 0 > PlayerConfig)",
                     config.walk_speed, config.run_speed
                 ),
             ));
