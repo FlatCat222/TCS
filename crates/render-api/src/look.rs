@@ -242,8 +242,11 @@ impl Look {
 
     /// The Bayer threshold `(B[y][x] + 0.5) / m^2` for a low-res pixel.
     pub fn bayer(&self, x: u32, y: u32) -> f32 {
+        // The size is a power of two (validated), so `& (m - 1)` is `% m`
+        // without a division: this runs for every pixel on the CPU renderer.
         let m = self.matrix_size;
-        self.bayer[((y % m) * m + (x % m)) as usize]
+        let mask = m - 1;
+        self.bayer[((y & mask) * m + (x & mask)) as usize]
     }
 
     /// The full threshold table, row-major, for uploading to a shader.

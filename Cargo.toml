@@ -8,6 +8,7 @@ members = [
     "crates/assets",
     "crates/render-api",
     "crates/render-wgpu",
+    "crates/render-soft",
     "crates/presentation",
     "crates/inspector",
     "crates/app",
@@ -31,6 +32,7 @@ engine-scene = { path = "crates/scene" }
 engine-assets = { path = "crates/assets" }
 engine-render-api = { path = "crates/render-api" }
 engine-render-wgpu = { path = "crates/render-wgpu" }
+engine-render-soft = { path = "crates/render-soft" }
 engine-presentation = { path = "crates/presentation" }
 engine-inspector = { path = "crates/inspector" }
 engine-app = { path = "crates/app" }
@@ -51,8 +53,16 @@ glam = { version = "0.32", features = ["serde"] }
 memory-stats = "1"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 pollster = "1"
+# Window handles for the CPU presenter (the same version winit uses).
+raw-window-handle = "0.6"
+# Job interface backend (engine-core `jobs` feature, D-073).
+rayon = "1"
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
+# CPU presentation without a GPU (D-072).
+# The dlopen features load X11 and Wayland at runtime (no build-time headers),
+# as winit does.
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

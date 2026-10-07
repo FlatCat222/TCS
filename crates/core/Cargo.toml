@@ -11,10 +11,14 @@ tracy = ["dep:tracing-tracy"]
 # The counting global allocator (game-owned memory by category). Developer
 # builds only; the game binary installs it (D-059).
 alloc-stats = []
+# Runs `jobs` on rayon's thread pool. Off: jobs run in order on the calling
+# thread (D-073).
+jobs = ["dep:rayon"]
 
 [dependencies]
 bevy_reflect.workspace = true
 glam.workspace = true
+rayon = { workspace = true, optional = true }
 ron.workspace = true
 serde.workspace = true
 thiserror.workspace = true

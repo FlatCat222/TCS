@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. Phase 2 (software renderer, audio) is next.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is in progress:** the CPU software renderer is built (the game now runs without any GPU); audio is next.
 
 ---
 
@@ -36,7 +36,7 @@ If the design document and the engine handoff disagree about game design, the de
 ## Goals
 
 - **A real, reusable engine.** Good enough for commercial use, structured in layers with strict one-way dependencies.
-- **Runs on anything, like Doom.** The reference target is Intel UHD 630-class integrated graphics. The engine falls back instead of crashing: through graphics backends (DX12 / Vulkan / Metal, then OpenGL), from 60 to 30 simulation ticks per second on weak devices, and later to a CPU software renderer. The original Raspberry Pi Zero is a stress target for the headless simulation.
+- **Runs on anything, like Doom.** The reference target is Intel UHD 630-class integrated graphics. The engine falls back instead of crashing: through graphics backends (DX12 / Vulkan / Metal, then OpenGL), from 60 to 30 simulation ticks per second on weak devices, and to a CPU software renderer when there is no usable GPU. The original Raspberry Pi Zero is a stress target for the headless simulation.
 - **Swappable renderers.** Both the renderer implementation and the render path (the look) can be switched live while the game runs.
 - **Multiplayer-ready architecture.** Host-authoritative from the start, even though TCS is single-player: input reaches the simulation only as commands, players join and leave by command, and the whole simulation state can be saved and restored exactly.
 - **An explorer.** An in-game inspector with a scene tree, component inspector, and performance and memory panels.
@@ -117,13 +117,14 @@ cargo test --workspace
 
 ### Run
 
-On Windows, **double-click `run.cmd`** in the repo root. It builds the game if needed (the first build takes a few minutes) and starts it. From a terminal: `.\run.cmd` (optimized, with developer tools), `.\run.cmd debug`, `.\run.cmd ship` (no developer tools), or `.\run.cmd testbed` (the engine testbed).
+On Windows, **double-click `run.cmd`** in the repo root. It builds the game if needed (the first build takes a few minutes) and starts it. From a terminal: `.\run.cmd` (optimized, with developer tools), `.\run.cmd debug`, `.\run.cmd ship` (no developer tools), `.\run.cmd safe` (safe mode: the software renderer, 30 ticks per second, and the lowest settings, for machines where the normal start fails), or `.\run.cmd testbed` (the engine testbed).
 
 With cargo directly, on any platform:
 
 ```sh
 cargo run -p tcs-game                    # The Cursed Sea
 cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
+cargo run -p tcs-game -- --safe-mode       # safe mode (software renderer, lowest settings)
 cargo build -p tcs-game --release --no-default-features   # shipping build: no developer tools
 cargo run -p testbed                     # the engine testbed (no TCS code)
 ```
@@ -137,7 +138,7 @@ Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, 
 | Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
 | **Escape** | Release the mouse (click to capture it again) |
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
-| **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
+| **F2** | Switch render mode live: retro (the game's look), forward (plain full-resolution, for comparison), or soft (the CPU software renderer, which should look the same as retro) |
 | **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
 | **F3** | Overview camera (shows the player as a red box) |
 | **[** / **]** | Motion comfort down / up by 25% (scales view tilt, head bob, and stumbles) |
@@ -146,7 +147,7 @@ Settings live in `config/`:
 
 | File | What you can change |
 |---|---|
-| `app.ron` | Window, graphics backend and vsync, internal resolution, tick rate and its fallback, water detail, logging |
+| `app.ron` | Window, renderer (GPU or software) and graphics backend, vsync, internal resolution, tick rate and its fallback, water detail, safe-mode settings, logging |
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
@@ -178,7 +179,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
 | 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Done (2026-10-07) |
-| 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
+| 2 | CPU software renderer, audio (the physics upgrade waits until a system needs it) | In progress: software renderer done |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
 Phase 1 exists to answer four feel questions about the game before more is built:
@@ -203,7 +204,8 @@ These are the starting targets, all measured in Phase 1 (DECISIONS.md D-059, D-0
 | Main-thread CPU time per frame | 8 ms or less | about 2.7 ms (DX12), 3.5 ms (OpenGL) |
 | TCS game-owned memory (release build) | 64 MB or less | 1.2 MB (counting allocator, inspector Memory window) |
 | Process total, GPU path | 250 MB or less | 145–164 MB (DX12), 83–93 MB (OpenGL) |
-| Process total, software renderer path | 100 MB or less | no software renderer yet |
+| Process total, software renderer path | 100 MB or less | 27 MB (25 MB in safe mode) |
+| Software renderer frame time (320x180) | 10 ms or less on an older dual-core | 5.0 ms on 2 threads of an i5-9400 (approximation, D-073) |
 | Raspberry Pi Zero, headless sim | steady ≥ 30 Hz, ≤ 64 MB, ≤ 10 s from intro to sea | builds for the Pi in CI; voyage runner not built yet |
 
 Details and the full breakdown are in section 13 of [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md).

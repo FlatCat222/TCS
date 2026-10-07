@@ -1,5 +1,6 @@
 //! The window surface: configuration, resizing, and showing frames.
 
+use crate::upload::FrameUpload;
 use crate::{Blitter, Gpu, GpuSettings};
 
 /// A finished frame from a renderer.
@@ -12,6 +13,9 @@ pub enum Frame<'a> {
     },
     /// Full color (`Rgba8Unorm`, display values) at the window size, shown 1:1.
     Color { view: &'a wgpu::TextureView },
+    /// Palette indices in CPU memory (row-major) at the internal resolution:
+    /// the software renderer's frame. Uploaded, then shown like `Indexed`.
+    Pixels { pixels: &'a [u8], size: (u32, u32) },
 }
 
 /// The window surface an [`Overlay`] draws onto.
@@ -48,6 +52,8 @@ pub struct Presenter {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     blitter: Blitter,
+    /// Holds `Frame::Pixels` frames on the GPU.
+    upload: FrameUpload,
 }
 
 impl Presenter {
@@ -89,6 +95,7 @@ impl Presenter {
         Self {
             surface,
             blitter: Blitter::new(gpu, format),
+            upload: FrameUpload::default(),
             config,
         }
     }
@@ -133,9 +140,14 @@ impl Presenter {
         };
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let target_size = (self.config.width, self.config.height);
         match frame {
             Frame::Indexed { view: frame, size } => {
-                let target_size = (self.config.width, self.config.height);
+                self.blitter
+                    .blit(gpu, &mut encoder, frame, size, &view, target_size);
+            }
+            Frame::Pixels { pixels, size } => {
+                let frame = self.upload.upload(gpu, pixels, size);
                 self.blitter
                     .blit(gpu, &mut encoder, frame, size, &view, target_size);
             }

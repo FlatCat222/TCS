@@ -13,7 +13,7 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 ## Current Phase
 
-**Phase 2: render-soft, audio, physics as needed** (not started; update this line as phases complete). Phase 0 completed 2026-10-05. Phase 1 completed 2026-10-07 (D-071).
+**Phase 2: render-soft, audio, physics as needed** (in progress, D-072; update this line as phases complete). Done: `render-soft`, the CPU software renderer, with automatic fallback, live switching, and safe mode (D-073). Next: audio (`kira`, CC0 placeholder sounds). The rapier physics upgrade is deferred until a system needs it. Phase 0 completed 2026-10-05. Phase 1 completed 2026-10-07 (D-071).
 
 Phase 1 delivered: ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, the TCS greybox (sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer, the sea kept out of the hull), the testbed, sim snapshots, and players joining by command. All acceptance criteria are met: feel test passed (D-070), and all budgets measured (retro GPU about 1.9 ms of 4, main-thread CPU about 3 ms of 8, D-071). `docs/ARCHITECTURE.md` describes what exists.
 
@@ -62,16 +62,18 @@ bash tools/check-deps.sh
 ```
 
 ```sh
-.\run.cmd                                # Windows launcher (also: debug, ship; D-060)
+.\run.cmd                                # Windows launcher (also: debug, ship, safe, testbed; D-060)
 cargo run -p tcs-game                    # run TCS
 cargo run -p testbed                     # run the engine testbed (no TCS code; must never depend on TCS)
 cargo run -p tcs-game --features tracy   # run TCS with Tracy profiling
+cargo run -p tcs-game -- --safe-mode     # safe mode: software renderer, 30 Hz, lowest settings (D-072)
+cargo run -p engine-render-soft --release --example soft_bench   # time the software renderer (RAYON_NUM_THREADS=2 for a dual-core)
 cargo build -p tcs-game --release --no-default-features   # shipping build (no inspector, D-056)
 ```
 
 Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off in normal play, D-041).
 
-In the game, **F1** opens the inspector (default `dev-tools` feature), **F2** switches render paths live (retro / forward), **F3** toggles the overview camera, **1** / **2** / **3** set the sea state, and **[** / **]** step motion comfort.
+In the game, **F1** opens the inspector (default `dev-tools` feature, GPU only), **F2** switches render modes live (retro / forward / soft), **F3** toggles the overview camera, **1** / **2** / **3** set the sea state, and **[** / **]** step motion comfort.
 
 GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
 
