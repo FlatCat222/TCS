@@ -5,6 +5,7 @@
 #   - tcs-sim depends on no engine crate except engine-core, engine-ecs, and
 #     engine-scene (D-062).
 #   - No engine crate depends on any game crate.
+#   - The testbed depends on no TCS crate (it proves the engine is general).
 # Run from the workspace root. Exits non-zero on the first violation report.
 set -euo pipefail
 
@@ -53,6 +54,14 @@ for crate in "${ENGINE_CRATES[@]}"; do
         failed=1
     fi
 done
+
+deps=$(deps_of testbed)
+bad=$(echo "$deps" | grep -E '^tcs-' || true)
+if [[ -n "$bad" ]]; then
+    echo "error: the testbed must not depend on TCS, but pulls in:"
+    echo "$bad" | sed 's/^/    /'
+    failed=1
+fi
 
 if [[ $failed -eq 0 ]]; then
     echo "dependency rules ok"

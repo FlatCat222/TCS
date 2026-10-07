@@ -5,6 +5,7 @@ rem
 rem   run          optimized build with developer tools (F1 inspector, F2 render path)
 rem   run debug    debug build: quicker to compile after changes, slower to run
 rem   run ship     shipping build: optimized, no developer tools
+rem   run testbed  the engine testbed (a small second project, no TCS code)
 rem
 rem The first build takes a few minutes; later ones only rebuild what changed.
 rem Logs and crash logs: %LOCALAPPDATA%\TCS
@@ -22,8 +23,9 @@ if errorlevel 1 (
 set "ARGS=-p tcs-game --release"
 if /i "%~1"=="debug" set "ARGS=-p tcs-game"
 if /i "%~1"=="ship" set "ARGS=-p tcs-game --release --no-default-features"
+if /i "%~1"=="testbed" set "ARGS=-p testbed --release"
 
-echo Starting The Cursed Sea: cargo run %ARGS%
+echo Starting: cargo run %ARGS%
 cargo run %ARGS%
 if errorlevel 1 (
     echo.

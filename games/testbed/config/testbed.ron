@@ -1,0 +1,15 @@
+// The testbed scene: blocks orbiting a pillar, each spinning, one with a
+// moon (a child entity) that the spin carries around.
+(
+    blocks: 8,
+    // Orbit radius and height (meters), and speed (degrees per second).
+    orbit_radius: 7.0,
+    orbit_height: 1.5,
+    orbit_degrees_per_sec: 20.0,
+    // How fast each block spins about its own vertical axis.
+    spin_degrees_per_sec: 90.0,
+    // The camera circles the scene at this distance and height, this fast.
+    camera_radius: 18.0,
+    camera_height: 9.0,
+    camera_degrees_per_sec: 6.0,
+)

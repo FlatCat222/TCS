@@ -10,6 +10,7 @@
 //!   frame.
 //! - [`renderer`]: the [`Renderer`] trait every renderer implements.
 
+pub mod extract;
 pub mod look;
 pub mod renderer;
 pub mod sky;
@@ -17,6 +18,7 @@ pub mod snapshot;
 pub mod upscale;
 pub mod water;
 
+pub use extract::{Hidden, MeshInstance, extract_meshes};
 pub use look::{Look, LookConfig, LookError, RampId};
 pub use renderer::{RenderError, Renderer};
 pub use sky::{Sky, Stars};

@@ -30,11 +30,13 @@ pub fn user_data_dir(app_name: &str) -> PathBuf {
     }
 }
 
-/// Finds the `config/` folder: first in the working directory (so `cargo run`
-/// from the repo root works), then next to the executable (shipped builds).
-/// Returns `None` if neither exists; callers then use built-in defaults.
-pub fn find_config_dir() -> Option<PathBuf> {
-    let from_cwd = std::env::current_dir().ok().map(|d| d.join("config"));
+/// Finds a game's config folder: `dev_path` under the working directory (so
+/// `cargo run` from the repo root works; for example `config` or
+/// `games/testbed/config`), else `config` next to the executable (shipped
+/// builds). Returns `None` if neither exists; callers then use built-in
+/// defaults.
+pub fn find_config_dir(dev_path: &str) -> Option<PathBuf> {
+    let from_cwd = std::env::current_dir().ok().map(|d| d.join(dev_path));
     let from_exe = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|d| d.join("config")));

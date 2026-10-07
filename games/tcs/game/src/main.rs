@@ -213,6 +213,7 @@ impl Game for Tcs {
             } => {
                 if code == OVERVIEW_KEY {
                     self.overview = !self.overview;
+                    self.scene.show_body(self.overview);
                 }
                 if code == COMFORT_DOWN_KEY {
                     self.change_comfort(-COMFORT_STEP);
@@ -321,6 +322,7 @@ fn main() -> anyhow::Result<()> {
     let info = AppInfo {
         name: "TCS",
         title: "The Cursed Sea",
+        config_dir: "config",
         version: env!("CARGO_PKG_VERSION"),
     };
     engine_app::run(info, Tcs::new)?;
