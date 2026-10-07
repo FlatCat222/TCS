@@ -2484,9 +2484,13 @@ dependencies = [
 name = "tcs-sim"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "engine-core",
+ "engine-ecs",
+ "engine-scene",
  "serde",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

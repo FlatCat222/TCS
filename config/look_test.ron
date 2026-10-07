@@ -16,9 +16,6 @@
     ambient: 0.15,
     moon_direction: (0.4, -1.0, 0.6),
     moon_intensity: 0.6,
-    // The ship rolls side to side: peak angle and seconds per full roll.
-    roll_degrees: 6.0,
-    roll_period_secs: 9.0,
     // Sky: the sky ramp spans this many degrees above the horizon.
     sky_gradient_degrees: 35.0,
     // Stars: how many, which arrangement (any number), how high they start,

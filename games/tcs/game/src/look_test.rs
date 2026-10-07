@@ -1,16 +1,17 @@
 //! A temporary scene for judging the retro look in 3D (feel question 1),
 //! until the greybox ship replaces it (Phase 1 item 8). The real sea from the
-//! simulation, a fixed camera, and a rolling box ship; no controller.
+//! simulation, a fixed camera, and a box ship riding the sim's ship motion; no
+//! controller.
 //!
-//! The ship and camera are ECS entities (a ship root with one child per
-//! part), so the inspector shows and edits them live. The roll is a
-//! presentation stand-in for real ship motion, not sim state.
+//! This is presentation: its own ECS world (shown in the inspector as
+//! "scene") holds the camera and the ship's visual parts, a ship root with one
+//! child per part. Each tick the root copies the sim ship's pose.
 
 use bevy_reflect::Reflect;
 use engine_assets::mesh::cuboid;
 use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
-use engine_core::math::{Mat4, Quat, Vec3};
+use engine_core::math::{Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
@@ -37,8 +38,6 @@ pub struct LookTestConfig {
     pub ambient: f32,
     pub moon_direction: (f32, f32, f32),
     pub moon_intensity: f32,
-    pub roll_degrees: f32,
-    pub roll_period_secs: f32,
     /// The sky ramp spans this many degrees above the horizon.
     pub sky_gradient_degrees: f32,
     pub star_count: u32,
@@ -60,8 +59,6 @@ impl Default for LookTestConfig {
             ambient: 0.15,
             moon_direction: (0.4, -1.0, 0.6),
             moon_intensity: 0.6,
-            roll_degrees: 6.0,
-            roll_period_secs: 9.0,
             sky_gradient_degrees: 35.0,
             star_count: 450,
             star_seed: 2026,
@@ -77,16 +74,6 @@ pub struct MeshInstance {
     pub mesh: Handle<Mesh>,
 }
 
-/// Rolls the entity side to side about its forward (Z) axis. A stand-in for
-/// real ship motion until the greybox samples the sea.
-#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
-pub struct Roll {
-    /// Peak angle.
-    pub degrees: f32,
-    /// Seconds per full roll.
-    pub period_secs: f32,
-}
-
 /// The camera's lens.
 #[derive(Debug, Clone, Copy, PartialEq, Reflect)]
 pub struct Lens {
@@ -100,6 +87,8 @@ pub struct LookTest {
     world: World,
     propagation: TransformPropagation,
     camera: Entity,
+    /// The visual ship root; follows the sim ship.
+    ship: Entity,
     meshes: Assets<Mesh>,
     sea_ramp: u8,
     sky_ramp: u8,
@@ -128,13 +117,6 @@ impl LookTest {
         );
 
         let ship = spawn(&mut world, "ship", Transform::IDENTITY);
-        world.insert(
-            ship,
-            Roll {
-                degrees: config.roll_degrees,
-                period_secs: config.roll_period_secs,
-            },
-        );
         let parts = [
             ("hull", (10.0, 6.0, 40.0), "wood", (0.0, 1.0, 0.0)),
             ("cabin", (8.0, 3.0, 9.0), "canvas", (0.0, 5.5, 12.0)),
@@ -168,6 +150,7 @@ impl LookTest {
             world,
             propagation,
             camera,
+            ship,
             meshes,
         }
     }
@@ -181,13 +164,12 @@ impl LookTest {
         &mut self.world
     }
 
-    /// Advances the scene to sim time `t` seconds. Call once per sim tick.
-    pub fn tick(&mut self, t: f64) {
+    /// Follows the sim after one of its ticks: the visual ship takes the sim
+    /// ship's world pose.
+    pub fn tick(&mut self, ship_pose: &GlobalTransform) {
         record_previous_transforms(&self.world);
-        for (_, (transform, roll)) in self.world.query::<(&mut Transform, &Roll)>().iter() {
-            let period = f64::from(roll.period_secs.max(0.1));
-            let phase = (t / period * std::f64::consts::TAU).sin() as f32;
-            transform.rotation = Quat::from_rotation_z(roll.degrees.to_radians() * phase);
+        if let Some(transform) = self.world.get_mut::<Transform>(self.ship) {
+            *transform = ship_pose.0;
         }
         self.propagation.run(&self.world);
     }
@@ -303,6 +285,14 @@ mod tests {
         let _: LookTestConfig = engine_core::config::load_ron(&path).unwrap();
     }
 
+    fn sim() -> tcs_sim::Sim {
+        use tcs_sim::sea::{SeaStates, SeaStatesConfig};
+        tcs_sim::Sim::new(tcs_sim::SimConfig {
+            seas: SeaStates::new(&SeaStatesConfig::default()).unwrap(),
+            ship: Default::default(),
+        })
+    }
+
     /// Handoff section 13: no per-frame heap allocations in the sim or render
     /// extraction. Uses the real counting allocator (installed by `main.rs`
     /// in dev-tools builds), counting this thread's allocations under a
@@ -311,40 +301,37 @@ mod tests {
     #[test]
     fn ticks_and_extraction_do_not_allocate_after_warm_up() {
         use engine_render_api::LookConfig;
-        use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 
         let look = Look::new(&LookConfig::fallback()).unwrap();
         let mut scene = LookTest::new(LookTestConfig::default(), &look);
-        let seas = SeaStates::new(&SeaStatesConfig::default()).unwrap();
+        let mut sim = sim();
         let mut snapshot = RenderSnapshot::default();
-        let mut frame = |scene: &mut LookTest, i: u32| {
-            let t = f64::from(i) / 60.0;
-            scene.tick(t);
+        let mut frame = |scene: &mut LookTest, sim: &mut tcs_sim::Sim| {
+            sim.tick(1.0 / 60.0);
+            scene.tick(&crate::ship_pose(sim));
             snapshot.clear();
-            scene.extract(0.5, t, seas.initial(), &mut snapshot);
+            scene.extract(0.5, sim.elapsed_seconds(), sim.sea(), &mut snapshot);
         };
-        for i in 0..10 {
-            frame(&mut scene, i);
+        for _ in 0..10 {
+            frame(&mut scene, &mut sim);
         }
 
         let counted = || memory::snapshot().unwrap().get(Category::Audio).allocations;
         let _audio = memory::scope(Category::Audio);
         let before = counted();
-        for i in 10..250 {
-            frame(&mut scene, i);
+        for _ in 0..240 {
+            frame(&mut scene, &mut sim);
         }
-        assert_eq!(counted() - before, 0, "allocations in tick or extract");
+        assert_eq!(counted() - before, 0, "allocations in a tick or extract");
     }
 
     #[test]
-    fn scene_is_entities_and_the_roll_moves_the_parts() {
+    fn the_visual_ship_follows_the_sim_ship_between_ticks() {
         use engine_render_api::LookConfig;
-        use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 
         let look = Look::new(&LookConfig::fallback()).unwrap();
         let mut scene = LookTest::new(LookTestConfig::default(), &look);
-        let seas = SeaStates::new(&SeaStatesConfig::default()).unwrap();
-        let sea = seas.initial();
+        let sim = sim();
 
         // Camera, ship, and six parts, all named.
         assert_eq!(scene.world.entity_count(), 8);
@@ -356,22 +343,28 @@ mod tests {
                 .model
                 .transform_point3(Vec3::new(5.0, 3.0, 0.0))
         };
-        scene.extract(1.0, 0.0, sea, &mut snapshot);
+        scene.tick(&GlobalTransform::IDENTITY);
+        scene.tick(&GlobalTransform::IDENTITY);
+        scene.extract(1.0, 0.0, sim.sea(), &mut snapshot);
         assert_eq!(snapshot.draws.len(), 6);
-        let at_rest = hull_corner(&snapshot);
+        let level = hull_corner(&snapshot);
 
-        // A quarter roll period later the ship is at its peak angle.
-        scene.tick(f64::from(LookTestConfig::default().roll_period_secs) / 4.0);
+        // The sim ship rolls 10 degrees and heaves up a meter.
+        let rolled = GlobalTransform(
+            Transform::from_translation(engine_core::math::DVec3::Y)
+                .with_rotation(engine_core::math::Quat::from_rotation_z(0.17)),
+        );
+        scene.tick(&rolled);
         snapshot.clear();
-        scene.extract(1.0, 0.0, sea, &mut snapshot);
-        let rolled = hull_corner(&snapshot);
-        assert!(at_rest.distance(rolled) > 0.5, "{at_rest} vs {rolled}");
+        scene.extract(1.0, 0.0, sim.sea(), &mut snapshot);
+        let moved = hull_corner(&snapshot);
+        assert!(level.distance(moved) > 1.0, "{level} vs {moved}");
 
-        // Halfway between the ticks is halfway along the arc.
+        // Halfway between the ticks is halfway along the way.
         snapshot.clear();
-        scene.extract(0.5, 0.0, sea, &mut snapshot);
+        scene.extract(0.5, 0.0, sim.sea(), &mut snapshot);
         let half = hull_corner(&snapshot);
-        let (d0, d1) = (at_rest.distance(half), rolled.distance(half));
+        let (d0, d1) = (level.distance(half), moved.distance(half));
         assert!((d0 - d1).abs() < 0.05, "{d0} vs {d1}");
     }
 }

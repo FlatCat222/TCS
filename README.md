@@ -95,7 +95,7 @@ The inspector crate is still empty, and `games/testbed` doesn't exist yet; both 
 - Dependencies flow strictly downward: games, then `app`, then subsystems, then `core`.
 - The engine never depends on any game.
 - `core`, `ecs`, `scene`, `assets`, and `render-api` have no GPU, windowing, or platform dependencies.
-- `games/tcs/sim` depends only on `core` (and optionally `ecs`), and must build and test headless.
+- `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (D-062), and must build and test headless.
 
 ---
 
@@ -133,6 +133,7 @@ Right now this shows a temporary look-test scene: a placeholder ship on the nigh
 |---|---|
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
 | **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
+| **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
 
 Settings live in `config/`:
 
@@ -141,7 +142,8 @@ Settings live in `config/`:
 | `app.ron` | Window, graphics backend and vsync, internal resolution, tick rate and its fallback, water detail, logging |
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
-| `look_test.ron` | The temporary scene: camera, moonlight, ship roll, sky gradient, stars |
+| `ship.ron` | The ship's motion on the waves: sample spacing, how heavy it feels, tilt scale |
+| `look_test.ron` | The temporary scene: camera, moonlight, sky gradient, stars |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
 

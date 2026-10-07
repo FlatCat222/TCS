@@ -166,9 +166,11 @@ pub trait Game {
     /// Sees every input event as it arrives (before the next tick).
     fn input_event(&mut self, _event: &InputEvent) {}
 
-    /// The game's entities, for the inspector to show and edit.
-    fn world(&mut self) -> Option<&mut World> {
-        None
+    /// The game's ECS worlds, named, for the inspector to show and edit
+    /// (for example the sim's state and a presentation scene). Called only
+    /// while the inspector is open.
+    fn worlds(&mut self) -> Vec<(&'static str, &mut World)> {
+        Vec::new()
     }
 }
 
@@ -360,7 +362,7 @@ impl<G: Game> MainLoop<G> {
                 internal_resolution: self.render_settings.internal_resolution,
                 memory: memory::snapshot(),
                 process_memory: self.process_memory,
-                world: self.game.world(),
+                worlds: self.game.worlds(),
             },
         );
         if let Some(path) = requests.render_path {

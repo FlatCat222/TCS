@@ -64,8 +64,8 @@ pub struct InspectorInput<'a> {
     pub memory: Option<MemorySnapshot>,
     /// What the OS reports for the whole process (sampled once a second).
     pub process_memory: Option<ProcessMemory>,
-    /// The game's world, if it has one.
-    pub world: Option<&'a mut World>,
+    /// The game's worlds, named (for example "sim" and "scene").
+    pub worlds: Vec<(&'static str, &'a mut World)>,
 }
 
 /// What the user asked for this frame. The app applies these.
@@ -77,6 +77,8 @@ pub struct Requests {
 /// UI state that lives between frames.
 #[derive(Default)]
 struct UiState {
+    /// Which world the Scene window shows, and the entity selected in it.
+    world_tab: usize,
     selected: Option<Entity>,
     frame_ms: Vec<f32>,
     next_frame: usize,

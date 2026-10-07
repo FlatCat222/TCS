@@ -2,7 +2,8 @@
 # Enforces the dependency rules from CLAUDE.md and ENGINE_HANDOFF.md section 4:
 #   - core, ecs, scene, assets, render-api, and tcs-sim have no GPU, windowing,
 #     or platform dependencies (direct or transitive).
-#   - tcs-sim depends on no engine crate except engine-core and engine-ecs.
+#   - tcs-sim depends on no engine crate except engine-core, engine-ecs, and
+#     engine-scene (D-062).
 #   - No engine crate depends on any game crate.
 # Run from the workspace root. Exits non-zero on the first violation report.
 set -euo pipefail
@@ -36,9 +37,9 @@ for crate in "${PURE_CRATES[@]}"; do
 done
 
 deps=$(deps_of tcs-sim)
-bad=$(echo "$deps" | grep -E '^engine-' | grep -v -E '^engine-(core|ecs)$' || true)
+bad=$(echo "$deps" | grep -E '^engine-' | grep -v -E '^engine-(core|ecs|scene)$' || true)
 if [[ -n "$bad" ]]; then
-    echo "error: tcs-sim may depend only on engine-core and engine-ecs, but pulls in:"
+    echo "error: tcs-sim may depend only on engine-core, engine-ecs, and engine-scene, but pulls in:"
     echo "$bad" | sed 's/^/    /'
     failed=1
 fi
