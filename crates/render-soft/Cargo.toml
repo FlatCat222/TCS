@@ -1,0 +1,21 @@
+[package]
+name = "engine-render-soft"
+description = "CPU software renderer for the retro path. No GPU types."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-assets.workspace = true
+engine-core = { workspace = true, features = ["jobs"] }
+engine-render-api.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Cross-renderer parity test only (tests/parity.rs); the library itself
+# stays GPU-free.
+engine-presentation.workspace = true
+engine-render-wgpu.workspace = true

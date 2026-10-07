@@ -8,6 +8,7 @@ members = [
     "crates/assets",
     "crates/render-api",
     "crates/render-wgpu",
+    "crates/render-soft",
     "crates/presentation",
     "crates/inspector",
     "crates/app",
@@ -31,6 +32,7 @@ engine-scene = { path = "crates/scene" }
 engine-assets = { path = "crates/assets" }
 engine-render-api = { path = "crates/render-api" }
 engine-render-wgpu = { path = "crates/render-wgpu" }
+engine-render-soft = { path = "crates/render-soft" }
 engine-presentation = { path = "crates/presentation" }
 engine-inspector = { path = "crates/inspector" }
 engine-app = { path = "crates/app" }

@@ -794,6 +794,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-render-soft"
+version = "0.1.0"
+dependencies = [
+ "engine-assets",
+ "engine-core",
+ "engine-presentation",
+ "engine-render-api",
+ "engine-render-wgpu",
+ "tracing",
+]
+
+[[package]]
 name = "engine-render-wgpu"
 version = "0.1.0"
 dependencies = [

@@ -55,7 +55,7 @@ pub fn upscale_indexed(
         let row = &frame[(fy as usize / scale) * fw..][..fw];
         let dst = &mut out[wy * ww..][..ww];
         // A row repeats the one above it inside a scaled pixel: copy it.
-        if fy as usize % scale != 0 && wy > 0 {
+        if !(fy as usize).is_multiple_of(scale) && wy > 0 {
             let (above, here) = out.split_at_mut(wy * ww);
             here[x0..x1].copy_from_slice(&above[(wy - 1) * ww + x0..(wy - 1) * ww + x1]);
             continue;
