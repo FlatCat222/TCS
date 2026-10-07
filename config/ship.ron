@@ -1,6 +1,5 @@
 // The ship (handoff section 10). Ship space: +Y up, the bow toward -Z,
-// starboard toward +X, origin at the waterline. The deck layout joins this
-// file in item 8b.
+// starboard toward +X, origin at the waterline.
 (
     motion: (
         // Where the ship sits on the sea (x, z meters) and which way the bow
@@ -18,5 +17,95 @@
         tilt_response_secs: 1.5,
         // Scales the wave-derived pitch and roll (1 follows the surface).
         tilt_scale: 1.0,
+    ),
+    // The walkable greybox (handoff section 10): three decks of boxes. Ship
+    // space, meters: +Y up, bow toward -Z (z = -20), stern toward +Z
+    // (z = +20), starboard toward +X, waterline at y = 0. The hull is
+    // 40 m x 10 m.
+    //
+    //   Bridge deck (quarterdeck), floor y = 5: the bridge cabin at the stern.
+    //   Main deck, floor y = 2: open weather deck, two hatches down.
+    //   Lower deck, floor y = -1.8: cargo hold forward, boiler room aft,
+    //     a bulkhead with a door between them.
+    //
+    // solids: boxes you stand on and bump into (and that are drawn), with
+    //   the look ramp to draw them in. ladders: climbable volumes.
+    // markers: named floor points for timing walks (bridge -> boiler room).
+    layout: (
+        solids: [
+            // Hull: bottom (also the lower-deck floor), sides, bow, stern.
+            (name: "hull_bottom", min: (-5.0, -3.0, -18.4), max: (5.0, -1.8, 18.4), material: "wood"),
+            (name: "hull_port", min: (-5.0, -1.8, -18.4), max: (-4.6, 3.0, 18.4), material: "wood"),
+            (name: "hull_starboard", min: (4.6, -1.8, -18.4), max: (5.0, 3.0, 18.4), material: "wood"),
+            (name: "hull_bow", min: (-4.6, -1.8, -18.4), max: (4.6, 3.0, -18.0), material: "wood"),
+            (name: "hull_stern", min: (-4.6, -1.8, 18.0), max: (4.6, 6.0, 18.4), material: "wood"),
+
+            // Main deck (y 1.8 to 2.0), cut around the two hatches
+            // (forward z -12..-10, aft z 4..6, both x -1..1).
+            (name: "deck_fore", min: (-4.6, 1.8, -18.0), max: (4.6, 2.0, -12.0), material: "wood"),
+            (name: "deck_fwd_hatch_port", min: (-4.6, 1.8, -12.0), max: (-1.0, 2.0, -10.0), material: "wood"),
+            (name: "deck_fwd_hatch_starboard", min: (1.0, 1.8, -12.0), max: (4.6, 2.0, -10.0), material: "wood"),
+            (name: "deck_mid", min: (-4.6, 1.8, -10.0), max: (4.6, 2.0, 4.0), material: "wood"),
+            (name: "deck_aft_hatch_port", min: (-4.6, 1.8, 4.0), max: (-1.0, 2.0, 6.0), material: "wood"),
+            (name: "deck_aft_hatch_starboard", min: (1.0, 1.8, 4.0), max: (4.6, 2.0, 6.0), material: "wood"),
+            (name: "deck_aft", min: (-4.6, 1.8, 6.0), max: (4.6, 2.0, 18.0), material: "wood"),
+
+            // Lower deck: the bulkhead between hold and boiler room, with a
+            // door (x -0.6..0.6, 2.2 m tall).
+            (name: "bulkhead_port", min: (-4.6, -1.8, -1.1), max: (-0.6, 1.8, -0.9), material: "wood"),
+            (name: "bulkhead_starboard", min: (0.6, -1.8, -1.1), max: (4.6, 1.8, -0.9), material: "wood"),
+            (name: "bulkhead_lintel", min: (-0.6, 0.4, -1.1), max: (0.6, 1.8, -0.9), material: "wood"),
+            // The boiler room ends at z = 10; behind it, the stern store.
+            (name: "boiler_room_aft_wall", min: (-4.6, -1.8, 10.0), max: (4.6, 1.8, 10.2), material: "wood"),
+            (name: "boiler", min: (-1.5, -1.8, 6.6), max: (1.5, 0.6, 9.4), material: "iron"),
+            (name: "boiler_flue", min: (-0.4, 0.6, 7.6), max: (0.4, 1.8, 8.4), material: "iron"),
+            // Cargo in the hold.
+            (name: "crate_1", min: (-4.0, -1.8, -16.5), max: (-2.4, -0.2, -14.9), material: "wood"),
+            (name: "crate_2", min: (-4.0, -0.2, -16.5), max: (-2.4, 1.2, -14.9), material: "wood"),
+            (name: "crate_3", min: (2.2, -1.8, -16.8), max: (4.2, -0.4, -14.6), material: "wood"),
+            (name: "crate_4", min: (2.6, -1.8, -6.0), max: (4.2, -0.4, -4.4), material: "iron"),
+            (name: "crate_5", min: (-4.2, -1.8, -7.0), max: (-2.8, -0.6, -5.6), material: "wood"),
+
+            // Under the quarterdeck: a front wall with a door into the
+            // stern cabin (y 2..4.8).
+            (name: "cabin_front_port", min: (-4.6, 2.0, 8.0), max: (-0.6, 4.8, 8.2), material: "wood"),
+            (name: "cabin_front_starboard", min: (0.6, 2.0, 8.0), max: (4.6, 4.8, 8.2), material: "wood"),
+            (name: "cabin_front_lintel", min: (-0.6, 4.2, 8.0), max: (0.6, 4.8, 8.2), material: "wood"),
+            // Quarterdeck floor and its front rail (gap for the ladder at
+            // x 2.5..3.5).
+            (name: "quarterdeck", min: (-4.6, 4.8, 8.0), max: (4.6, 5.0, 18.0), material: "wood"),
+            (name: "quarterdeck_rail_port", min: (-4.6, 5.0, 8.0), max: (2.5, 6.0, 8.2), material: "wood"),
+            (name: "quarterdeck_rail_starboard", min: (3.5, 5.0, 8.0), max: (4.6, 6.0, 8.2), material: "wood"),
+            (name: "quarterdeck_side_port", min: (-5.0, 3.0, 8.0), max: (-4.6, 6.0, 18.0), material: "wood"),
+            (name: "quarterdeck_side_starboard", min: (4.6, 3.0, 8.0), max: (5.0, 6.0, 18.0), material: "wood"),
+
+            // The bridge: a cabin on the quarterdeck with a door forward.
+            (name: "bridge_front_port", min: (-3.0, 5.0, 12.0), max: (-0.6, 7.5, 12.2), material: "wood"),
+            (name: "bridge_front_starboard", min: (0.6, 5.0, 12.0), max: (3.0, 7.5, 12.2), material: "wood"),
+            (name: "bridge_front_lintel", min: (-0.6, 7.2, 12.0), max: (0.6, 7.5, 12.2), material: "wood"),
+            (name: "bridge_back", min: (-3.0, 5.0, 16.8), max: (3.0, 7.5, 17.0), material: "wood"),
+            (name: "bridge_port", min: (-3.0, 5.0, 12.2), max: (-2.8, 7.5, 16.8), material: "wood"),
+            (name: "bridge_starboard", min: (2.8, 5.0, 12.2), max: (3.0, 7.5, 16.8), material: "wood"),
+            (name: "bridge_roof", min: (-3.2, 7.5, 11.8), max: (3.2, 7.7, 17.2), material: "canvas"),
+            (name: "bridge_wheel", min: (-0.4, 5.0, 15.6), max: (0.4, 6.2, 15.9), material: "wood"),
+            (name: "bridge_lantern", min: (3.1, 6.6, 11.6), max: (3.5, 7.0, 12.0), material: "lantern"),
+
+            // Rigging (stand-ins).
+            (name: "mast", min: (-0.4, 2.0, -6.4), max: (0.4, 20.0, -5.6), material: "wood"),
+            (name: "yard", min: (-4.5, 15.0, -6.25), max: (4.5, 15.5, -5.75), material: "wood"),
+        ],
+        ladders: [
+            // Main deck <-> quarterdeck, on the quarterdeck's front face.
+            (name: "quarterdeck_ladder", min: (2.5, 2.0, 7.6), max: (3.5, 6.0, 8.0)),
+            // Hatch ladders down to the lower deck, against each hatch's
+            // forward edge, reaching a meter above the deck to climb out.
+            (name: "aft_hatch_ladder", min: (-0.5, -1.8, 4.0), max: (0.5, 3.0, 4.4)),
+            (name: "fwd_hatch_ladder", min: (-0.5, -1.8, -12.0), max: (0.5, 3.0, -11.6)),
+        ],
+        markers: [
+            (name: "bridge", position: (0.0, 5.0, 14.6)),
+            (name: "boiler_room", position: (2.6, -1.8, 8.0)),
+            (name: "cargo_hold", position: (0.0, -1.8, -14.0)),
+        ],
     ),
 )

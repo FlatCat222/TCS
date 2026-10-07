@@ -8,7 +8,7 @@
 //! child per part. Each tick the root copies the sim ship's pose.
 
 use bevy_reflect::Reflect;
-use engine_assets::mesh::cuboid;
+use engine_assets::mesh::{MeshBuilder, cuboid};
 use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
 use engine_core::math::{Mat4, Vec3};
@@ -22,6 +22,7 @@ use engine_scene::{
     insert_transform, record_previous_transforms, set_parent,
 };
 use serde::{Deserialize, Serialize};
+use tcs_sim::layout::ShipLayout;
 use tcs_sim::sea::SeaState;
 
 /// `config/look_test.ron`. Fog distances come from the sea state.
@@ -50,8 +51,8 @@ pub struct LookTestConfig {
 impl Default for LookTestConfig {
     fn default() -> Self {
         Self {
-            camera_position: (-14.0, 7.0, 22.0),
-            camera_target: (0.0, 2.0, -4.0),
+            camera_position: (-26.0, 16.0, 26.0),
+            camera_target: (0.0, 1.0, 0.0),
             fov_degrees: 70.0,
             view_distance: 3000.0,
             fog_color: "141a26".into(),
@@ -98,7 +99,9 @@ pub struct LookTest {
 }
 
 impl LookTest {
-    pub fn new(config: LookTestConfig, look: &Look) -> Self {
+    /// `layout` is the ship's layout from `config/ship.ron`; every solid and
+    /// ladder becomes a visual part.
+    pub fn new(config: LookTestConfig, look: &Look, layout: &ShipLayout) -> Self {
         // Fall back to the first ramp when a name is missing (for example
         // with the built-in grey look), rather than failing.
         let ramp = |name: &str| look.ramp_id(name).unwrap_or(0);
@@ -117,23 +120,24 @@ impl LookTest {
         );
 
         let ship = spawn(&mut world, "ship", Transform::IDENTITY);
-        let parts = [
-            ("hull", (10.0, 6.0, 40.0), "wood", (0.0, 1.0, 0.0)),
-            ("cabin", (8.0, 3.0, 9.0), "canvas", (0.0, 5.5, 12.0)),
-            ("mast", (0.8, 18.0, 0.8), "wood", (0.0, 13.0, -4.0)),
-            ("yard", (9.0, 0.5, 0.5), "wood", (0.0, 15.0, -4.0)),
-            ("lantern", (0.6, 0.8, 0.6), "lantern", (4.2, 5.2, -16.0)),
-            ("crate", (1.2, 1.2, 1.2), "iron", (-3.0, 4.6, -10.0)),
-        ];
-        for (name, size, material, offset) in parts {
-            let offset = Vec3::from(offset).as_dvec3();
-            let part = spawn(&mut world, name, Transform::from_translation(offset));
+        let mut part = |world: &mut World, name: &str, center: Vec3, mesh: Mesh| {
+            let e = spawn(world, name, Transform::from_translation(center.as_dvec3()));
             let mesh = {
                 let _memory = memory::scope(Category::Meshes);
-                meshes.insert(cuboid(Vec3::from(size), ramp(material)))
+                meshes.insert(mesh)
             };
-            world.insert(part, MeshInstance { mesh });
-            set_parent(&mut world, part, ship).expect("freshly spawned entities");
+            world.insert(e, MeshInstance { mesh });
+            set_parent(world, e, ship).expect("freshly spawned entities");
+        };
+        for solid in &layout.solids {
+            let (min, max) = (Vec3::from(solid.min), Vec3::from(solid.max));
+            let mesh = cuboid(max - min, ramp(&solid.material));
+            part(&mut world, &solid.name, (min + max) * 0.5, mesh);
+        }
+        for ladder in &layout.ladders {
+            let (min, max) = (Vec3::from(ladder.min), Vec3::from(ladder.max));
+            let mesh = ladder_mesh(max - min, ramp("wood"));
+            part(&mut world, &ladder.name, (min + max) * 0.5, mesh);
         }
 
         let mut propagation = TransformPropagation::new();
@@ -258,6 +262,41 @@ fn spawn(world: &mut World, name: &str, transform: Transform) -> Entity {
     e
 }
 
+/// Two rails and evenly spaced rungs filling a ladder volume of `size`,
+/// centered on the origin. The rungs span the volume's wider horizontal
+/// side.
+fn ladder_mesh(size: Vec3, ramp: u8) -> Mesh {
+    const RAIL: f32 = 0.08;
+    const RUNG: f32 = 0.05;
+    const RUNG_SPACING: f32 = 0.35;
+    let along_x = size.x >= size.z;
+    let width = if along_x { size.x } else { size.z };
+    let side = |offset: f32| {
+        if along_x {
+            Vec3::new(offset, 0.0, 0.0)
+        } else {
+            Vec3::new(0.0, 0.0, offset)
+        }
+    };
+    let rail_size = Vec3::new(RAIL, size.y, RAIL);
+    let rung_size = if along_x {
+        Vec3::new(width, RUNG, RUNG)
+    } else {
+        Vec3::new(RUNG, RUNG, width)
+    };
+    let mut b = MeshBuilder::new();
+    let edge = width / 2.0 - RAIL / 2.0;
+    b.add_box(side(-edge), rail_size, ramp);
+    b.add_box(side(edge), rail_size, ramp);
+    let mut y = -size.y / 2.0 + RUNG_SPACING;
+    while y < size.y / 2.0 {
+        b.add_box(Vec3::Y * y, rung_size, ramp);
+        y += RUNG_SPACING;
+    }
+    b.build()
+        .expect("a ladder stays far below the vertex limit")
+}
+
 /// The fixed camera: at `camera_position`, looking at `camera_target`.
 fn camera_transform(c: &LookTestConfig) -> Transform {
     let eye = Vec3::from(c.camera_position);
@@ -289,8 +328,15 @@ mod tests {
         use tcs_sim::sea::{SeaStates, SeaStatesConfig};
         tcs_sim::Sim::new(tcs_sim::SimConfig {
             seas: SeaStates::new(&SeaStatesConfig::default()).unwrap(),
-            ship: Default::default(),
+            ship: shipped_ship(),
         })
+        .unwrap()
+    }
+
+    fn shipped_ship() -> tcs_sim::ship::ShipConfig {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/ship.ron");
+        engine_core::config::load_ron(&path).unwrap()
     }
 
     /// Handoff section 13: no per-frame heap allocations in the sim or render
@@ -303,7 +349,7 @@ mod tests {
         use engine_render_api::LookConfig;
 
         let look = Look::new(&LookConfig::fallback()).unwrap();
-        let mut scene = LookTest::new(LookTestConfig::default(), &look);
+        let mut scene = LookTest::new(LookTestConfig::default(), &look, &shipped_ship().layout);
         let mut sim = sim();
         let mut snapshot = RenderSnapshot::default();
         let mut frame = |scene: &mut LookTest, sim: &mut tcs_sim::Sim| {
@@ -330,12 +376,14 @@ mod tests {
         use engine_render_api::LookConfig;
 
         let look = Look::new(&LookConfig::fallback()).unwrap();
-        let mut scene = LookTest::new(LookTestConfig::default(), &look);
+        let layout = shipped_ship().layout;
+        let mut scene = LookTest::new(LookTestConfig::default(), &look, &layout);
         let sim = sim();
 
-        // Camera, ship, and six parts, all named.
-        assert_eq!(scene.world.entity_count(), 8);
-        assert_eq!(scene.world.query::<&Name>().iter().count(), 8);
+        // Camera, ship, and a named part per solid and ladder.
+        let parts = layout.solids.len() + layout.ladders.len();
+        assert_eq!(scene.world.entity_count(), 2 + parts);
+        assert_eq!(scene.world.query::<&Name>().iter().count(), 2 + parts);
 
         let mut snapshot = RenderSnapshot::default();
         let hull_corner = |snapshot: &RenderSnapshot| {
@@ -346,7 +394,7 @@ mod tests {
         scene.tick(&GlobalTransform::IDENTITY);
         scene.tick(&GlobalTransform::IDENTITY);
         scene.extract(1.0, 0.0, sim.sea(), &mut snapshot);
-        assert_eq!(snapshot.draws.len(), 6);
+        assert_eq!(snapshot.draws.len(), parts);
         let level = hull_corner(&snapshot);
 
         // The sim ship rolls 10 degrees and heaves up a meter.

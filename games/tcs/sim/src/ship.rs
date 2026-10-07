@@ -15,11 +15,14 @@ use engine_core::math::{DVec3, EulerRot, Quat};
 use engine_core::waves::WaveSet;
 use serde::{Deserialize, Serialize};
 
-/// `config/ship.ron`. The deck layout joins it in item 8b.
+use crate::layout::ShipLayout;
+
+/// `config/ship.ron`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShipConfig {
     pub motion: ShipMotionConfig,
+    pub layout: ShipLayout,
 }
 
 /// Ship motion tunables (`config/ship.ron`, `motion`). Also a component on
@@ -169,9 +172,9 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/ship.ron");
         let config: ShipConfig = engine_core::config::load_ron(&path).unwrap();
         assert_eq!(
-            config,
-            ShipConfig::default(),
-            "defaults match the shipped file"
+            config.motion,
+            ShipMotionConfig::default(),
+            "motion defaults match the shipped file"
         );
     }
 

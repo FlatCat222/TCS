@@ -127,7 +127,7 @@ cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
 cargo build -p tcs-game --release --no-default-features   # shipping build: no developer tools
 ```
 
-Right now this shows a temporary look-test scene: a placeholder ship on the night sea under the stars, with a fixed camera.
+Right now this shows the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) riding the night sea, seen from a fixed camera. Walking it comes next.
 
 | Key | Action |
 |---|---|
@@ -142,7 +142,7 @@ Settings live in `config/`:
 | `app.ron` | Window, graphics backend and vsync, internal resolution, tick rate and its fallback, water detail, logging |
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
-| `ship.ron` | The ship's motion on the waves: sample spacing, how heavy it feels, tilt scale |
+| `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
 | `look_test.ron` | The temporary scene: camera, moonlight, sky gradient, stars |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.

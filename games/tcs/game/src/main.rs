@@ -34,8 +34,8 @@ impl Tcs {
         tracing::info!(sea_state = %seas.initial().name, "sea");
         let ship: ShipConfig = ctx.load_config("ship.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
-        let sim = Sim::new(SimConfig { seas, ship });
-        let mut scene = LookTest::new(scene, ctx.look());
+        let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
+        let sim = Sim::new(SimConfig { seas, ship })?;
         scene.tick(&ship_pose(&sim));
         Ok(Self {
             sim,

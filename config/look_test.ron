@@ -3,9 +3,10 @@
 // game to apply changes. Fog distances and waves come from the sea state
 // (config/sea_states.ron, `initial`).
 (
-    // Fixed camera (no ship motion is applied to it).
-    camera_position: (-14.0, 7.0, 22.0),
-    camera_target: (0.0, 2.0, -4.0),
+    // Fixed camera overlooking the ship from astern on the port side (no
+    // ship motion is applied to it). The player camera replaces it in 8c.
+    camera_position: (-26.0, 16.0, 26.0),
+    camera_target: (0.0, 1.0, 0.0),
     fov_degrees: 70.0,
     // Farthest anything is drawn, in meters (the horizon is well inside this).
     view_distance: 3000.0,
