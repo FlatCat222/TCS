@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production, Phase 1 (vertical slice): everything is built. You can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test is passed; the one open item before Phase 1 is accepted is measuring GPU time per frame.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. Phase 2 (software renderer, audio) is next.
 
 ---
 
@@ -177,7 +177,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Built and feel-tested (all 9 items, plus sim snapshots); open: GPU time per frame (not measured yet) |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Done (2026-10-07) |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
@@ -194,12 +194,13 @@ Phase 1 exists to answer four feel questions about the game before more is built
 
 ## Performance and Memory Targets
 
-These are starting targets, measured as Phase 1 progresses.
+These are the starting targets, all measured in Phase 1 (DECISIONS.md D-059, D-071).
 
 | Target | Budget | Measured so far (UHD 630, greybox ship) |
 |---|---|---|
 | Frame rate, retro path | steady 60 fps | 60 fps on DX12 and OpenGL |
-| GPU time per frame, retro path on UHD 630 | 4 ms or less | not yet measured |
+| GPU time per frame, retro path on UHD 630 | 4 ms or less | about 1.9 ms at 1280x720 (scene 0.7 ms, upscale 1.2 ms; DX12) |
+| Main-thread CPU time per frame | 8 ms or less | about 2.7 ms (DX12), 3.5 ms (OpenGL) |
 | TCS game-owned memory (release build) | 64 MB or less | 1.2 MB (counting allocator, inspector Memory window) |
 | Process total, GPU path | 250 MB or less | 145–164 MB (DX12), 83–93 MB (OpenGL) |
 | Process total, software renderer path | 100 MB or less | no software renderer yet |

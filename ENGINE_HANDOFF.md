@@ -181,6 +181,8 @@ Do not build full streaming in Phase 1. Do make these choices in Phase 0 and rec
 ## 9. Phases
 
 ### Phase 0: Foundations
+**Status:** complete (2026-10-05).
+
 Deliver:
 - Cargo workspace with the crate skeletons from section 4 (empty crates are fine where noted).
 - `core`: logging via `tracing`, profiling hooks (Tracy), time, config loading (RON), error conventions, typed handles.
@@ -194,6 +196,8 @@ Deliver:
 **Acceptance:** a window opens and closes cleanly, input events are logged, the fixed-timestep loop runs with measurable timing, a Tracy zone is visible, and CI is green on all three platforms.
 
 ### Phase 1: Vertical Slice (the old greybox, now on the engine)
+**Status:** complete (2026-10-07; every acceptance item met, DECISIONS.md D-071).
+
 Deliver, in roughly this order:
 1. **ECS and scene hierarchy** (minimum needed): entities, components, queries, transform hierarchy.
 2. **Assets (minimum):** typed handles, procedural mesh generation (boxes, grids), RON-loaded configs, versioned format stub.

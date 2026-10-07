@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 1 (Vertical Slice). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The greybox feel test is passed (D-070). Open for Phase 1 acceptance: GPU time per frame (D-070).
+**Current phase:** Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071); Phase 2 is next and not started. All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
 
 ---
 
@@ -201,7 +201,9 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 
 | What | Result |
 |---|---|
-| Look-test scene, retro path | 60 fps, 60 ticks/s (DX12 and OpenGL), also with the inspector open |
+| Greybox, retro path | 60 fps, 60 ticks/s (DX12 and OpenGL), also with the inspector open |
+| GPU time per frame (DX12, 1280x720) | retro about 1.9 ms (scene 0.6 to 0.7 ms, upscale blit about 1.2 ms); forward about 3.6 ms; budget 4 ms (D-071) |
+| Main-thread CPU time per frame | about 2.7 ms (DX12), 3.5 ms (OpenGL); budget 8 ms (D-071) |
 | Process working set | DX12 145 MB at startup, 164 MB after a render-path switch; OpenGL 83 MB, 93 MB after a switch (budget 250 MB, D-049, D-059) |
 | Game-owned memory | 1.2 MB (budget 64 MB; engine-alone target 16 MB) |
 | Sim tick cost | about 0.1 ms in a debug build with the ship, player, and collision (budget 1 ms) |
