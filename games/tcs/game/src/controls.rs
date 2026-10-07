@@ -6,13 +6,15 @@
 //! the view responds at once; the angles ride along in each tick's command.
 //! Gamepad look and movement are read per tick.
 
+use bevy_reflect::Reflect;
 use engine_core::math::Vec2;
 use engine_platform::{GamepadAxis, GamepadButton, InputState, KeyCode};
 use serde::{Deserialize, Serialize};
 use tcs_sim::player::PlayerCommand;
 
-/// `config/view.ron`: how the player looks around and sees.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// `config/view.ron`: how the player looks around and sees. Also a component
+/// in the scene world ("view"), so the inspector can tune it live.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Reflect)]
 #[serde(default, deny_unknown_fields)]
 pub struct ViewConfig {
     /// Degrees turned per pixel of mouse motion.
@@ -28,9 +30,15 @@ pub struct ViewConfig {
     /// How far the camera can see at all, meters (beyond the fog).
     pub view_distance: f32,
     /// How much of the ship's pitch and roll the view follows, 0 (stays
-    /// level with the horizon) to 1 (locked to the deck). Item 8d scales
-    /// this by the comfort setting.
+    /// level with the horizon) to 1 (locked to the deck), before comfort.
     pub camera_tilt: f32,
+    /// Motion comfort, 0 (no ship motion effects) to 1 (full), GDD 19: scales
+    /// the camera's tilt with the ship, head bob, and stumbles.
+    pub comfort: f32,
+    /// Head bob while walking: up-and-down travel in meters, and meters
+    /// walked per full bob (two steps). Scaled by comfort.
+    pub bob_height: f32,
+    pub bob_stride: f32,
 }
 
 impl Default for ViewConfig {
@@ -44,7 +52,61 @@ impl Default for ViewConfig {
             fov_degrees: 75.0,
             view_distance: 3000.0,
             camera_tilt: 0.5,
+            comfort: 1.0,
+            bob_height: 0.04,
+            bob_stride: 1.5,
         }
+    }
+}
+
+/// Head bob (client presentation, never sim state): a phase that advances
+/// with distance walked on the deck.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bob {
+    /// Radians; one full turn per stride.
+    phase: f32,
+    previous_phase: f32,
+    /// How strongly to bob, 0 to 1: full when walking on the deck, none when
+    /// standing, climbing, or falling.
+    amount: f32,
+    previous_amount: f32,
+}
+
+impl Bob {
+    /// Advances by one tick in which the player moved `speed` m/s along the
+    /// deck. `walking` is false on ladders and in the air.
+    pub fn tick(
+        &mut self,
+        speed: f32,
+        walking: bool,
+        walk_speed: f32,
+        config: &ViewConfig,
+        dt: f32,
+    ) {
+        self.previous_phase = self.phase;
+        self.previous_amount = self.amount;
+        let stride = config.bob_stride.max(0.1);
+        self.phase += speed * dt / stride * std::f32::consts::TAU;
+        // Keep the phase small; the previous phase moves with it.
+        if self.phase > std::f32::consts::TAU {
+            self.phase -= std::f32::consts::TAU;
+            self.previous_phase -= std::f32::consts::TAU;
+        }
+        self.amount = if walking {
+            (speed / walk_speed.max(0.1)).min(1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Height offset in meters, `alpha` of the way from the previous tick,
+    /// scaled by comfort. Two bumps per stride, one per step, always up from
+    /// the resting eye height.
+    pub fn offset(&self, alpha: f32, config: &ViewConfig) -> f32 {
+        let phase = self.previous_phase + (self.phase - self.previous_phase) * alpha;
+        let amount = self.previous_amount + (self.amount - self.previous_amount) * alpha;
+        let step = phase.sin().abs();
+        step * amount * config.bob_height * config.comfort.clamp(0.0, 1.0)
     }
 }
 
@@ -165,6 +227,30 @@ mod tests {
         assert!((full.x - 1.0).abs() < 1e-6);
         let half = deadzone(Vec2::new(0.575, 0.0), 0.15);
         assert!((half.x - 0.5).abs() < 1e-3, "{half}");
+    }
+
+    #[test]
+    fn bob_follows_walking_and_comfort() {
+        let config = ViewConfig::default();
+        let walk_speed = config.bob_stride; // one stride per second
+        let mut bob = Bob::default();
+        // A quarter second at full walking speed: a quarter stride, the
+        // first step at its peak.
+        bob.tick(walk_speed, true, walk_speed, &config, 0.25);
+        let peak = bob.offset(1.0, &config);
+        assert!((peak - config.bob_height).abs() < 1e-5, "{peak}");
+        // Between the ticks, on the way up.
+        let between = bob.offset(0.5, &config);
+        assert!(between > 0.0 && between < peak, "{between}");
+        // No comfort, no bob.
+        let still = ViewConfig {
+            comfort: 0.0,
+            ..config
+        };
+        assert_eq!(bob.offset(1.0, &still), 0.0);
+        // On a ladder (or in the air) the bob stops.
+        bob.tick(walk_speed, false, walk_speed, &config, 0.25);
+        assert_eq!(bob.offset(1.0, &config), 0.0);
     }
 
     #[test]

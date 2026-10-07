@@ -5,18 +5,19 @@ mod look_test;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
-use engine_core::math::{DVec3, Quat};
+use engine_core::math::{DVec3, Quat, Vec2};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_platform::{InputEvent, InputState, KeyCode};
 use engine_render_api::{Camera, RenderSnapshot};
-use engine_scene::{GlobalTransform, PreviousGlobalTransform};
-use tcs_sim::player::PlayerConfig;
+use engine_scene::{GlobalTransform, Name, PreviousGlobalTransform};
+use tcs_sim::player::{PlayerConfig, PlayerState};
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::ship::{ShipConfig, ShipMotionConfig};
+use tcs_sim::traversal::TraversalTimer;
 use tcs_sim::{Command, Sim, SimConfig};
 
-use crate::controls::{Look, ViewConfig};
+use crate::controls::{Bob, Look, ViewConfig};
 use crate::look_test::{LookTest, LookTestConfig};
 
 /// Developer keys that switch the sea state: the first, second, and third
@@ -26,13 +27,23 @@ const SEA_STATE_KEYS: [KeyCode; 3] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode:
 /// Developer key: switch between the player's view and the overview camera.
 const OVERVIEW_KEY: KeyCode = KeyCode::F3;
 
+/// Keys that step the comfort setting down and up, and by how much (until
+/// an options menu exists).
+const COMFORT_DOWN_KEY: KeyCode = KeyCode::BracketLeft;
+const COMFORT_UP_KEY: KeyCode = KeyCode::BracketRight;
+const COMFORT_STEP: f32 = 0.25;
+
 struct Tcs {
     sim: Sim,
     /// Length of the last sim tick, for interpolating time between ticks.
     last_dt: f64,
     scene: LookTest,
-    view: ViewConfig,
+    /// The scene entity holding the live `ViewConfig`.
+    view_entity: Entity,
+    /// The comfort value last sent to the sim (NaN: not yet sent).
+    sent_comfort: f32,
     look: Look,
+    bob: Bob,
     /// The mouse is captured, so mouse motion looks around.
     mouse_look: bool,
     /// Showing the overview camera instead of the player's view.
@@ -61,39 +72,89 @@ impl Tcs {
             seed,
         })?;
         scene.tick(&ship_pose(&sim), &player_pose(&sim));
+        // The view settings live in the scene world, so the inspector can
+        // tune them while playing.
+        let world = scene.world_mut();
+        let view_entity = world.spawn();
+        world.insert(view_entity, Name::new("view"));
+        world.insert(view_entity, view);
         Ok(Self {
             sim,
             last_dt: 0.0,
             scene,
-            view,
+            view_entity,
+            sent_comfort: f32::NAN,
             look: Look::default(),
+            bob: Bob::default(),
             mouse_look: false,
             overview: false,
         })
     }
 
-    /// The player's camera: at eye height, looking where the player looks,
-    /// following `camera_tilt` of the ship's pitch and roll.
+    /// The current view settings.
+    fn view(&self) -> ViewConfig {
+        self.scene
+            .world()
+            .get::<ViewConfig>(self.view_entity)
+            .map(|v| *v)
+            .unwrap_or_default()
+    }
+
+    /// Steps the comfort setting by `delta`, within 0 to 1.
+    fn change_comfort(&mut self, delta: f32) {
+        let world = self.scene.world_mut();
+        if let Some(view) = world.get_mut::<ViewConfig>(self.view_entity) {
+            view.comfort = (view.comfort + delta).clamp(0.0, 1.0);
+            tracing::info!(
+                comfort = format_args!("{:.0}%", view.comfort * 100.0),
+                "comfort"
+            );
+        }
+    }
+
+    /// The player's camera: at eye height (plus head bob), looking where the
+    /// player looks, following `camera_tilt` of the ship's pitch and roll,
+    /// scaled by comfort.
     fn first_person_camera(&self, alpha: f32) -> Option<Camera> {
+        let view = self.view();
         let world = self.sim.world();
         let player = self.sim.player(0)?;
         let body = interpolated(world, player, alpha)?;
-        let eye = body.transform_point(DVec3::Y * f64::from(self.view.eye_height));
+        let eye_height = view.eye_height + self.bob.offset(alpha, &view);
+        let eye = body.transform_point(DVec3::Y * f64::from(eye_height));
         let heading = world
             .get::<ShipMotionConfig>(self.sim.ship())
             .map_or(0.0, |c| c.heading_degrees.to_radians());
         // The player's own rotation is identity, so its world rotation is
         // the ship's.
         let level = Quat::from_rotation_y(heading);
-        let deck = level.slerp(body.rotation(), self.view.camera_tilt.clamp(0.0, 1.0));
+        let tilt = (view.camera_tilt * view.comfort).clamp(0.0, 1.0);
+        let deck = level.slerp(body.rotation(), tilt);
         let look = Quat::from_rotation_y(self.look.yaw) * Quat::from_rotation_x(self.look.pitch);
         Some(Camera {
             world_position: eye,
             rotation: deck * look,
-            fov_y: self.view.fov_degrees.to_radians(),
-            far: self.view.view_distance,
+            fov_y: view.fov_degrees.to_radians(),
+            far: view.view_distance,
             ..Camera::default()
         })
+    }
+
+    /// Advances the head bob from the player's movement this tick.
+    fn update_bob(&mut self, view: &ViewConfig, dt: f32) {
+        let world = self.sim.world();
+        let Some(player) = self.sim.player(0) else {
+            return;
+        };
+        let (Some(state), Some(config)) = (
+            world.get::<PlayerState>(player),
+            world.get::<PlayerConfig>(player),
+        ) else {
+            return;
+        };
+        let speed = Vec2::new(state.velocity.x, state.velocity.z).length();
+        let walking = state.grounded && !state.on_ladder;
+        self.bob.tick(speed, walking, config.walk_speed, view, dt);
     }
 }
 
@@ -121,19 +182,29 @@ fn player_pose(sim: &Sim) -> GlobalTransform {
 
 impl Game for Tcs {
     fn tick(&mut self, dt: f64, input: &InputState) {
-        self.look.gamepad(input, &self.view, dt as f32);
-        let command = controls::player_command(input, self.look, &self.view, self.sim.ticks() + 1);
+        let view = self.view();
+        // The sim scales this player's stumbles by their comfort setting.
+        if view.comfort != self.sent_comfort {
+            self.sim.push_command(Command::SetPlayerComfort {
+                player: 0,
+                comfort: view.comfort,
+            });
+            self.sent_comfort = view.comfort;
+        }
+        self.look.gamepad(input, &view, dt as f32);
+        let command = controls::player_command(input, self.look, &view, self.sim.ticks() + 1);
         self.sim.push_command(Command::Player(command));
         self.sim.tick(dt);
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));
+        self.update_bob(&view, dt as f32);
         self.last_dt = dt;
     }
 
     fn input_event(&mut self, event: &InputEvent) {
         match *event {
             InputEvent::MouseMotion { delta } if self.mouse_look && !self.overview => {
-                self.look.mouse(delta, &self.view);
+                self.look.mouse(delta, &self.view());
             }
             InputEvent::Key {
                 code,
@@ -142,6 +213,12 @@ impl Game for Tcs {
             } => {
                 if code == OVERVIEW_KEY {
                     self.overview = !self.overview;
+                }
+                if code == COMFORT_DOWN_KEY {
+                    self.change_comfort(-COMFORT_STEP);
+                }
+                if code == COMFORT_UP_KEY {
+                    self.change_comfort(COMFORT_STEP);
                 }
                 if let Some(i) = SEA_STATE_KEYS.iter().position(|&k| k == code)
                     && let Some(state) = self.sim.sea_states().all().get(i)
@@ -176,6 +253,53 @@ impl Game for Tcs {
             ("sim", self.sim.world_mut()),
             ("scene", self.scene.world_mut()),
         ]
+    }
+
+    fn debug_lines(&mut self, lines: &mut Vec<(&'static str, String)>) {
+        let sim = &self.sim;
+        lines.push(("sea state", sim.sea().name.clone()));
+        lines.push((
+            "comfort",
+            format!("{:.0}%  ([ and ] to change)", self.view().comfort * 100.0),
+        ));
+        let Some(player) = sim.player(0) else {
+            return;
+        };
+        let world = sim.world();
+        if let Some(state) = world.get::<PlayerState>(player) {
+            let speed = Vec2::new(state.velocity.x, state.velocity.z).length();
+            let what = if state.on_ladder {
+                "on a ladder"
+            } else if !state.grounded {
+                "in the air"
+            } else if state.stumble_left > 0.0 {
+                "stumbling"
+            } else {
+                "on deck"
+            };
+            lines.push(("player", format!("{speed:.1} m/s, {what}")));
+        }
+        if let Some(config) = world.get::<PlayerConfig>(player) {
+            lines.push((
+                "walk / run",
+                format!(
+                    "{:.1} / {:.1} m/s (sim > player > PlayerConfig)",
+                    config.walk_speed, config.run_speed
+                ),
+            ));
+        }
+        if let Some(timer) = world.get::<TraversalTimer>(player) {
+            let name = |i: u8| sim.marker_name(i).unwrap_or("?");
+            if let Some((from, secs)) = timer.running(sim.elapsed_seconds()) {
+                lines.push(("trip", format!("from {} {secs:.1} s", name(from))));
+            }
+            if let Some((from, to, secs)) = timer.last {
+                lines.push((
+                    "last trip",
+                    format!("{} -> {}: {secs:.1} s", name(from), name(to)),
+                ));
+            }
+        }
     }
 
     fn wants_cursor_capture(&self) -> bool {

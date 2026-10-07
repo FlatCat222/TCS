@@ -197,6 +197,11 @@ pub trait Game {
         Vec::new()
     }
 
+    /// Readouts for the inspector's Game window, as (label, value) lines:
+    /// whatever helps tune the game (sea state, speeds, timers). Called only
+    /// while the inspector is open.
+    fn debug_lines(&mut self, _lines: &mut Vec<(&'static str, String)>) {}
+
     /// Whether the game wants the mouse captured for mouse look. The app
     /// captures it while the window has focus, the inspector is closed, and
     /// the player hasn't released it with Escape (a click captures again).
@@ -390,6 +395,9 @@ impl<G: Game> MainLoop<G> {
     /// Builds the inspector's UI for this frame and applies what it asks for.
     #[cfg(feature = "inspector")]
     fn run_inspector(&mut self, platform: &Platform, frame_time: Duration) {
+        // Everything the inspector builds (world lists, readouts) is tools
+        // memory, not the game's.
+        let _memory = memory::scope(Category::Tools);
         let (Some(inspector), Some(g)) = (&mut self.inspector, &self.graphics) else {
             return;
         };
@@ -410,6 +418,8 @@ impl<G: Game> MainLoop<G> {
             },
             None => PerfInfo::default(),
         };
+        let mut game_lines = Vec::new();
+        self.game.debug_lines(&mut game_lines);
         let requests = inspector.run(
             platform.raw_window(),
             InspectorInput {
@@ -421,6 +431,7 @@ impl<G: Game> MainLoop<G> {
                 memory: memory::snapshot(),
                 process_memory: self.process_memory,
                 worlds: self.game.worlds(),
+                game_lines: &game_lines,
             },
         );
         if let Some(path) = requests.render_path {
