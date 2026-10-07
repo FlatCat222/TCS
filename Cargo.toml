@@ -60,7 +60,9 @@ rayon = "1"
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 # CPU presentation without a GPU (D-072).
-softbuffer = { version = "0.4", default-features = false, features = ["x11", "wayland"] }
+# The dlopen features load X11 and Wayland at runtime (no build-time headers),
+# as winit does.
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
