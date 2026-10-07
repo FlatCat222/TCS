@@ -9,6 +9,7 @@
 //! With the `inspector` feature, **F1** opens the in-game inspector over the
 //! frame (D-056).
 
+mod graphics;
 mod stats;
 
 use std::error::Error;
@@ -29,12 +30,14 @@ use engine_platform::{
     InputEvent, InputState, KeyCode, MouseButton, Platform, PlatformApp, PlatformError,
     WindowConfig,
 };
-use engine_presentation::{Gpu, GpuSettings, Presenter};
-use engine_render_api::{Look, LookConfig, LookError, RenderSnapshot, Renderer, WaterGrid};
-use engine_render_wgpu::WgpuRenderer;
+use engine_presentation::GpuSettings;
+use engine_render_api::{Look, LookConfig, LookError, RenderSnapshot, WaterGrid};
+use graphics::{Graphics, RenderSetup};
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use graphics::RendererChoice;
 pub use stats::{TimingReport, TimingStats};
 
 /// The file in the config folder that holds [`AppConfig`].
@@ -100,12 +103,56 @@ pub struct AppConfig {
     pub window: WindowConfig,
     pub timestep: TimestepConfig,
     pub render: RenderSettings,
+    pub safe_mode: SafeModeSettings,
+}
+
+/// The launch flag that starts at the bottom of the fallback chain
+/// (handoff section 15, D-072).
+pub const SAFE_MODE_FLAG: &str = "--safe-mode";
+
+/// What `--safe-mode` changes (`safe_mode` in `config/app.ron`): the
+/// software renderer (no GPU touched), the fallback tick rate, and these
+/// lowest settings. Everything else comes from the normal config.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SafeModeSettings {
+    /// The last-resort low-detail resolution (D-042).
+    pub internal_resolution: (u32, u32),
+    /// A coarse sea.
+    pub water: WaterGrid,
+}
+
+impl Default for SafeModeSettings {
+    fn default() -> Self {
+        Self {
+            internal_resolution: (160, 90),
+            water: WaterGrid {
+                inner_half_cells: 16,
+                cell_size: 4.0,
+                outer_steps: 24,
+                growth: 1.2,
+                ..WaterGrid::default()
+            },
+        }
+    }
+}
+
+impl AppConfig {
+    /// Applies safe mode on top of the loaded settings.
+    fn apply_safe_mode(&mut self) {
+        self.render.renderer = RendererChoice::Soft;
+        self.render.internal_resolution = self.safe_mode.internal_resolution;
+        self.render.water = self.safe_mode.water.clone();
+        self.timestep.mode = engine_core::time::TickRateMode::Fallback;
+    }
 }
 
 /// Rendering settings (`render` in `config/app.ron`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RenderSettings {
+    /// `Auto` (the GPU when one works, else software) or `Soft`.
+    pub renderer: RendererChoice,
     pub gpu: GpuSettings,
     /// Low-res internal resolution. Clamped to 640x360.
     pub internal_resolution: (u32, u32),
@@ -113,14 +160,16 @@ pub struct RenderSettings {
     pub look_file: String,
     /// How the water grid is built (detail out to the horizon).
     pub water: WaterGrid,
-    /// The render path to start with ("retro" or "forward"); F2 switches
-    /// live.
+    /// The render mode to start with when a GPU is used: "retro",
+    /// "forward", or "soft" (the software renderer, shown through the GPU).
+    /// F2 switches live.
     pub path: String,
 }
 
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
+            renderer: RendererChoice::Auto,
             gpu: GpuSettings::default(),
             internal_resolution: (320, 180),
             look_file: "look.ron".to_owned(),
@@ -235,7 +284,7 @@ where
 
     // Config comes before logging (it configures logging), so a missing file
     // is noted here and reported once the logger exists.
-    let (app_config, app_config_missing) = match &config_dir {
+    let (mut app_config, app_config_missing) = match &config_dir {
         Some(dir) => match config::load_ron::<AppConfig>(&dir.join(APP_CONFIG_FILE)) {
             Ok(c) => (c, false),
             Err(ConfigError::Io { source, .. })
@@ -266,6 +315,13 @@ where
         tracing::warn!("{APP_CONFIG_FILE} not found, using defaults");
     }
     tracing::info!(path = %data_dir.display(), "data folder (logs, crash logs)");
+    if std::env::args().any(|a| a == SAFE_MODE_FLAG) {
+        app_config.apply_safe_mode();
+        tracing::warn!(
+            resolution = ?app_config.render.internal_resolution,
+            "safe mode: software renderer, fallback tick rate, lowest settings"
+        );
+    }
 
     let look = load_look(config_dir.as_deref(), &app_config.render.look_file)?;
     let ctx = AppContext {
@@ -284,6 +340,7 @@ where
         look: ctx.look,
         data_dir: ctx.data_dir,
         graphics: None,
+        window_size: (0, 0),
         snapshot: RenderSnapshot::default(),
         last_report: None,
         process_memory: None,
@@ -319,16 +376,6 @@ fn load_look(config_dir: Option<&Path>, file: &str) -> Result<Look, AppError> {
     Ok(Look::new(&config)?)
 }
 
-/// Everything that exists only once a window and a GPU do.
-struct Graphics {
-    gpu: Gpu,
-    /// `gpu.describe()`, kept for the inspector.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    gpu_description: String,
-    presenter: Presenter,
-    renderer: WgpuRenderer,
-}
-
 struct MainLoop<G> {
     game: G,
     timestep: FixedTimestep,
@@ -338,15 +385,18 @@ struct MainLoop<G> {
     render_settings: RenderSettings,
     look: Look,
     data_dir: PathBuf,
-    /// `None` until the window exists, or if no GPU could be used.
+    /// `None` until the window exists, or if nothing could show frames.
     graphics: Option<Graphics>,
+    /// The window size, for building renderers on a mode switch.
+    window_size: (u32, u32),
     snapshot: RenderSnapshot,
     /// The latest once-per-second timing summary.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     last_report: Option<TimingReport>,
     /// What the OS reported at the last timing report.
     process_memory: Option<ProcessMemory>,
-    /// Created with the window.
+    /// Created with the window, when frames go through a GPU (it draws with
+    /// one).
     #[cfg(feature = "inspector")]
     inspector: Option<Inspector>,
     /// Set when this frame does slow work the app caused itself; the frame
@@ -356,16 +406,22 @@ struct MainLoop<G> {
 }
 
 impl<G: Game> MainLoop<G> {
-    /// Switches to the next render path, live (developer key, D-054).
-    fn next_render_path(&mut self) {
-        let Some(g) = &self.graphics else { return };
-        let paths = g.renderer.paths();
-        let current = paths
-            .iter()
-            .position(|p| *p == g.renderer.active_path())
-            .unwrap_or(0);
-        let next = paths[(current + 1) % paths.len()];
-        self.set_render_path(next);
+    /// What renderers are built from.
+    fn render_setup(&self) -> RenderSetup<'_> {
+        RenderSetup {
+            look: &self.look,
+            internal_resolution: self.render_settings.internal_resolution,
+            water: &self.render_settings.water,
+            output_size: self.window_size,
+        }
+    }
+
+    /// Switches to the next render mode, live (developer key, D-054).
+    fn next_render_mode(&mut self) {
+        if let Some(g) = &self.graphics {
+            let next = g.next_mode();
+            self.set_render_mode(next);
+        }
     }
 
     /// Captures or releases the mouse when what the game wants, focus, the
@@ -389,14 +445,17 @@ impl<G: Game> MainLoop<G> {
         }
     }
 
-    fn set_render_path(&mut self, path: &str) {
+    fn set_render_mode(&mut self, mode: &str) {
+        let setup = RenderSetup {
+            look: &self.look,
+            internal_resolution: self.render_settings.internal_resolution,
+            water: &self.render_settings.water,
+            output_size: self.window_size,
+        };
         let Some(g) = &mut self.graphics else { return };
-        let _memory = memory::scope(Category::Render);
-        if let Err(e) = g.renderer.set_path(path) {
-            tracing::error!("render path switch failed: {e}");
-        }
-        // Building the new path takes a moment; don't count it as game time
-        // (no catch-up ticks, no tick-rate fallback).
+        g.set_mode(mode, &setup);
+        // Building the new renderer or path takes a moment; don't count it
+        // as game time (no catch-up ticks, no tick-rate fallback).
         self.last_frame = Instant::now();
     }
 
@@ -432,9 +491,9 @@ impl<G: Game> MainLoop<G> {
             platform.raw_window(),
             InspectorInput {
                 perf,
-                gpu: &g.gpu_description,
-                render_paths: g.renderer.paths(),
-                active_path: g.renderer.active_path(),
+                gpu: g.gpu_description().unwrap_or("none (software)"),
+                render_paths: g.modes(),
+                active_path: g.active_mode(),
                 internal_resolution: self.render_settings.internal_resolution,
                 memory: memory::snapshot(),
                 process_memory: self.process_memory,
@@ -442,60 +501,34 @@ impl<G: Game> MainLoop<G> {
                 game_lines: &game_lines,
             },
         );
-        if let Some(path) = requests.render_path {
-            self.set_render_path(path);
+        if let Some(mode) = requests.render_path {
+            self.set_render_mode(mode);
         }
-    }
-
-    fn init_graphics(&self, platform: &Platform) -> Option<Graphics> {
-        let settings = &self.render_settings;
-        let _memory = memory::scope(Category::Render);
-        let (gpu, surface) = match Gpu::with_surface(
-            platform.window_target(),
-            &settings.gpu,
-            Some(&self.data_dir),
-        ) {
-            Ok(ok) => ok,
-            Err(e) => {
-                // Never crash for lack of a GPU (handoff section 15). Until the
-                // software renderer exists, the sim keeps running unrendered.
-                tracing::error!("{e}; running without graphics");
-                return None;
-            }
-        };
-        let gpu_description = gpu.describe();
-        tracing::info!(gpu = %gpu_description, "graphics ready");
-        let presenter = Presenter::new(&gpu, surface, platform.window_size(), &settings.gpu);
-        presenter.set_palette(&gpu, self.look.palette());
-        let mut renderer = WgpuRenderer::new(&gpu, &self.look, settings.internal_resolution);
-        renderer.set_water_grid(&settings.water);
-        if settings.path != renderer.active_path()
-            && let Err(e) = renderer.set_path(&settings.path)
-        {
-            tracing::warn!(
-                "render path {:?}: {e}; using {}",
-                settings.path,
-                renderer.active_path()
-            );
-        }
-        let (w, h) = platform.window_size();
-        renderer.set_output_size(w, h);
-        Some(Graphics {
-            gpu,
-            gpu_description,
-            presenter,
-            renderer,
-        })
     }
 }
 
 impl<G: Game> PlatformApp for MainLoop<G> {
     fn started(&mut self, platform: &Platform) {
-        self.graphics = self.init_graphics(platform);
+        self.window_size = platform.window_size();
+        let settings = &self.render_settings;
+        self.graphics = Graphics::new(
+            platform,
+            settings.renderer,
+            &settings.gpu,
+            &self.data_dir,
+            &settings.path,
+            &self.render_setup(),
+        );
         #[cfg(feature = "inspector")]
+        if self
+            .graphics
+            .as_ref()
+            .is_some_and(|g| g.gpu_description().is_some())
         {
             self.inspector = Some(Inspector::new(platform.raw_window()));
             tracing::info!("inspector available (F1)");
+        } else {
+            tracing::info!("no inspector: it needs a GPU");
         }
         self.last_frame = Instant::now();
     }
@@ -522,7 +555,7 @@ impl<G: Game> PlatformApp for MainLoop<G> {
             _ => None,
         };
         if key_press == Some(RENDER_PATH_KEY) {
-            self.next_render_path();
+            self.next_render_mode();
         }
         match *event {
             InputEvent::Key {
@@ -554,9 +587,11 @@ impl<G: Game> PlatformApp for MainLoop<G> {
     }
 
     fn resized(&mut self, _platform: &Platform, width: u32, height: u32) {
+        if width > 0 && height > 0 {
+            self.window_size = (width, height);
+        }
         if let Some(g) = &mut self.graphics {
-            g.presenter.resize(&g.gpu, width, height);
-            g.renderer.set_output_size(width, height);
+            g.resize(width, height);
         }
     }
 
@@ -598,16 +633,14 @@ impl<G: Game> PlatformApp for MainLoop<G> {
             let _memory = memory::scope(Category::Render);
             self.snapshot.clear();
             self.game.extract(self.timestep.alpha(), &mut self.snapshot);
-            if let Err(e) = g.renderer.render(&self.snapshot, self.game.meshes()) {
+            if let Err(e) = g.render(&self.snapshot, self.game.meshes()) {
                 tracing::error!("render failed: {e}");
             }
             #[cfg(feature = "inspector")]
             let overlay = self.inspector.as_mut().and_then(Inspector::overlay);
             #[cfg(not(feature = "inspector"))]
             let overlay = None;
-            if let Err(e) = g.presenter.present(&g.gpu, g.renderer.frame(), overlay) {
-                tracing::error!("present failed: {e}");
-            }
+            g.present(overlay);
         }
         profiling::frame_mark();
         if self.restart_frame_clock {
@@ -667,6 +700,23 @@ mod tests {
             "normal play keeps logging quiet (D-041)"
         );
         FixedTimestep::new(&config.timestep);
+    }
+
+    #[test]
+    fn safe_mode_starts_at_the_bottom_of_the_chain() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../config")
+            .join(APP_CONFIG_FILE);
+        let mut config: AppConfig = config::load_ron(&path).unwrap();
+        assert_eq!(config.render.renderer, RendererChoice::Auto);
+        config.apply_safe_mode();
+        assert_eq!(config.render.renderer, RendererChoice::Soft);
+        assert_eq!(config.render.internal_resolution, (160, 90));
+        assert_eq!(
+            config.timestep.mode,
+            engine_core::time::TickRateMode::Fallback
+        );
+        assert!(config.render.water.inner_half_cells < WaterGrid::default().inner_half_cells);
     }
 
     #[test]

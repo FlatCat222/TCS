@@ -15,6 +15,9 @@
         frame_limit_hz: 60.0,
     ),
     render: (
+        // Auto: the GPU when one works, otherwise the CPU software renderer
+        // (D-042, D-072). Soft: the software renderer only, no GPU at all.
+        renderer: Auto,
         gpu: (
             // Auto tries the platform's best API first, then OpenGL (D-042, D-046).
             // Vulkan, Dx12, Metal, or Gl puts that one first.
@@ -55,6 +58,21 @@
             // Fall back if this many frames in one window dropped time (one
             // long frame alone is a stall, not a slow device).
             min_dropped_frames: 2,
+        ),
+    ),
+    // What the --safe-mode launch flag (`run safe`) uses, on top of the
+    // software renderer and the fallback tick rate (D-072).
+    safe_mode: (
+        // The last-resort low-detail resolution (D-042).
+        internal_resolution: (160, 90),
+        // A coarse sea.
+        water: (
+            inner_half_cells: 16,
+            cell_size: 4.0,
+            outer_steps: 24,
+            growth: 1.2,
+            fade_start: 150.0,
+            fade_end: 600.0,
         ),
     ),
 )

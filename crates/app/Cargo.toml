@@ -17,6 +17,7 @@ engine-inspector = { workspace = true, optional = true }
 engine-platform.workspace = true
 engine-presentation.workspace = true
 engine-render-api.workspace = true
+engine-render-soft.workspace = true
 engine-render-wgpu.workspace = true
 serde.workspace = true
 thiserror.workspace = true

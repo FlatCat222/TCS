@@ -222,7 +222,7 @@ Deliver, in roughly this order:
 - No smooth gradients or high-res game UI appear in the retro path output.
 
 ### Later phases (context only; do not build yet)
-- **Phase 2:** `render-soft` (CPU software rasterizer for the retro path), audio, collision/physics upgrade (`rapier`) as TCS needs.
+- **Phase 2:** `render-soft` (CPU software rasterizer for the retro path), audio, collision/physics upgrade (`rapier`) as TCS needs. **Status:** in progress (D-072). `render-soft` is built (D-073); audio is next; `rapier` is deferred until a system needs it.
 - **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds.
 - **Later:** richer editor (beyond the inspector), scripting, asset pipeline tools, chunk streaming, Steam integration.
 

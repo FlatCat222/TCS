@@ -690,6 +690,7 @@ dependencies = [
  "engine-platform",
  "engine-presentation",
  "engine-render-api",
+ "engine-render-soft",
  "engine-render-wgpu",
  "serde",
  "thiserror 2.0.21",
