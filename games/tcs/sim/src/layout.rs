@@ -4,7 +4,7 @@
 //!
 //! - **Solids** are boxes the player stands on and bumps into: hull, decks,
 //!   walls, the boiler, crates. The game draws the same boxes.
-//! - **Ladders** are climbable volumes (item 8c climbs them).
+//! - **Ladders** are climbable volumes (see `player`).
 //! - **Markers** are named points, such as the bridge and the boiler room,
 //!   for timing trips between them (handoff section 10).
 //!

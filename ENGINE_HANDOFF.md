@@ -243,7 +243,7 @@ Deliver, in roughly this order:
 
 **Wave function (core mechanic):** a sum of 3 to 4 sine or Gerstner waves, each with amplitude, wavelength, direction, and speed. A sea state is a named parameter set. The **same function** is evaluated in `tcs/sim` (CPU) and in the water vertex shader, with **one canonical parameter source** feeding both. Add tests with golden values, and a render test confirming the visible water matches the sim's surface. The ship samples height at bow, stern, port, and starboard, with damping so it does not snap to the surface.
 
-**Tunables** live in `config/*.ron`, with **hot reload** if practical: walk, run, and acceleration speeds, ladder speed, ship dimensions and deck height, sea state parameters, camera tilt inheritance, bob, comfort scale, internal resolution, palette path, dither strength, voyage length (default 14 to 18 minutes, used later by the sim clock).
+**Tunables** live in `config/*.ron`, with **hot reload** if practical (built instead: live editing of the tunables in the inspector, D-068): walk, run, and acceleration speeds, ladder speed, ship dimensions and deck height, sea state parameters, camera tilt inheritance, bob, comfort scale, internal resolution, palette path, dither strength, voyage length (default 14 to 18 minutes, used later by the sim clock).
 
 **Out of scope for the greybox:** skeletons, Jerry, boiler, cargo, weather events, VHS cameras, audio, weapons, player-facing UI, save/load, Steam, touch controls.
 
@@ -258,6 +258,7 @@ Deliver, in roughly this order:
 - **M6:** baked lighting (per-light vertex data mixed by on/off state) and a light-probe grid for creatures, with optional live lighting on high-end settings.
 - **M7:** audio (real recorded-style sound, creaking, steam, distant thuds).
 - **M8:** endless deliveries (difficulty from routes, ship age, and enemies; retry on failure; no economy or upgrades, per GDD 0.3), intro and arrival video playback, Steam integration.
+- **Weather and sky (with the milestones above, GDD 0.5):** sea state and visibility (fog) vary independently: a calm night can be foggy. Occasional meteor showers on clear nights: when they happen comes from the sim's seeded weather, and the retro path draws the streaks in the existing stars pass at essentially no cost. Hatch covers come later too (GDD 6.6).
 
 ---
 
@@ -345,7 +346,7 @@ The egui inspector is excluded from release builds (feature flag) and does not c
 - Gamepad supported from Phase 1; touch controls deferred.
 - Reflection library chosen by a short spike in Phase 0.
 - Rayon behind a small job interface, replaceable later.
-- Bridge to boiler room targeted at roughly 8 seconds of walking, tuned by feel.
+- Bridge to boiler room targeted at roughly 8 seconds of walking, tuned by feel. **Outcome:** the greybox pace (walk 3 m/s, about 16 s for that trip) felt right and was kept (D-068).
 
 ---
 
@@ -385,7 +386,7 @@ Developer tools cost essentially nothing in normal play, or are compiled out:
 
 Multiplayer is not planned for TCS, but the architecture allows it from the start, because retrofitting it is far more expensive than building for it. The model is **host-authoritative**: one machine (a player's game, or a headless dedicated server built from the voyage runner) runs the real simulation; others would send commands and receive state. **Single-player is a host with nobody connected.**
 
-Rules from Phase 1 on (no networking code is written yet):
+Rules from Phase 1 on (no networking code is written yet). **Status:** all in place in Phase 1, including state snapshots and players joining and leaving by command (D-062, D-064, D-067):
 - **Commands, not direct writes.** Player input becomes plain-data `PlayerCommand`s (move, look, interact, ...), tagged with a player id and tick. The sim applies commands during its tick and is the **only writer** of game state.
 - **Players are ordinary entities** with a player id. There is no global "the player".
 - **Seeded randomness.** All sim randomness comes from RNG state stored in the sim and seeded by the host.

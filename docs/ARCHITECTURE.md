@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 1 (Vertical Slice). Items 1 to 8 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). The greybox still needs its feel test. Next: the testbed (item 9).
+**Current phase:** Phase 1 (Vertical Slice). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). Open for Phase 1 acceptance: feel questions 1 to 3 and GPU time per frame (D-068).
 
 ---
 
@@ -188,11 +188,11 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers) |
 | `config/player.ron` | The player: speeds, acceleration, ladders, capsule size, step height, tilt drift, stumbles, spawn marker |
 | `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt, comfort, head bob |
-| `config/look_test.ron` | The temporary scene: overview camera, moonlight, sky gradient, stars |
+| `config/look_test.ron` | The presentation scene: overview camera, moonlight, sky gradient, stars (the name is historical) |
 
 ## Build, test, and CI
 
-- `run.cmd` (Windows) builds and starts TCS: `run`, `run debug`, `run ship` (D-060).
+- `run.cmd` (Windows) builds and starts TCS: `run`, `run debug`, `run ship`, or the testbed with `run testbed` (D-060, D-066).
 - `cargo build --workspace`, `cargo test --workspace`; `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs GPU tests on OpenGL.
 - CI (`.github/workflows/ci.yml`) on every PR: fmt, clippy (also with all features, and the shipping build without developer tools), dependency rules, cargo-deny, build and test on Windows (GPU tests on WARP) and Linux (Mesa llvmpipe), Miri on the ECS and the counting allocator, and a `tcs-sim` build for the Raspberry Pi Zero (`arm-unknown-linux-gnueabihf`). macOS runs on `main` and manual dispatch (D-005).
 - Dev profile optimizes dependencies only (D-010).
@@ -204,5 +204,5 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | Look-test scene, retro path | 60 fps, 60 ticks/s (DX12 and OpenGL), also with the inspector open |
 | Process working set | DX12 145 MB at startup, 164 MB after a render-path switch; OpenGL 83 MB, 93 MB after a switch (budget 250 MB, D-049, D-059) |
 | Game-owned memory | 1.2 MB (budget 64 MB; engine-alone target 16 MB) |
-| Sim tick cost | about 0.01 ms (look-test scene in the ECS, sea, clock) |
+| Sim tick cost | about 0.1 ms in a debug build with the ship, player, and collision (budget 1 ms) |
 | Per-frame allocations | sim and extraction: none (tested); renderer: about 170 per frame inside wgpu (D-059) |

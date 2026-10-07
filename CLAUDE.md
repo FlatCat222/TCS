@@ -15,7 +15,9 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 **Phase 1: Vertical Slice** (update this line as phases complete). Phase 0 completed 2026-10-05.
 
-Phase 1 progress: items 1 to 8 built (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, TCS greybox: sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer). The greybox still needs its feel test (handoff section 10). Next: testbed (9). `docs/ARCHITECTURE.md` describes what exists.
+Phase 1 progress: all 9 items built (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, TCS greybox: sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer; the testbed), plus sim snapshots and players joining by command (D-067). Feel question 4 is answered (walking pace kept, D-068). Open for Phase 1 acceptance: feel questions 1 to 3 (Wayne) and GPU time per frame. `docs/ARCHITECTURE.md` describes what exists.
+
+Planned for later phases (do not build yet): hatch covers, fog as weather independent of sea state, meteor showers (GDD 0.5, D-068).
 
 Do not build anything from a later phase. Build only what a client game needs now.
 
@@ -24,7 +26,7 @@ Do not build anything from a later phase. Build only what a client game needs no
 1. **No existing game engine** as a dependency. Libraries for windowing, math, GPU, UI, audio, and physics are fine.
 2. **Native Rust app.** No browser, Electron, or webview.
 3. **Dependency direction is strictly downward:** games, then `app`, then subsystems, then `core`. The engine never depends on a game.
-4. **`core`, `ecs`, `scene`, `assets`, `render-api`, and `games/tcs/sim` must have no GPU, windowing, or platform dependencies.** `tcs/sim` must build and test headless.
+4. **`core`, `ecs`, `scene`, `assets`, `render-api`, and `games/tcs/sim` must have no GPU, windowing, or platform dependencies.** `tcs/sim` must build and test headless (it may use `core`, `ecs`, and `scene`, D-062).
 5. **The renderer never owns or mutates game state.** The game extracts a `RenderSnapshot` (plain data, no GPU types) and a `Renderer` consumes it. Presentation is a separate crate.
 6. **Licenses are permissive only** (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL. Ask before adding anything MPL-2.0. Check `deny.toml`.
 7. **Every feel-related number is a config value** in `config/`, never a hard-coded constant.
@@ -62,6 +64,7 @@ bash tools/check-deps.sh
 ```sh
 .\run.cmd                                # Windows launcher (also: debug, ship; D-060)
 cargo run -p tcs-game                    # run TCS
+cargo run -p testbed                     # run the engine testbed (no TCS code; must never depend on TCS)
 cargo run -p tcs-game --features tracy   # run TCS with Tracy profiling
 cargo build -p tcs-game --release --no-default-features   # shipping build (no inspector, D-056)
 ```

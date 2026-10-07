@@ -8,4 +8,6 @@ You are a lone crew member on a night voyage. The ship looks like something out 
 
 Along the way you will keep the boiler healthy, watch the weather, keep the skeletons off the deck, and, if you see Jerry the fire dragon, turn the lights off.
 
+Some nights are clear, with stars to the horizon and, now and then, a meteor shower. Some are rough. Some are so foggy that you can barely see the bow.
+
 Nobody knows why the sea is like this. Everyone just deals with it.

@@ -1,10 +1,10 @@
-// Look-test scene (temporary, replaced by the greybox in Phase 1 item 8).
-// For judging the palette, banding, dither, fog, and sea in 3D. Restart the
-// game to apply changes. Fog distances and waves come from the sea state
-// (config/sea_states.ron, `initial`).
+// The scene around the player: the overview camera (F3), moonlight, sky,
+// and stars. (The file name is historical: it began as the look test.)
+// Restart the game to apply changes. Fog distances and waves come from the
+// sea state (config/sea_states.ron).
 (
-    // Fixed camera overlooking the ship from astern on the port side (no
-    // ship motion is applied to it). The player camera replaces it in 8c.
+    // The overview camera (F3), overlooking the ship from astern on the port
+    // side (it does not move with the ship).
     camera_position: (-26.0, 16.0, 26.0),
     camera_target: (0.0, 1.0, 0.0),
     fov_degrees: 70.0,

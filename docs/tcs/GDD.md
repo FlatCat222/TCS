@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine and greybox in progress)  
-> **Version:** 0.4  
+> **Status:** Pre-production (design direction set; engine built through the Phase 1 greybox)  
+> **Version:** 0.5  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -17,6 +17,7 @@
 | 0.2 | Added presentation direction (retro low-poly), ship layout and ship motion as a core system, VHS-style cameras, voyage length, comfort options, platform and scope notes. Replaced the "custom engine" section with technology direction (a reusable engine built alongside the game). Replaced the prototype section with a phased development plan. Updated open questions. |
 | 0.3 | Removed money, economy, and ship upgrades. Progression is now endless deliveries of rising difficulty (more dangerous routes, an aging ship, more enemies); a failed delivery is retried. Added the pre-rendered intro and arrival videos, and the rule that no land is ever visible. Added atmosphere direction (dark, open distance, variable fog, storms visible on the horizon, dark spruce ship). Added the Raspberry Pi Zero stress target, live 30 Hz tick fallback, low-end fallbacks, and a host-authoritative architecture for possible future co-op. Gameplay happens only at night, at sea. Updated open questions. |
 | 0.4 | Added the night sky: stars on clear nights that twinkle subtly, hidden by haze and storms; the sky is lighter at the horizon and darkest overhead. Weather now also sets sky haze and how many stars show. The sea is mostly dark, catching moonlight only on wave faces turned toward the moon. |
+| 0.5 | Fog is its own weather condition, independent of storms: a calm night can be foggy and a rough one clear. Added meteor showers: an occasional sky event on clear nights. The greybox confirmed the walking pace (bridge to boiler room is about 16 seconds at a walk). Noted hatch covers for later, so dropping through a hatch is not a free shortcut. |
 
 ---
 
@@ -332,7 +333,11 @@ The ship is a single, continuous 3D space with real decks. Floors are actual flo
 
 **Travel time is a strategic cost.** Walking between the bridge, the boiler room, and the cargo hold takes real time, so every trip away from a station is a decision ("Do I have time to run down there?").
 
-Walk speed, run speed, and climb speed strongly shape the atmosphere of the game. They will be **tuned by feel** using a simple playable ship rather than decided on paper. A working target is to measure key trips (for example, bridge to boiler room) in seconds and adjust the ship's dimensions and speeds until the pacing feels right.
+Walk speed, run speed, and climb speed strongly shape the atmosphere of the game. They are **tuned by feel** on a simple playable ship rather than decided on paper, by timing key trips (for example, bridge to boiler room) and adjusting the ship's dimensions and speeds until the pacing feels right.
+
+**Confirmed in the greybox (Phase 1):** the walking pace feels right as built: walking about 3 m/s, running about 5.5 m/s, ladders about 2.2 m/s, which makes the trip from the bridge down to the boiler room about 16 seconds at a walk. That is slower than the first paper estimate (about 8 seconds); the slower pace is the one that felt right.
+
+**Hatches (later):** open hatches let the player drop straight to the deck below, faster than the ladder. Hatch covers (and what opening or closing them costs) will be added later, so dropping through is not a free shortcut.
 
 ---
 
@@ -493,7 +498,13 @@ Storms should not simply be scripted jumpscare events.
 
 They should change how the player operates the ship.
 
-Weather is expressed through a **sea state** (for example calm, moderate, storm), which controls wave size and ship motion. Storms are changes in conditions, not one-off scripted events.
+Weather is expressed through a **sea state** (for example calm, moderate, storm), which controls wave size and ship motion, and a **visibility** (from clear to thick fog). Storms are changes in conditions, not one-off scripted events.
+
+### Fog and Visibility
+
+**Fog is its own condition, not just part of storms.** A night can be perfectly calm and thick with fog, or rough with clear air and a long view. Sea state and visibility change independently, which gives the nights more variety and helps the atmosphere: a calm sea in thick fog feels very different from a clear calm night.
+
+Fog shortens how far the player (and the cameras) can see, and it can veil the sky and hide the stars. Jerry's fire still reads clearly against it (section 9).
 
 ---
 
@@ -694,8 +705,9 @@ Because the style does much of the visual work, development effort can go into m
 **Atmosphere direction:**
 
 - **Dark overall.** It is night on a cursed sea; the palette leans dark.
-- **Open in the distance.** On clear nights the player can see a long way, out to an open horizon. Visibility is part of the weather: sometimes it is foggy, sometimes it is clear.
-- **The night sky.** On clear nights the sky is full of small stars that twinkle subtly (each steps between a few nearby palette colors rather than fading). The sky is a little lighter at the horizon and darkest overhead, in visible bands. Haze and storms hide the stars.
+- **Open in the distance.** On clear nights the player can see a long way, out to an open horizon. Visibility is part of the weather: sometimes it is foggy, sometimes it is clear, independent of how rough the sea is (section 10).
+- **The night sky.** On clear nights the sky is full of small stars that twinkle subtly (each steps between a few nearby palette colors rather than fading). The sky is a little lighter at the horizon and darkest overhead, in visible bands. Haze, fog, and storms hide the stars.
+- **Meteor showers.** Occasionally, on a clear night, a meteor shower crosses the sky: a few quick single-pixel streaks at a time, in palette colors and stepped like the stars, for a while and then gone. It is a small, nice-looking event, a reward for a clear night; it changes nothing in play. It costs essentially nothing to draw. When a shower happens is decided by the simulation's seeded randomness, like other weather.
 - **A dark sea.** The sea is mostly blue-black; only wave faces turned toward the moon catch light.
 - **Storms on the horizon.** Approaching storms are visible far away, drawn with very low detail, and gain detail as they close in (see section 10).
 - **No land in sight.** Only sea and sky during play (see section 5).
@@ -791,6 +803,8 @@ A playable, untextured ship built on the engine, answering four questions:
 
 Contents: a boxy 3-deck ship, an ocean driven by waves, ship sway, a first-person controller, sea-state controls, and a comfort setting. No creatures, boiler, or cargo yet.
 
+**Status (2026-10-06):** built and playable. Question 4 is answered: the walking pace feels right as built (section 6.6).
+
 ### 22.3 First Playable Voyage
 Once the feel questions are answered, the first full voyage adds the original prototype contents:
 
@@ -849,7 +863,7 @@ These are intentionally undecided and should be resolved during development.
 
 **Ship and movement**
 - Exact ship layout (target: about 3 decks)
-- Exact walk, run, and climb speeds (to be tuned by feel)
+- Hatch covers: how opening and closing them works (section 6.6)
 - Exact number and placement of cameras
 
 **Systems**
@@ -886,6 +900,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved in 0.3:** no economy or upgrades; endless deliveries with rising difficulty from routes, ship age, and enemies; failure means retrying the delivery; the game has no defined ending; intro and arrival are pre-rendered videos; no land is visible during play; atmosphere direction (dark, open distance, variable fog, distant storms, dark spruce ship); gameplay only at night at sea; Raspberry Pi Zero stress target; live fallback to 30 ticks per second; many low-end fallbacks; host-authoritative architecture for possible future co-op.
 
 **Resolved in 0.4:** the night sky has stars that twinkle subtly and disappear in haze and storms; the sea is dark, lit only where waves face the moon.
+
+**Resolved in 0.5:** walking, running, and climbing speeds (confirmed by feel in the greybox); fog is a weather condition of its own, independent of storms; occasional meteor showers on clear nights; the engine is ready for co-op if it is ever added (the simulation state can be saved and restored, and players can join and leave).
 
 ---
 

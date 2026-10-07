@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production, Phase 1 (vertical slice) in progress. The engine renders the retro look in 3D: a night sea with waves out to the horizon, a banded sky with stars, and a placeholder ship. There is no gameplay yet; the walkable greybox ship comes next.
+> **Status:** Pre-production, Phase 1 (vertical slice): everything is built. You can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. Remaining before Phase 1 is accepted: the rest of the feel test, and measuring GPU time per frame.
 
 ---
 
@@ -38,7 +38,7 @@ If the design document and the engine handoff disagree about game design, the de
 - **A real, reusable engine.** Good enough for commercial use, structured in layers with strict one-way dependencies.
 - **Runs on anything, like Doom.** The reference target is Intel UHD 630-class integrated graphics. The engine falls back instead of crashing: through graphics backends (DX12 / Vulkan / Metal, then OpenGL), from 60 to 30 simulation ticks per second on weak devices, and later to a CPU software renderer. The original Raspberry Pi Zero is a stress target for the headless simulation.
 - **Swappable renderers.** Both the renderer implementation and the render path (the look) can be switched live while the game runs.
-- **Multiplayer-ready architecture.** Host-authoritative from the start, even though TCS is single-player.
+- **Multiplayer-ready architecture.** Host-authoritative from the start, even though TCS is single-player: input reaches the simulation only as commands, players join and leave by command, and the whole simulation state can be saved and restored exactly.
 - **An explorer.** An in-game inspector with a scene tree, component inspector, and performance and memory panels.
 - **Build only what the games need.** TCS is the first client, and a small second test project keeps the engine from becoming TCS-shaped.
 
@@ -51,7 +51,7 @@ If the design document and the engine handoff disagree about game design, the de
 - **Graphics:** `wgpu` (Vulkan, Metal, DX12, OpenGL), shaders in WGSL
 - **Math:** `glam`
 - **Reflection:** `bevy_reflect`, used standalone (powers the inspector and, later, scene files)
-- **Data:** `serde` with `ron` (config files) and `postcard` (binary assets)
+- **Data:** `serde` with `ron` (config files and simulation snapshots) and `postcard` (binary assets)
 - **Developer tools:** `tracing` with Tracy for profiling; `egui` for the in-game inspector
 - **Own implementations:** the ECS, the render boundary, and the retro look
 - **Planned:** `kira` for audio, `rapier` for physics, `steamworks` for Steam
@@ -84,16 +84,16 @@ The full dependency list, the reasoning behind it, and the license policy are in
 │   ├── tcs/
 │   │   ├── sim/            Headless simulation (no platform or GPU code)
 │   │   └── game/           The TCS executable
-│   └── testbed/            Small second project without TCS code (not yet created)
+│   └── testbed/            Small second project without TCS code (its own config folder)
 └── tools/                  CI scripts now; headless voyage runner and asset tools later
 ```
 
-The inspector crate is still empty, and `games/testbed` doesn't exist yet; both are later Phase 1 items. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes what each crate contains today.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes what each crate contains today.
 
 ### Dependency rules
 
 - Dependencies flow strictly downward: games, then `app`, then subsystems, then `core`.
-- The engine never depends on any game.
+- The engine never depends on any game, and the testbed never depends on TCS.
 - `core`, `ecs`, `scene`, `assets`, and `render-api` have no GPU, windowing, or platform dependencies.
 - `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (D-062), and must build and test headless.
 
@@ -117,7 +117,7 @@ cargo test --workspace
 
 ### Run
 
-On Windows, **double-click `run.cmd`** in the repo root. It builds the game if needed (the first build takes a few minutes) and starts it. From a terminal: `.\run.cmd` (optimized, with developer tools), `.\run.cmd debug`, or `.\run.cmd ship` (no developer tools).
+On Windows, **double-click `run.cmd`** in the repo root. It builds the game if needed (the first build takes a few minutes) and starts it. From a terminal: `.\run.cmd` (optimized, with developer tools), `.\run.cmd debug`, `.\run.cmd ship` (no developer tools), or `.\run.cmd testbed` (the engine testbed).
 
 With cargo directly, on any platform:
 
@@ -125,6 +125,7 @@ With cargo directly, on any platform:
 cargo run -p tcs-game                    # The Cursed Sea
 cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
 cargo build -p tcs-game --release --no-default-features   # shipping build: no developer tools
+cargo run -p testbed                     # the engine testbed (no TCS code)
 ```
 
 Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel.
@@ -151,7 +152,7 @@ Settings live in `config/`:
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
 | `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start |
 | `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship, motion comfort, head bob |
-| `look_test.ron` | The temporary scene: camera, moonlight, sky gradient, stars |
+| `look_test.ron` | The scene: overview camera, moonlight, sky gradient, stars |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
 
@@ -176,7 +177,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–8 of 9 built (the greybox awaits its feel test); the testbed (9) is next |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Built (all 9 items, plus sim snapshots); acceptance pending: feel questions 1–3 and GPU time per frame |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
@@ -185,7 +186,7 @@ Phase 1 exists to answer four feel questions about the game before more is built
 1. Does the low-resolution palette and dither look read as intentional?
 2. Does walking a tilting ship feel good and comfortable?
 3. Does visual shimmer on moving edges bother the player?
-4. What walk and run speeds feel right across three decks?
+4. What walk and run speeds feel right across three decks? **Answered:** the pace as built (walk 3 m/s; bridge to boiler room about 16 s).
 
 ---
 
@@ -193,7 +194,7 @@ Phase 1 exists to answer four feel questions about the game before more is built
 
 These are starting targets, measured as Phase 1 progresses.
 
-| Target | Budget | Measured so far (UHD 630, look-test scene) |
+| Target | Budget | Measured so far (UHD 630, greybox ship) |
 |---|---|---|
 | Frame rate, retro path | steady 60 fps | 60 fps on DX12 and OpenGL |
 | GPU time per frame, retro path on UHD 630 | 4 ms or less | not yet measured |

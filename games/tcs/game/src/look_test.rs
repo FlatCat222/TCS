@@ -1,11 +1,10 @@
-//! A temporary scene for judging the retro look in 3D (feel question 1),
-//! until the greybox ship replaces it (Phase 1 item 8). The real sea from the
-//! simulation, a fixed camera, and a box ship riding the sim's ship motion; no
-//! controller.
-//!
-//! This is presentation: its own ECS world (shown in the inspector as
-//! "scene") holds the camera and the ship's visual parts, a ship root with one
-//! child per part. Each tick the root copies the sim ship's pose.
+//! The presentation scene (the name is historical: it began as the look
+//! test). Its own ECS world, shown in the inspector as "scene", holds what
+//! is drawn but is not game state: the ship's visual parts (a ship root with
+//! one child per layout solid and ladder, copying the sim ship's pose each
+//! tick), the player's body box (seen from the overview), and the overview
+//! camera. It fills the snapshot: camera, moonlight, fog, sea, sky, and
+//! meshes.
 
 use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
