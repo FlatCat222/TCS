@@ -314,3 +314,15 @@ All within budget: 250 MB process (GPU path) and 64 MB game-owned (also under th
 - **Starting values** (shipped sea states, one minute after settling): Calm ±1.3° roll, ±0.3° pitch, 0.14 m heave; Moderate ±4.2° roll, ±1.2° pitch, 1.0 m heave; Storm ±9.9° roll, ±2.2° pitch, 3.4 m heave. To be tuned by feel once you can walk the deck (8c/8d).
 - **Sea-state switches are instant;** the ship's easing softens the jump. Gradual weather changes come with the storm system (Phase 3).
 - **Two worlds, both inspectable:** `Game::world()` became `Game::worlds()`, a list of named worlds. The inspector's Scene window gets a tab per world: "sim" (game state) and "scene" (presentation: the camera and visual meshes, which copy the sim ship's pose each tick). Meshes stay out of the sim.
+
+### D-063: The greybox ship layout (2026-10-06)
+**Decision (Wayne approved the layout):** the ship is data in `config/ship.ron` (`layout`), in ship space, with the hull 40 m x 10 m:
+- **Quarterdeck** (floor y = 5) at the stern with the **bridge** cabin (door forward, wheel inside).
+- **Main deck** (floor y = 2), open, with two 2 m hatches (forward and aft).
+- **Lower deck** (floor y = -1.8): **cargo hold** forward and **boiler room** aft, with a bulkhead and door between them, and a store behind the boiler room.
+- **Three ladders:** main deck to quarterdeck (on the quarterdeck's front face), and one down each hatch. Each reaches a meter above the upper floor so you can climb out.
+- **Markers** `bridge`, `boiler_room`, and `cargo_hold` for timing walks (8d). The bridge-to-boiler-room route is about 14 m of walking plus two ladders.
+
+The layout has three lists: **solids** (axis-aligned boxes you stand on and bump into; the game draws the same boxes, with a look-ramp material per box), **ladders** (climbable volumes, drawn as rails and rungs), and **markers** (named floor points). The sim validates it (`ShipLayout::geometry`, which names any inverted box) and keeps `ShipGeometry` (solids and ladders) on the ship entity for collision in 8c. Markers are named child entities of the ship. Tests check that every marker stands on a floor with headroom and that every ladder starts on a floor.
+**Engine addition:** `MeshBuilder::add_box` puts several boxes in one mesh (ladders). `cuboid` is built on it, and the golden images are unchanged.
+**Why boxes:** the handoff asks for boxes and capsule-vs-box collision in Phase 1, and the layout must be easy to rearrange while tuning by feel. A pointed bow, stairs, and real models come later.

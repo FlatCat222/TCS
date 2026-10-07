@@ -198,53 +198,61 @@ fn snorm8(v: f32) -> i8 {
 
 /// A flat-shaded box centered on the origin.
 pub fn cuboid(size: Vec3, ramp: u8) -> Mesh {
-    let h = size / 2.0;
-    let corner = |x: f32, y: f32, z: f32| Vec3::new(x * h.x, y * h.y, z * h.z);
     let mut b = MeshBuilder::new();
-    // Each face counter-clockwise when seen from outside.
-    b.flat_quad(
-        corner(-1., -1., 1.),
-        corner(1., -1., 1.),
-        corner(1., 1., 1.),
-        corner(-1., 1., 1.),
-        ramp,
-    ); // +Z
-    b.flat_quad(
-        corner(1., -1., -1.),
-        corner(-1., -1., -1.),
-        corner(-1., 1., -1.),
-        corner(1., 1., -1.),
-        ramp,
-    ); // -Z
-    b.flat_quad(
-        corner(1., -1., 1.),
-        corner(1., -1., -1.),
-        corner(1., 1., -1.),
-        corner(1., 1., 1.),
-        ramp,
-    ); // +X
-    b.flat_quad(
-        corner(-1., -1., -1.),
-        corner(-1., -1., 1.),
-        corner(-1., 1., 1.),
-        corner(-1., 1., -1.),
-        ramp,
-    ); // -X
-    b.flat_quad(
-        corner(-1., 1., 1.),
-        corner(1., 1., 1.),
-        corner(1., 1., -1.),
-        corner(-1., 1., -1.),
-        ramp,
-    ); // +Y
-    b.flat_quad(
-        corner(-1., -1., -1.),
-        corner(1., -1., -1.),
-        corner(1., -1., 1.),
-        corner(-1., -1., 1.),
-        ramp,
-    ); // -Y
+    b.add_box(Vec3::ZERO, size, ramp);
     b.build().expect("a box has 24 vertices")
+}
+
+impl MeshBuilder {
+    /// Adds a flat-shaded box (24 vertices, 12 triangles) of `size` around
+    /// `center`. Several boxes make one mesh, for example a ladder.
+    pub fn add_box(&mut self, center: Vec3, size: Vec3, ramp: u8) {
+        let h = size / 2.0;
+        let corner = |x: f32, y: f32, z: f32| center + Vec3::new(x * h.x, y * h.y, z * h.z);
+        // Each face counter-clockwise when seen from outside.
+        self.flat_quad(
+            corner(-1., -1., 1.),
+            corner(1., -1., 1.),
+            corner(1., 1., 1.),
+            corner(-1., 1., 1.),
+            ramp,
+        ); // +Z
+        self.flat_quad(
+            corner(1., -1., -1.),
+            corner(-1., -1., -1.),
+            corner(-1., 1., -1.),
+            corner(1., 1., -1.),
+            ramp,
+        ); // -Z
+        self.flat_quad(
+            corner(1., -1., 1.),
+            corner(1., -1., -1.),
+            corner(1., 1., -1.),
+            corner(1., 1., 1.),
+            ramp,
+        ); // +X
+        self.flat_quad(
+            corner(-1., -1., -1.),
+            corner(-1., -1., 1.),
+            corner(-1., 1., 1.),
+            corner(-1., 1., -1.),
+            ramp,
+        ); // -X
+        self.flat_quad(
+            corner(-1., 1., 1.),
+            corner(1., 1., 1.),
+            corner(1., 1., -1.),
+            corner(-1., 1., -1.),
+            ramp,
+        ); // +Y
+        self.flat_quad(
+            corner(-1., -1., -1.),
+            corner(1., -1., -1.),
+            corner(1., -1., 1.),
+            corner(-1., -1., 1.),
+            ramp,
+        ); // -Y
+    }
 }
 
 /// A flat grid in the XZ plane, centered on the origin, with shared vertices
@@ -338,6 +346,22 @@ mod tests {
     #[test]
     fn vertex_is_sixteen_bytes() {
         assert_eq!(std::mem::size_of::<Vertex>(), 16);
+    }
+
+    #[test]
+    fn boxes_combine_into_one_mesh_at_their_centers() {
+        let mut b = MeshBuilder::new();
+        b.add_box(Vec3::new(-2.0, 0.0, 0.0), Vec3::ONE, 3);
+        b.add_box(Vec3::new(2.0, 1.0, 0.0), Vec3::ONE, 3);
+        let mesh = b.build().unwrap();
+        assert_eq!(mesh.vertices.len(), 48);
+        assert_eq!(mesh.triangle_count(), 24);
+        assert!(
+            mesh.bounds
+                .min
+                .abs_diff_eq(Vec3::new(-2.5, -0.5, -0.5), 1e-6)
+        );
+        assert!(mesh.bounds.max.abs_diff_eq(Vec3::new(2.5, 1.5, 0.5), 1e-6));
     }
 
     #[test]

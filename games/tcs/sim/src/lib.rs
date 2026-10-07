@@ -9,15 +9,19 @@
 //! Current contents: the sim clock, the sea (current sea state and its
 //! waves), and the ship with its motion. The player arrives in item 8c.
 
+pub mod layout;
 pub mod sea;
 pub mod ship;
 
 use engine_ecs::{Entity, World};
 use engine_scene::{
     GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
-    insert_transform, record_previous_transforms,
+    insert_transform, record_previous_transforms, set_parent,
 };
 
+use engine_core::math::Vec3;
+
+use crate::layout::{LayoutError, Marker};
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 
@@ -50,7 +54,9 @@ pub struct Sim {
 }
 
 impl Sim {
-    pub fn new(config: SimConfig) -> Self {
+    /// Builds the starting state. Fails only if the ship layout is invalid.
+    pub fn new(config: SimConfig) -> Result<Self, LayoutError> {
+        let geometry = config.ship.layout.geometry()?;
         let sea = config.seas.initial().clone();
         let mut world = World::new();
 
@@ -64,10 +70,21 @@ impl Sim {
         world.insert(ship, PreviousGlobalTransform(GlobalTransform(transform)));
         world.insert(ship, motion);
         world.insert(ship, ship_motion);
+        world.insert(ship, geometry);
+
+        // Named points on the ship, in ship space.
+        for marker in &config.ship.layout.markers {
+            let e = world.spawn();
+            world.insert(e, Name::new(marker.name.clone()));
+            world.insert(e, Marker);
+            let local = Vec3::from(marker.position).as_dvec3();
+            insert_transform(&mut world, e, Transform::from_translation(local));
+            set_parent(&mut world, e, ship).expect("freshly spawned entities");
+        }
 
         let mut propagation = TransformPropagation::new();
         propagation.run(&world);
-        Self {
+        Ok(Self {
             ticks: 0,
             elapsed_seconds: 0.0,
             seas: config.seas,
@@ -76,7 +93,7 @@ impl Sim {
             propagation,
             ship,
             commands: Vec::new(),
-        }
+        })
     }
 
     /// Queues a command for the next tick.
@@ -171,13 +188,14 @@ mod tests {
     use crate::sea::SeaStatesConfig;
 
     fn sim() -> Sim {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/sea_states.ron");
-        let seas: SeaStatesConfig = engine_core::config::load_ron(&path).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
+        let seas: SeaStatesConfig =
+            engine_core::config::load_ron(&dir.join("sea_states.ron")).unwrap();
         Sim::new(SimConfig {
             seas: SeaStates::new(&seas).unwrap(),
-            ship: ShipConfig::default(),
+            ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
         })
+        .unwrap()
     }
 
     fn ship_pose(sim: &Sim) -> GlobalTransform {

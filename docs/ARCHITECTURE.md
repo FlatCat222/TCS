@@ -115,7 +115,7 @@ Inspector hooks: `world.components(e)` and `world.component_reflect_mut(e, type_
 
 CPU-side data only.
 - `Assets<T>`: typed generational handles, `remove` unloads, async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
-- `mesh`: `Mesh` (derives `TypePath` so `Handle<Mesh>` reflects); 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder`, `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
+- `mesh`: `Mesh` (derives `TypePath` so `Handle<Mesh>` reflects); 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder` (with `add_box`, D-063), `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
 - `format`: versioned container (`ENGA` header + `postcard` body, D-032).
 
 ## engine-render-api
@@ -168,8 +168,8 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 
 ## TCS (current state)
 
-- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062).
-- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in its own presentation `World`: a camera entity (`Lens`) and a visual ship root with six named child parts (`MeshInstance`), drawn interpolated between ticks. The root copies the sim ship's pose each tick, so the box ship rides the real sea. Keys **1**, **2**, **3** switch the sea state. The inspector shows both worlds ("sim" and "scene"). Replaced by the greybox in item 8b.
+- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063).
+- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in its own presentation `World`: a camera entity (`Lens`) overlooking the ship, and a visual ship root with a named child part (`MeshInstance`) per layout solid and ladder, drawn interpolated between ticks. The root copies the sim ship's pose each tick, so the box ship rides the real sea. Keys **1**, **2**, **3** switch the sea state. The inspector shows both worlds ("sim" and "scene"). The player camera replaces the fixed camera in 8c.
 
 ## Config files
 
@@ -178,7 +178,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/app.ron` | Logging, window, timestep and tick-rate fallback, render settings (GPU backend, vsync, internal resolution, look file, water grid) |
 | `config/look.ron` | Palette, ramps, dither, fog bands |
 | `config/sea_states.ron` | Sea states: waves, fog, sky haze, star visibility; the initial state |
-| `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) |
+| `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers) |
 | `config/look_test.ron` | The temporary look-test scene (camera, moonlight, sky gradient, stars) |
 
 ## Build, test, and CI
