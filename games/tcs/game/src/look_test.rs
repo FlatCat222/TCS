@@ -14,8 +14,8 @@ use engine_core::math::{Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
-    Camera, DirectionalLight, Fog, Hidden, Lighting, Look, MeshInstance, RenderSnapshot, Sky,
-    Stars, Water, extract_meshes,
+    Camera, DirectionalLight, DryBox, Fog, Hidden, Lighting, Look, MeshInstance, RenderSnapshot,
+    Sky, Stars, Water, extract_meshes,
 };
 use engine_scene::{
     GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
@@ -89,6 +89,8 @@ pub struct LookTest {
     ship: Entity,
     /// The player's body box; follows the sim player.
     body: Entity,
+    /// The hull's inside in ship space (center, half size): no sea there.
+    dry: Option<(Vec3, Vec3)>,
     meshes: Assets<Mesh>,
     sea_ramp: u8,
     sky_ramp: u8,
@@ -171,6 +173,10 @@ impl LookTest {
             camera,
             ship,
             body,
+            dry: layout.dry_area.map(|d| {
+                let (min, max) = (Vec3::from(d.min), Vec3::from(d.max));
+                ((min + max) * 0.5, (max - min) * 0.5)
+            }),
             meshes,
         }
     }
@@ -245,6 +251,7 @@ impl LookTest {
             waves: sea.waves,
             time: t,
             ramp: self.sea_ramp,
+            dry: self.dry_box(alpha),
         });
         snapshot.sky = Some(Sky {
             ramp: self.sky_ramp,
@@ -262,6 +269,19 @@ impl LookTest {
         });
 
         extract_meshes(&self.world, alpha, eye, snapshot);
+    }
+
+    /// The hull's dry box in the world, following the visual ship.
+    fn dry_box(&self, alpha: f32) -> Option<DryBox> {
+        let (center, half) = self.dry?;
+        let current = self.world.get::<GlobalTransform>(self.ship)?;
+        let previous = self.world.get::<PreviousGlobalTransform>(self.ship)?;
+        let ship = current.interpolate_from(&previous.0, alpha);
+        Some(DryBox {
+            center: ship.transform_point(center.as_dvec3()),
+            rotation: ship.rotation(),
+            half_extents: half,
+        })
     }
 
     /// The fixed camera overlooking the ship.

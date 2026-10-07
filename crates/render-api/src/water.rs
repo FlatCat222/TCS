@@ -1,6 +1,6 @@
 //! Water: the sea surface the renderer draws from the shared wave function.
 
-use engine_core::math::DVec3;
+use engine_core::math::{DVec3, Quat, Vec3};
 use engine_core::waves::WaveSet;
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,18 @@ pub struct Water {
     pub time: f64,
     /// Material ramp for the water surface.
     pub ramp: u8,
+    /// Where the sea is not drawn: the inside of a hull, so the waves don't
+    /// show through a ship's decks.
+    pub dry: Option<DryBox>,
+}
+
+/// A box (world pose and half size) inside which the water surface is
+/// skipped, for example a hull following its ship.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DryBox {
+    pub center: DVec3,
+    pub rotation: Quat,
+    pub half_extents: Vec3,
 }
 
 /// How the water grid is built: a graphics-quality setting (the coarse grid

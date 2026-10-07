@@ -24,4 +24,4 @@ pub use renderer::{RenderError, Renderer};
 pub use sky::{Sky, Stars};
 pub use snapshot::{Camera, DirectionalLight, DrawItem, Fog, Lighting, RenderSnapshot};
 pub use upscale::{MAX_INTERNAL_RESOLUTION, Viewport, clamp_internal_resolution, integer_viewport};
-pub use water::{Water, WaterGrid};
+pub use water::{DryBox, Water, WaterGrid};

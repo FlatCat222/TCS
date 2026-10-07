@@ -297,6 +297,7 @@ fn rendered_water_matches_the_sim_surface() {
             waves,
             time,
             ramp: 0,
+            dry: None,
         }),
         ..Default::default()
     };
@@ -338,6 +339,64 @@ fn rendered_water_matches_the_sim_surface() {
         worst < 0.03,
         "rendered water is {worst:.3} m off the sim surface"
     );
+}
+
+/// A dry box (the inside of a hull) keeps the sea out: looking straight down,
+/// the middle shows no water while the edges still do, on both paths.
+#[test]
+fn no_water_is_drawn_inside_the_dry_box() {
+    use engine_core::math::DVec3;
+    use engine_core::waves::{Wave, WaveSet};
+    use engine_render_api::{DryBox, Water};
+    let Some(gpu) = gpu() else { return };
+    let waves = WaveSet::new(&[Wave {
+        amplitude: 0.5,
+        wavelength: 30.0,
+        direction_degrees: 10.0,
+        speed: 6.8,
+        phase: 0.0,
+    }])
+    .unwrap();
+    let eye = DVec3::new(0.0, 30.0, 0.0);
+    let snapshot = RenderSnapshot {
+        camera: Camera {
+            world_position: eye,
+            rotation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            fov_y: 60f32.to_radians(),
+            near: 0.5,
+            far: 200.0,
+        },
+        water: Some(Water {
+            center: eye,
+            waves,
+            time: 1.0,
+            ramp: 0,
+            dry: Some(DryBox {
+                center: DVec3::ZERO,
+                rotation: Quat::from_rotation_y(0.3),
+                half_extents: Vec3::new(5.0, 10.0, 5.0),
+            }),
+        }),
+        ..Default::default()
+    };
+    let mut renderer = WgpuRenderer::new(&gpu, &fallback_look(), SIZE);
+    for path in ["retro", "forward"] {
+        renderer.set_path(path).unwrap();
+        renderer.set_output_size(SIZE.0, SIZE.1);
+        renderer.render(&snapshot, &Assets::new()).unwrap();
+        let Some(depth) = renderer.read_depth() else {
+            eprintln!("SKIPPED: this backend cannot read back depth");
+            return;
+        };
+        let (w, h) = SIZE; // both paths render at SIZE here
+        let at = |x: u32, y: u32| depth[(y * w + x) as usize];
+        assert_eq!(
+            at(w / 2, h / 2),
+            1.0,
+            "{path}: water drawn inside the dry box"
+        );
+        assert!(at(2, 2) < 1.0, "{path}: no water outside the dry box");
+    }
 }
 
 /// A camera at the origin looking toward the horizon, pitched up.

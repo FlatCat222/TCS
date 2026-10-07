@@ -102,6 +102,10 @@
             (name: "aft_hatch_ladder", min: (-0.5, -1.8, 4.0), max: (0.5, 3.0, 4.4)),
             (name: "fwd_hatch_ladder", min: (-0.5, -1.8, -12.0), max: (0.5, 3.0, -11.6)),
         ],
+        // The inside of the hull: no sea is drawn here, so the waves don't show
+        // through the lower deck. The hull's outer footprint, from below the
+        // keel to above the bridge.
+        dry_area: Some((min: (-5.0, -4.0, -18.4), max: (5.0, 10.0, 18.4))),
         markers: [
             (name: "bridge", position: (0.0, 5.0, 14.6)),
             (name: "boiler_room", position: (2.6, -1.8, 8.0)),

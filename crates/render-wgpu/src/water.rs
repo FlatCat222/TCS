@@ -3,6 +3,7 @@
 //! grid and the wave uniform are the same for all of them (`waves.wgsl`).
 
 use engine_assets::mesh::water_grid;
+use engine_core::math::{Mat4, Vec3};
 use engine_core::waves::MAX_WAVES;
 use engine_presentation::Gpu;
 use engine_render_api::{RenderSnapshot, WaterGrid};
@@ -10,7 +11,7 @@ use engine_render_api::{RenderSnapshot, WaterGrid};
 use crate::common::{DEPTH_FORMAT, uniform_entry};
 use crate::mesh_cache::{GpuMesh, upload};
 
-const WATER_UNIFORM_SIZE: u64 = 16 * 3 + 16 * MAX_WAVES as u64 + 16 * 3;
+const WATER_UNIFORM_SIZE: u64 = 16 * 3 + 16 * MAX_WAVES as u64 + 16 * 3 + 64 + 16;
 
 pub(crate) struct WaterPass {
     pipeline: wgpu::RenderPipeline,
@@ -155,6 +156,23 @@ impl WaterPass {
         put(&[self.settings.fade_start, self.settings.fade_end, 0.0, 0.0]);
         // The shader reads this vec4 as `vec4<u32>`: store the ramp id's bits.
         put(&[f32::from_bits(u32::from(water.ramp)), 0.0, 0.0, 0.0]);
+        // The dry box, as a matrix from camera-relative space into the box's
+        // own space, where its inside is -1..1.
+        match &water.dry {
+            Some(dry) => {
+                let to_world = Mat4::from_scale_rotation_translation(
+                    dry.half_extents.max(Vec3::splat(1e-3)),
+                    dry.rotation,
+                    (dry.center - cam).as_vec3(),
+                );
+                put(&to_world.inverse().to_cols_array());
+                put(&[1.0, 0.0, 0.0, 0.0]);
+            }
+            None => {
+                put(&Mat4::IDENTITY.to_cols_array());
+                put(&[0.0; 4]);
+            }
+        }
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
         true

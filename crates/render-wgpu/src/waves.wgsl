@@ -16,6 +16,10 @@ struct Water {
     fade: vec4<f32>,
     // x: ramp id.
     ramp: vec4<u32>,
+    // Camera-relative position -> dry-box space (inside is -1..1 on every
+    // axis); x of `dry_on` is 1 when there is a dry box.
+    dry: mat4x4<f32>,
+    dry_on: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> water: Water;
@@ -50,4 +54,14 @@ fn facet_normal(world: vec3<f32>) -> vec3<f32> {
         n = -n;
     }
     return n;
+}
+
+// Whether a camera-relative point is inside the dry box (no sea there: the
+// inside of a hull).
+fn is_dry(world: vec3<f32>) -> bool {
+    if (water.dry_on.x < 0.5) {
+        return false;
+    }
+    let q = water.dry * vec4<f32>(world, 1.0);
+    return all(abs(q.xyz) < vec3<f32>(1.0));
 }

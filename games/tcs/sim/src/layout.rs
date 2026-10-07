@@ -21,6 +21,9 @@ pub struct ShipLayout {
     pub solids: Vec<SolidConfig>,
     pub ladders: Vec<LadderConfig>,
     pub markers: Vec<MarkerConfig>,
+    /// The inside of the hull, where no sea is drawn (otherwise the waves
+    /// show through the lower deck). Presentation only; the sim ignores it.
+    pub dry_area: Option<DryAreaConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +52,14 @@ pub struct MarkerConfig {
     pub name: String,
     /// A point on the floor.
     pub position: (f32, f32, f32),
+}
+
+/// A box in ship space (see `ShipLayout::dry_area`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DryAreaConfig {
+    pub min: (f32, f32, f32),
+    pub max: (f32, f32, f32),
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

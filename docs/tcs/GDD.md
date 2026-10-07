@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
 > **Status:** Pre-production (design direction set; engine built through the Phase 1 greybox)  
-> **Version:** 0.5  
+> **Version:** 0.6  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -18,6 +18,7 @@
 | 0.3 | Removed money, economy, and ship upgrades. Progression is now endless deliveries of rising difficulty (more dangerous routes, an aging ship, more enemies); a failed delivery is retried. Added the pre-rendered intro and arrival videos, and the rule that no land is ever visible. Added atmosphere direction (dark, open distance, variable fog, storms visible on the horizon, dark spruce ship). Added the Raspberry Pi Zero stress target, live 30 Hz tick fallback, low-end fallbacks, and a host-authoritative architecture for possible future co-op. Gameplay happens only at night, at sea. Updated open questions. |
 | 0.4 | Added the night sky: stars on clear nights that twinkle subtly, hidden by haze and storms; the sky is lighter at the horizon and darkest overhead. Weather now also sets sky haze and how many stars show. The sea is mostly dark, catching moonlight only on wave faces turned toward the moon. |
 | 0.5 | Fog is its own weather condition, independent of storms: a calm night can be foggy and a rough one clear. Added meteor showers: an occasional sky event on clear nights. The greybox confirmed the walking pace (bridge to boiler room is about 16 seconds at a walk). Noted hatch covers for later, so dropping through a hatch is not a free shortcut. |
+| 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
 
 ---
 
@@ -492,7 +493,7 @@ Potential effects:
 
 **Storms are visible before they arrive.** A coming storm appears in the distance on the horizon, giving the player time to prepare. Distant storms are drawn with very low detail (heavily LOD'd) and become more detailed as they approach.
 
-Weather also changes the sky. On clear, calm nights the stars are out; as conditions worsen, haze veils the sky and the stars thin out, and in a storm they are gone. A sky that loses its stars is itself a warning.
+Weather also changes the sky. On clear, calm nights the stars are out; as conditions worsen, haze veils the sky and the stars thin out, and in a storm they are gone. A sky that loses its stars is itself a warning. Clouds (section 18.1) come and go with the weather too: scattered on a clear night, heavy and low ahead of a storm.
 
 Storms should not simply be scripted jumpscare events.
 
@@ -707,7 +708,8 @@ Because the style does much of the visual work, development effort can go into m
 - **Dark overall.** It is night on a cursed sea; the palette leans dark.
 - **Open in the distance.** On clear nights the player can see a long way, out to an open horizon. Visibility is part of the weather: sometimes it is foggy, sometimes it is clear, independent of how rough the sea is (section 10).
 - **The night sky.** On clear nights the sky is full of small stars that twinkle subtly (each steps between a few nearby palette colors rather than fading). The sky is a little lighter at the horizon and darkest overhead, in visible bands. Haze, fog, and storms hide the stars.
-- **Meteor showers.** Occasionally, on a clear night, a meteor shower crosses the sky: a few quick single-pixel streaks at a time, in palette colors and stepped like the stars, for a while and then gone. It is a small, nice-looking event, a reward for a clear night; it changes nothing in play. It costs essentially nothing to draw. When a shower happens is decided by the simulation's seeded randomness, like other weather.
+- **Meteor showers (planned).** Occasionally, on a clear night, a meteor shower crosses the sky: a few quick single-pixel streaks at a time, in palette colors and stepped like the stars, for a while and then gone. It is a small, nice-looking event, a reward for a clear night; it changes nothing in play. It costs essentially nothing to draw. When a shower happens is decided by the simulation's seeded randomness, like other weather.
+- **Clouds (planned).** Clouds are blocky, in the spirit of Minecraft's clouds, but with depth: built from chunky blocks, thicker in the middle and thinning toward the edges, so each cloud has a rounded, volumetric shape like a real cloud. They drift across the night sky in palette colors, lit faintly by the moon, and hide the stars (and meteors) behind them. Storm clouds are heavier and lower; a storm on the horizon (section 10) shows as a wall of them.
 - **A dark sea.** The sea is mostly blue-black; only wave faces turned toward the moon catch light.
 - **Storms on the horizon.** Approaching storms are visible far away, drawn with very low detail, and gain detail as they close in (see section 10).
 - **No land in sight.** Only sea and sky during play (see section 5).
@@ -803,7 +805,7 @@ A playable, untextured ship built on the engine, answering four questions:
 
 Contents: a boxy 3-deck ship, an ocean driven by waves, ship sway, a first-person controller, sea-state controls, and a comfort setting. No creatures, boiler, or cargo yet.
 
-**Status (2026-10-06):** built and playable. Question 4 is answered: the walking pace feels right as built (section 6.6).
+**Status (2026-10-07):** built, playable, and feel-tested. All four questions are answered: (1) the palette and dither read as intentional; (2) walking and running on the tilting ship feel good, and stumbles feel like the character actually stumbling, as intended, not like accidental physics sliding; (3) shimmer on moving edges is not a problem; (4) the walking pace feels right as built (section 6.6).
 
 ### 22.3 First Playable Voyage
 Once the feel questions are answered, the first full voyage adds the original prototype contents:
@@ -831,6 +833,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 5. **Lighting pass:** per-light lighting and consistent creature lighting.
 6. **Audio pass.**
 7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), retry on failure, intro and arrival videos, and a Steam-ready build.
+8. **Sky and weather extras** (with the weather work): fog that varies on its own (section 10), blocky clouds (section 18.1), and occasional meteor showers on clear nights (section 18.1). Hatch covers (section 6.6) also come in a later milestone.
 
 ---
 
@@ -902,6 +905,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved in 0.4:** the night sky has stars that twinkle subtly and disappear in haze and storms; the sea is dark, lit only where waves face the moon.
 
 **Resolved in 0.5:** walking, running, and climbing speeds (confirmed by feel in the greybox); fog is a weather condition of its own, independent of storms; occasional meteor showers on clear nights; the engine is ready for co-op if it is ever added (the simulation state can be saved and restored, and players can join and leave).
+
+**Resolved in 0.6:** the Phase 1 greybox feel test: the palette and dither look intentional, walking and running on the tilting ship feel good, stumbles read as the character stumbling (not accidental physics), and shimmer on moving edges is not a problem; the sea never shows inside the ship; clouds will be blocky, with more depth in the middle.
 
 ---
 

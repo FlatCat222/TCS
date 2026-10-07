@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 1 (Vertical Slice). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). Open for Phase 1 acceptance: feel questions 1 to 3 and GPU time per frame (D-068).
+**Current phase:** Phase 1 (Vertical Slice). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The greybox feel test is passed (D-070). Open for Phase 1 acceptance: GPU time per frame (D-070).
 
 ---
 
@@ -128,7 +128,7 @@ CPU-side data only.
 The render boundary. Plain data, no GPU types.
 - `look`: `LookConfig` (`config/look.ron`) validated into `Look` (palette, ramps up to 30 colors, Bayer table, dither strength, fog bands). The per-pixel algorithm (D-034) as CPU reference functions: `light_level`, `fog_factor`, `Look::lit_color`, `Look::shade`. GPU shaders must match them. `LookConfig::fallback()` is a grey look used when the file is missing.
 - `snapshot`: `RenderSnapshot` (camera, camera-relative draws, lighting, fog, clear color, optional `Water`, optional `Sky`), reused per frame.
-- `water`: `Water` (center, waves, time, ramp) and `WaterGrid` settings.
+- `water`: `Water` (center, waves, time, ramp, and an optional `DryBox` where no sea is drawn, such as inside a hull, D-069) and `WaterGrid` settings.
 - `sky`: `Sky`, `Stars`, `sky_light`, and the seeded `generate_stars` (D-053).
 - `upscale`: integer viewport and the 640x360 cap (D-035).
 - `extract`: `MeshInstance`, `Hidden`, and `extract_meshes`: draw items for a world's meshes, interpolated (D-066).
@@ -147,7 +147,7 @@ The render boundary. Plain data, no GPU types.
 
 **"retro"** (default, `retro.rs`): renders a palette-indexed frame at the internal resolution (320x180 default). Draw order: sky gradient, stars, meshes, water.
 - Shaders: `look.wgsl` (frame data, Bayer, `shade_lit` = GPU twin of `Look::shade`, `shade`) is joined with `mesh.wgsl`, `waves.wgsl` + `water.wgsl`, or `sky.wgsl`.
-- Water (D-051): the grid displaced by the shared wave function, flat-shaded per facet, distant wave height faded.
+- Water (D-051): the grid displaced by the shared wave function, flat-shaded per facet, distant wave height faded. Pixels inside the snapshot's dry box are skipped (both paths, D-069).
 - Sky and stars (D-053): elevation drives the sky ramp; haze is banded dither; single-pixel stars twinkle by stepping along the `stars` ramp.
 
 **"forward"** (`forward.rs`): full window resolution, smooth lighting, fog, and sky gradient, each ramp's brightest color as albedo. Same meshes and sea (`waves.wgsl`); no stars.
@@ -176,7 +176,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 ## TCS (current state)
 
 - `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065). Players join and leave with `Command::AddPlayer` and `RemovePlayer` (the host is player 0). `Sim::snapshot` / `restore` save the whole state (`SimSnapshot`: clock, sea state, RNG, world) and a restored sim continues exactly (D-067).
-- `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065).
+- `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick; the hull's `dry_area` keeps the sea out of the ship, D-069), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065).
 
 ## Config files
 

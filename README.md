@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production, Phase 1 (vertical slice): everything is built. You can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. Remaining before Phase 1 is accepted: the rest of the feel test, and measuring GPU time per frame.
+> **Status:** Pre-production, Phase 1 (vertical slice): everything is built. You can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test is passed; the one open item before Phase 1 is accepted is measuring GPU time per frame.
 
 ---
 
@@ -177,7 +177,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Built (all 9 items, plus sim snapshots); acceptance pending: feel questions 1–3 and GPU time per frame |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Built and feel-tested (all 9 items, plus sim snapshots); open: GPU time per frame (not measured yet) |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 
@@ -186,7 +186,9 @@ Phase 1 exists to answer four feel questions about the game before more is built
 1. Does the low-resolution palette and dither look read as intentional?
 2. Does walking a tilting ship feel good and comfortable?
 3. Does visual shimmer on moving edges bother the player?
-4. What walk and run speeds feel right across three decks? **Answered:** the pace as built (walk 3 m/s; bridge to boiler room about 16 s).
+4. What walk and run speeds feel right across three decks?
+
+**All four answered (2026-10-07):** the look reads as intentional; walking, running, and stumbling on the tilting ship feel good; shimmer is not a problem; and the walking pace is right as built (walk 3 m/s; bridge to boiler room about 16 s).
 
 ---
 
