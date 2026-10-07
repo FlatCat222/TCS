@@ -75,6 +75,24 @@ impl Platform<'_> {
         self.window.set_title(title);
     }
 
+    /// Captures the mouse for mouse look (hidden, held in the window) or
+    /// releases it. Mouse motion keeps arriving as `MouseMotion` either way.
+    /// Returns `false` if the platform refused to hold the cursor (it is
+    /// still hidden while captured).
+    pub fn set_cursor_captured(&self, captured: bool) -> bool {
+        use winit::window::CursorGrabMode;
+        self.window.set_cursor_visible(!captured);
+        if !captured {
+            return self.window.set_cursor_grab(CursorGrabMode::None).is_ok();
+        }
+        // Locked keeps the cursor still (macOS, Wayland); Windows and X11
+        // only support Confined.
+        self.window
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Confined))
+            .is_ok()
+    }
+
     /// Ends the event loop after the current callback. [`run`] then returns.
     pub fn exit(&self) {
         self.event_loop.exit();

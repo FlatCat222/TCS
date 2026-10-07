@@ -26,7 +26,8 @@ use engine_ecs::World;
 use engine_inspector::{Inspector, InspectorInput, PerfInfo};
 use engine_platform::memory::ProcessMemory;
 use engine_platform::{
-    InputEvent, InputState, KeyCode, Platform, PlatformApp, PlatformError, WindowConfig,
+    InputEvent, InputState, KeyCode, MouseButton, Platform, PlatformApp, PlatformError,
+    WindowConfig,
 };
 use engine_presentation::{Gpu, GpuSettings, Presenter};
 use engine_render_api::{Look, LookConfig, LookError, RenderSnapshot, Renderer, WaterGrid};
@@ -42,6 +43,29 @@ pub const APP_CONFIG_FILE: &str = "app.ron";
 /// Developer key that cycles render paths live (the inspector also has a
 /// control for it).
 const RENDER_PATH_KEY: KeyCode = KeyCode::F2;
+
+/// Releases a captured mouse (a click in the window captures it again).
+const RELEASE_CURSOR_KEY: KeyCode = KeyCode::Escape;
+
+/// Whether the mouse is captured for mouse look, and what decides it.
+#[derive(Debug)]
+struct CursorCapture {
+    /// Captured right now.
+    captured: bool,
+    focused: bool,
+    /// Released with Escape until the next click.
+    released: bool,
+}
+
+impl Default for CursorCapture {
+    fn default() -> Self {
+        Self {
+            captured: false,
+            focused: true,
+            released: false,
+        }
+    }
+}
 
 /// Opens and closes the inspector (`inspector` feature).
 #[cfg(feature = "inspector")]
@@ -172,6 +196,17 @@ pub trait Game {
     fn worlds(&mut self) -> Vec<(&'static str, &mut World)> {
         Vec::new()
     }
+
+    /// Whether the game wants the mouse captured for mouse look. The app
+    /// captures it while the window has focus, the inspector is closed, and
+    /// the player hasn't released it with Escape (a click captures again).
+    fn wants_cursor_capture(&self) -> bool {
+        false
+    }
+
+    /// Tells the game whether the mouse is captured now, so it applies
+    /// mouse look only then.
+    fn cursor_captured(&mut self, _captured: bool) {}
 }
 
 /// Sets up logging and crash logs, loads config and the look, builds the game
@@ -242,6 +277,7 @@ where
         #[cfg(feature = "inspector")]
         inspector: None,
         restart_frame_clock: false,
+        capture: CursorCapture::default(),
     };
     engine_platform::run(info.title, &app_config.window, main_loop)?;
     tracing::info!("shut down cleanly");
@@ -303,6 +339,7 @@ struct MainLoop<G> {
     /// Set when this frame does slow work the app caused itself; the frame
     /// clock restarts after it so the stall isn't game time (D-055).
     restart_frame_clock: bool,
+    capture: CursorCapture,
 }
 
 impl<G: Game> MainLoop<G> {
@@ -316,6 +353,27 @@ impl<G: Game> MainLoop<G> {
             .unwrap_or(0);
         let next = paths[(current + 1) % paths.len()];
         self.set_render_path(next);
+    }
+
+    /// Captures or releases the mouse when what the game wants, focus, the
+    /// inspector, or Escape changes it.
+    fn update_cursor_capture(&mut self, platform: &Platform) {
+        #[cfg(feature = "inspector")]
+        let inspector_open = self.inspector.as_ref().is_some_and(Inspector::is_open);
+        #[cfg(not(feature = "inspector"))]
+        let inspector_open = false;
+        let capture = &mut self.capture;
+        let want = self.game.wants_cursor_capture()
+            && capture.focused
+            && !capture.released
+            && !inspector_open;
+        if want != capture.captured {
+            if !platform.set_cursor_captured(want) {
+                tracing::warn!(captured = want, "the platform refused to hold the cursor");
+            }
+            capture.captured = want;
+            self.game.cursor_captured(want);
+        }
     }
 
     fn set_render_path(&mut self, path: &str) {
@@ -438,6 +496,19 @@ impl<G: Game> PlatformApp for MainLoop<G> {
         if key_press == Some(RENDER_PATH_KEY) {
             self.next_render_path();
         }
+        match *event {
+            InputEvent::Key {
+                code: RELEASE_CURSOR_KEY,
+                pressed: true,
+                ..
+            } => self.capture.released = true,
+            InputEvent::MouseButton {
+                button: MouseButton::Left,
+                pressed: true,
+            } => self.capture.released = false,
+            InputEvent::Focus { focused } => self.capture.focused = focused,
+            _ => {}
+        }
         #[cfg(feature = "inspector")]
         if key_press == Some(INSPECTOR_KEY)
             && let Some(inspector) = &mut self.inspector
@@ -492,6 +563,7 @@ impl<G: Game> PlatformApp for MainLoop<G> {
 
         #[cfg(feature = "inspector")]
         self.run_inspector(platform, frame_time);
+        self.update_cursor_capture(platform);
 
         if let Some(g) = &mut self.graphics {
             profile_scope!("render");

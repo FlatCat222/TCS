@@ -127,13 +127,18 @@ cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
 cargo build -p tcs-game --release --no-default-features   # shipping build: no developer tools
 ```
 
-Right now this shows the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) riding the night sea, seen from a fixed camera. Walking it comes next.
+Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge.
 
 | Key | Action |
 |---|---|
+| **W A S D**, mouse | Walk and look (gamepad: left stick and right stick) |
+| **Shift** | Run (gamepad: left stick click) |
+| Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
+| **Escape** | Release the mouse (click to capture it again) |
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
 | **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
 | **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
+| **F3** | Overview camera (shows the player as a red box) |
 
 Settings live in `config/`:
 
@@ -143,6 +148,8 @@ Settings live in `config/`:
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
+| `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start |
+| `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship |
 | `look_test.ron` | The temporary scene: camera, moonlight, sky gradient, stars |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
