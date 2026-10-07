@@ -805,7 +805,7 @@ A playable, untextured ship built on the engine, answering four questions:
 
 Contents: a boxy 3-deck ship, an ocean driven by waves, ship sway, a first-person controller, sea-state controls, and a comfort setting. No creatures, boiler, or cargo yet.
 
-**Status (2026-10-07):** built, playable, and feel-tested. All four questions are answered: (1) the palette and dither read as intentional; (2) walking and running on the tilting ship feel good, and stumbles feel like the character actually stumbling, as intended, not like accidental physics sliding; (3) shimmer on moving edges is not a problem; (4) the walking pace feels right as built (section 6.6).
+**Status (2026-10-07):** complete (Phase 1 done). Built, playable, and feel-tested. All four questions are answered: (1) the palette and dither read as intentional; (2) walking and running on the tilting ship feel good, and stumbles feel like the character actually stumbling, as intended, not like accidental physics sliding; (3) shimmer on moving edges is not a problem; (4) the walking pace feels right as built (section 6.6).
 
 ### 22.3 First Playable Voyage
 Once the feel questions are answered, the first full voyage adds the original prototype contents:

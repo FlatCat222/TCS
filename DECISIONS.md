@@ -392,3 +392,31 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 **GPU time per frame** (budget 4 ms on the UHD 630) is **not measured yet**: Wayne can't measure it right now. Recorded as an open item, not a miss. Every other Phase 1 budget is measured (D-049, D-059). Ways to measure later: wgpu timestamp queries on DX12 or Vulkan (not available on the OpenGL path), or an external GPU profiler (PIX, Intel GPA).
 **Clouds (Wayne, GDD 18.1), a planned sky feature (Phase 3, with weather):** blocky like Minecraft's clouds, but with depth: thicker in the middle and thinning toward the edges, like real clouds. Starting technical interpretation, to confirm when built: seeded low-poly box meshes in palette ramps (no textures or smooth shading, so the retro rules hold), drifting, lit faintly by the moon, hiding the stars and meteor showers behind them, heavier and lower in storms, with distant storm clouds drawn at low LOD. No change now.
 **Meteor showers** were already recorded (GDD 0.5, D-068); GDD 0.6 now also lists them, independent fog, clouds, and hatch covers as milestone 8 in GDD 22.4.
+
+### D-071: Phase 1 complete (2026-10-07)
+**GPU and CPU frame budgets, measured** (Wayne chose temporary timers to avoid downloads). Timestamp queries around each render pass and a main-thread timer were added on a scratch branch (`scratch/gpu-timing`, local only, not merged), used once, and left out of the engine. Release build, Intel UHD 630, DX12, 1280x720 window, 320x180 internal resolution, Storm sea, about 120 frames per sample:
+
+| Scenario | Scene render | Upscale blit | GPU total |
+|---|---|---|---|
+| First person on deck, retro | 0.62 ms | 1.16 ms | about 1.8 ms |
+| Overview (most sea on screen), retro | 0.73 ms | 1.15 ms | about 1.9 ms (p95 about 2.0) |
+| Overview, forward path (comparison) | 2.52 ms | 1.04 ms | about 3.6 ms |
+
+- **GPU time per frame (retro path) is about 1.9 ms against the 4 ms budget.** OpenGL can't measure GPU time from inside wgpu (no timestamp queries); it runs the same shaders at 60 fps.
+- **The upscale blit costs more than the scene.** It runs once per window pixel (palette lookup and integer upscale), so it grows with window size: about 2.6 ms projected at 1920x1080, about 3.3 ms total, still within budget. If larger windows or weaker GPUs push it over, the blit is the place to optimize (for example, expanding the palette once at the internal resolution and then scaling a color texture).
+- **Main-thread CPU time per frame** (ticks, inspector closed, extraction, and command recording, up to presenting): DX12 about 2.7 ms average (max 5.2 ms; this includes the scratch timers' own GPU waits, so it is an upper bound), OpenGL about 3.5 ms average (max 5.5 ms). **Budget 8 ms: met.**
+- Sim tick about 0.03 ms in release (budget 1 ms). Game-owned memory 1.3 MB (budget 64 MB). Process working set 145 to 168 MB on DX12 and 83 to 93 MB on OpenGL (budget 250 MB) (D-059).
+
+**Phase 1 acceptance (handoff section 9), all met:**
+1. The greybox answers the four feel questions (D-070).
+2. Render paths switch live from the inspector without restarting, with no state loss (D-054, D-058; a GPU test checks the round trip).
+3. `render-api`, `ecs`, `scene`, `assets`, `core`, and `tcs-sim` build with no GPU or platform dependencies (`tools/check-deps.sh` in CI), and `tcs-sim` tests pass headless, including the Pi Zero build in CI.
+4. A steady 60 fps at default settings, with the retro path on OpenGL (D-049, D-059).
+5. Performance and memory budgets measured and reported (D-049, D-059, this entry), with no misses.
+6. Golden-image tests exist for the retro path (D-048).
+7. The testbed builds and runs on the same engine crates with no TCS dependencies (D-066).
+8. The sim behaves the same at 30 and 60 ticks per second (tests for the sea, ship motion, player, and testbed), and the live fallback works (D-045, D-055).
+9. Player movement goes through player commands, with the sim as the only writer (D-064), plus serializable sim state (D-067).
+10. No smooth gradients or high-resolution game UI in the retro path output (the inspector is developer tooling and exempt).
+
+**Phase 1 is complete.** Next is Phase 2 (handoff section 9): `render-soft` (the CPU software rasterizer for the retro path), audio, and a physics upgrade as TCS needs it. Not started.
