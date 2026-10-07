@@ -1,0 +1,19 @@
+// How the player looks around and sees (client-side; never sim state).
+(
+    // Mouse look: degrees turned per pixel of mouse motion.
+    mouse_degrees_per_pixel: 0.12,
+    invert_mouse_y: false,
+    // Gamepad look: degrees per second at full right-stick tilt. Stick tilt
+    // below the deadzone (0 to 1) counts as centered.
+    gamepad_look_degrees_per_sec: 150.0,
+    stick_deadzone: 0.15,
+    // Eye height above the feet (meters), field of view (degrees), and the
+    // farthest anything is drawn (meters).
+    eye_height: 1.6,
+    fov_degrees: 75.0,
+    view_distance: 3000.0,
+    // How much of the ship's pitch and roll the view follows: 0 stays level
+    // with the horizon, 1 is locked to the deck. The comfort setting will
+    // scale this (item 8d).
+    camera_tilt: 0.5,
+)

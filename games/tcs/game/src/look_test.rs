@@ -11,6 +11,7 @@ use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
 use engine_assets::{Assets, Mesh};
 use engine_core::Handle;
+
 use engine_core::math::{Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
@@ -83,6 +84,9 @@ pub struct Lens {
     pub view_distance: f32,
 }
 
+/// The player body box seen from the overview camera, meters.
+const BODY_SIZE: Vec3 = Vec3::new(0.6, 1.75, 0.6);
+
 pub struct LookTest {
     config: LookTestConfig,
     world: World,
@@ -90,6 +94,8 @@ pub struct LookTest {
     camera: Entity,
     /// The visual ship root; follows the sim ship.
     ship: Entity,
+    /// The player's body box; follows the sim player.
+    body: Entity,
     meshes: Assets<Mesh>,
     sea_ramp: u8,
     sky_ramp: u8,
@@ -140,6 +146,20 @@ impl LookTest {
             part(&mut world, &ladder.name, (min + max) * 0.5, mesh);
         }
 
+        // The player's body: a box from the feet up, seen from the overview.
+        let body = spawn(&mut world, "player_body", Transform::IDENTITY);
+        let mesh = {
+            let mut b = MeshBuilder::new();
+            b.add_box(
+                Vec3::new(0.0, BODY_SIZE.y / 2.0, 0.0),
+                BODY_SIZE,
+                ramp("signal_red"),
+            );
+            let _memory = memory::scope(Category::Meshes);
+            meshes.insert(b.build().expect("one box"))
+        };
+        world.insert(body, MeshInstance { mesh });
+
         let mut propagation = TransformPropagation::new();
         propagation.run(&world);
         record_previous_transforms(&world);
@@ -155,6 +175,7 @@ impl LookTest {
             propagation,
             camera,
             ship,
+            body,
             meshes,
         }
     }
@@ -169,40 +190,35 @@ impl LookTest {
     }
 
     /// Follows the sim after one of its ticks: the visual ship takes the sim
-    /// ship's world pose.
-    pub fn tick(&mut self, ship_pose: &GlobalTransform) {
+    /// ship's world pose, and the player's body box the player's.
+    pub fn tick(&mut self, ship_pose: &GlobalTransform, player_pose: &GlobalTransform) {
         record_previous_transforms(&self.world);
         if let Some(transform) = self.world.get_mut::<Transform>(self.ship) {
             *transform = ship_pose.0;
+        }
+        if let Some(transform) = self.world.get_mut::<Transform>(self.body) {
+            *transform = player_pose.0;
         }
         self.propagation.run(&self.world);
     }
 
     /// Fills the snapshot. `alpha` blends between the last two ticks; `t`
     /// is the matching (interpolated) sim time in seconds, for the sea and
-    /// stars; `sea` is the current sea state.
-    pub fn extract(&self, alpha: f32, t: f64, sea: &SeaState, snapshot: &mut RenderSnapshot) {
+    /// stars; `sea` is the current sea state. `first_person` is the
+    /// player's camera; `None` shows the fixed overview camera, and the
+    /// player's body box.
+    pub fn extract(
+        &self,
+        alpha: f32,
+        t: f64,
+        sea: &SeaState,
+        first_person: Option<Camera>,
+        snapshot: &mut RenderSnapshot,
+    ) {
         let c = &self.config;
-        let at = |e: Entity| -> Option<GlobalTransform> {
-            let current = self.world.get::<GlobalTransform>(e)?;
-            let previous = self.world.get::<PreviousGlobalTransform>(e)?;
-            Some(current.interpolate_from(&previous.0, alpha))
-        };
-        let camera = at(self.camera).unwrap_or_default();
-        let lens = self.world.get::<Lens>(self.camera).map(|l| *l);
-        let lens = lens.unwrap_or(Lens {
-            fov_degrees: c.fov_degrees,
-            view_distance: c.view_distance,
-        });
-        let eye = camera.translation();
-
-        snapshot.camera = Camera {
-            world_position: eye,
-            rotation: camera.rotation(),
-            fov_y: lens.fov_degrees.to_radians(),
-            far: lens.view_distance,
-            ..Camera::default()
-        };
+        let overview = first_person.is_none();
+        snapshot.camera = first_person.unwrap_or_else(|| self.overview_camera(alpha));
+        let eye = snapshot.camera.world_position;
         snapshot.lighting = Lighting {
             ambient: c.ambient,
             directional: Some(DirectionalLight {
@@ -237,17 +253,44 @@ impl LookTest {
             }),
         });
 
-        // Camera-relative placement (D-004).
+        // Camera-relative placement (D-004). The body box only shows from
+        // the overview (in first person the camera is inside it).
         let mut draws = self
             .world
             .query::<(&MeshInstance, &GlobalTransform, &PreviousGlobalTransform)>();
-        for (_, (instance, current, previous)) in draws.iter() {
+        for (entity, (instance, current, previous)) in draws.iter() {
+            if entity == self.body && !overview {
+                continue;
+            }
             snapshot.draws.push(DrawItem {
                 mesh: instance.mesh,
                 model: current
                     .interpolate_from(&previous.0, alpha)
                     .relative_matrix(eye),
             });
+        }
+    }
+
+    /// The fixed camera overlooking the ship.
+    fn overview_camera(&self, alpha: f32) -> Camera {
+        let pose = match (
+            self.world.get::<GlobalTransform>(self.camera),
+            self.world.get::<PreviousGlobalTransform>(self.camera),
+        ) {
+            (Some(current), Some(previous)) => current.interpolate_from(&previous.0, alpha),
+            _ => GlobalTransform::IDENTITY,
+        };
+        let lens = self.world.get::<Lens>(self.camera).map(|l| *l);
+        let lens = lens.unwrap_or(Lens {
+            fov_degrees: self.config.fov_degrees,
+            view_distance: self.config.view_distance,
+        });
+        Camera {
+            world_position: pose.translation(),
+            rotation: pose.rotation(),
+            fov_y: lens.fov_degrees.to_radians(),
+            far: lens.view_distance,
+            ..Camera::default()
         }
     }
 }
@@ -329,6 +372,8 @@ mod tests {
         tcs_sim::Sim::new(tcs_sim::SimConfig {
             seas: SeaStates::new(&SeaStatesConfig::default()).unwrap(),
             ship: shipped_ship(),
+            player: tcs_sim::player::PlayerConfig::default(),
+            seed: 1,
         })
         .unwrap()
     }
@@ -353,10 +398,15 @@ mod tests {
         let mut sim = sim();
         let mut snapshot = RenderSnapshot::default();
         let mut frame = |scene: &mut LookTest, sim: &mut tcs_sim::Sim| {
+            sim.push_command(tcs_sim::Command::Player(tcs_sim::player::PlayerCommand {
+                movement: engine_core::math::Vec2::new(0.3, 1.0),
+                yaw: 0.5,
+                ..Default::default()
+            }));
             sim.tick(1.0 / 60.0);
-            scene.tick(&crate::ship_pose(sim));
+            scene.tick(&crate::ship_pose(sim), &crate::player_pose(sim));
             snapshot.clear();
-            scene.extract(0.5, sim.elapsed_seconds(), sim.sea(), &mut snapshot);
+            scene.extract(0.5, sim.elapsed_seconds(), sim.sea(), None, &mut snapshot);
         };
         for _ in 0..10 {
             frame(&mut scene, &mut sim);
@@ -380,10 +430,10 @@ mod tests {
         let mut scene = LookTest::new(LookTestConfig::default(), &look, &layout);
         let sim = sim();
 
-        // Camera, ship, and a named part per solid and ladder.
+        // Camera, ship, player body, and a named part per solid and ladder.
         let parts = layout.solids.len() + layout.ladders.len();
-        assert_eq!(scene.world.entity_count(), 2 + parts);
-        assert_eq!(scene.world.query::<&Name>().iter().count(), 2 + parts);
+        assert_eq!(scene.world.entity_count(), 3 + parts);
+        assert_eq!(scene.world.query::<&Name>().iter().count(), 3 + parts);
 
         let mut snapshot = RenderSnapshot::default();
         let hull_corner = |snapshot: &RenderSnapshot| {
@@ -391,10 +441,14 @@ mod tests {
                 .model
                 .transform_point3(Vec3::new(5.0, 3.0, 0.0))
         };
-        scene.tick(&GlobalTransform::IDENTITY);
-        scene.tick(&GlobalTransform::IDENTITY);
-        scene.extract(1.0, 0.0, sim.sea(), &mut snapshot);
-        assert_eq!(snapshot.draws.len(), parts);
+        scene.tick(&GlobalTransform::IDENTITY, &GlobalTransform::IDENTITY);
+        scene.tick(&GlobalTransform::IDENTITY, &GlobalTransform::IDENTITY);
+        scene.extract(1.0, 0.0, sim.sea(), None, &mut snapshot);
+        assert_eq!(
+            snapshot.draws.len(),
+            parts + 1,
+            "the overview shows the body"
+        );
         let level = hull_corner(&snapshot);
 
         // The sim ship rolls 10 degrees and heaves up a meter.
@@ -402,15 +456,15 @@ mod tests {
             Transform::from_translation(engine_core::math::DVec3::Y)
                 .with_rotation(engine_core::math::Quat::from_rotation_z(0.17)),
         );
-        scene.tick(&rolled);
+        scene.tick(&rolled, &GlobalTransform::IDENTITY);
         snapshot.clear();
-        scene.extract(1.0, 0.0, sim.sea(), &mut snapshot);
+        scene.extract(1.0, 0.0, sim.sea(), None, &mut snapshot);
         let moved = hull_corner(&snapshot);
         assert!(level.distance(moved) > 1.0, "{level} vs {moved}");
 
         // Halfway between the ticks is halfway along the way.
         snapshot.clear();
-        scene.extract(0.5, 0.0, sim.sea(), &mut snapshot);
+        scene.extract(0.5, 0.0, sim.sea(), None, &mut snapshot);
         let half = hull_corner(&snapshot);
         let (d0, d1) = (level.distance(half), moved.distance(half));
         assert!((d0 - d1).abs() < 0.05, "{d0} vs {d1}");

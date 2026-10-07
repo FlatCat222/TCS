@@ -5,11 +5,14 @@
 //! The sim owns the game state in an ECS [`World`] and is its only writer
 //! (handoff section 16): input arrives as plain-data [`Command`]s, queued
 //! with [`Sim::push_command`] and applied at the start of the next tick.
+//! Randomness comes from a seeded [`SimRng`] stored in the sim.
 //!
 //! Current contents: the sim clock, the sea (current sea state and its
-//! waves), and the ship with its motion. The player arrives in item 8c.
+//! waves), the ship with its motion and layout, and the player.
 
 pub mod layout;
+pub mod player;
+pub mod rng;
 pub mod sea;
 pub mod ship;
 
@@ -21,7 +24,9 @@ use engine_scene::{
 
 use engine_core::math::Vec3;
 
-use crate::layout::{LayoutError, Marker};
+use crate::layout::{LayoutError, Marker, ShipGeometry};
+use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerState, ShipFrame};
+use crate::rng::SimRng;
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 
@@ -30,6 +35,17 @@ use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 pub struct SimConfig {
     pub seas: SeaStates,
     pub ship: ShipConfig,
+    pub player: PlayerConfig,
+    /// Seeds all sim randomness. The host picks it.
+    pub seed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SimError {
+    #[error("invalid ship layout: {0}")]
+    Layout(#[from] LayoutError),
+    #[error("player spawn marker {0:?} is not in the ship layout")]
+    UnknownSpawnMarker(String),
 }
 
 /// A request for the sim, as plain data. Applied at the start of the next
@@ -39,6 +55,8 @@ pub enum Command {
     /// Switch to the named sea state (the sea-state hotkeys). Unknown names
     /// are ignored with a warning.
     SetSeaState(String),
+    /// One tick of a player's input.
+    Player(PlayerCommand),
 }
 
 /// The whole TCS simulation state.
@@ -51,12 +69,22 @@ pub struct Sim {
     propagation: TransformPropagation,
     ship: Entity,
     commands: Vec<Command>,
+    rng: SimRng,
 }
 
 impl Sim {
-    /// Builds the starting state. Fails only if the ship layout is invalid.
-    pub fn new(config: SimConfig) -> Result<Self, LayoutError> {
+    /// Builds the starting state, with one player (id 0) at the spawn
+    /// marker.
+    pub fn new(config: SimConfig) -> Result<Self, SimError> {
         let geometry = config.ship.layout.geometry()?;
+        let spawn = config
+            .ship
+            .layout
+            .markers
+            .iter()
+            .find(|m| m.name == config.player.spawn_marker)
+            .ok_or_else(|| SimError::UnknownSpawnMarker(config.player.spawn_marker.clone()))?
+            .position;
         let sea = config.seas.initial().clone();
         let mut world = World::new();
 
@@ -82,8 +110,21 @@ impl Sim {
             set_parent(&mut world, e, ship).expect("freshly spawned entities");
         }
 
+        // The player: a child of the ship, so its transform is ship space.
+        let player = world.spawn();
+        world.insert(player, Name::new("player"));
+        world.insert(player, Player { id: 0 });
+        let local = Transform::from_translation(Vec3::from(spawn).as_dvec3());
+        insert_transform(&mut world, player, local);
+        world.insert(player, PreviousGlobalTransform::default());
+        world.insert(player, PlayerInput::default());
+        world.insert(player, PlayerState::default());
+        world.insert(player, config.player);
+        set_parent(&mut world, player, ship).expect("freshly spawned entities");
+
         let mut propagation = TransformPropagation::new();
         propagation.run(&world);
+        record_previous_transforms(&world);
         Ok(Self {
             ticks: 0,
             elapsed_seconds: 0.0,
@@ -93,6 +134,7 @@ impl Sim {
             propagation,
             ship,
             commands: Vec::new(),
+            rng: SimRng::new(config.seed),
         })
     }
 
@@ -108,6 +150,7 @@ impl Sim {
         self.elapsed_seconds += dt;
         record_previous_transforms(&self.world);
         self.move_ship(dt);
+        self.move_players(dt);
         self.propagation.run(&self.world);
     }
 
@@ -124,6 +167,14 @@ impl Sim {
                     }
                     None => tracing::warn!(sea_state = %name, "unknown sea state"),
                 },
+                Command::Player(command) => {
+                    let mut players = self.world.query::<(&Player, &mut PlayerInput)>();
+                    for (_, (player, input)) in players.iter() {
+                        if player.id == command.player {
+                            *input = PlayerInput::from(&command);
+                        }
+                    }
+                }
             }
         }
         self.commands = commands;
@@ -137,6 +188,41 @@ impl Sim {
             motion.step(config, &self.sea.waves, self.elapsed_seconds, dt);
             transform.translation = motion.translation(config);
             transform.rotation = motion.rotation(config);
+        }
+    }
+
+    fn move_players(&mut self, dt: f64) {
+        let world = &self.world;
+        let (Some(geometry), Some(motion), Some(config)) = (
+            world.get::<ShipGeometry>(self.ship),
+            world.get::<ShipMotion>(self.ship),
+            world.get::<ShipMotionConfig>(self.ship),
+        ) else {
+            return;
+        };
+        let ship = ShipFrame {
+            geometry: &geometry,
+            motion: &motion,
+            rotation: motion.rotation(&config),
+        };
+        let mut players = world.query::<(
+            &mut Transform,
+            &mut PlayerState,
+            &PlayerInput,
+            &PlayerConfig,
+        )>();
+        for (_, (transform, state, input, config)) in players.iter() {
+            let mut feet = transform.translation.as_vec3();
+            player::step(
+                &mut feet,
+                state,
+                input,
+                config,
+                &ship,
+                &mut self.rng,
+                dt as f32,
+            );
+            transform.translation = feet.as_dvec3();
         }
     }
 
@@ -170,6 +256,15 @@ impl Sim {
         self.ship
     }
 
+    /// The entity of the player with this id.
+    pub fn player(&self, id: u8) -> Option<Entity> {
+        self.world
+            .query::<&Player>()
+            .iter()
+            .find(|(_, p)| p.id == id)
+            .map(|(e, _)| e)
+    }
+
     /// The game state. Read it to draw; only the sim writes it (the
     /// inspector's live edits are the developer-only exception, D-056).
     pub fn world(&self) -> &World {
@@ -194,6 +289,8 @@ mod tests {
         Sim::new(SimConfig {
             seas: SeaStates::new(&seas).unwrap(),
             ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
+            player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
+            seed: 1,
         })
         .unwrap()
     }
@@ -301,5 +398,127 @@ mod tests {
         };
         let (calm, storm) = (swing("Calm"), swing("Storm"));
         assert!(storm > 2.0 * calm, "calm {calm} vs storm {storm}");
+    }
+
+    fn feet(sim: &Sim) -> Vec3 {
+        let player = sim.player(0).unwrap();
+        sim.world()
+            .get::<Transform>(player)
+            .unwrap()
+            .translation
+            .as_vec3()
+    }
+
+    fn place(sim: &mut Sim, at: Vec3) {
+        let player = sim.player(0).unwrap();
+        sim.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = at.as_dvec3();
+    }
+
+    /// Holds one input for `seconds` at 60 Hz.
+    fn hold(sim: &mut Sim, yaw: f32, pitch: f32, forward: f32, seconds: f32) {
+        for _ in 0..(seconds * 60.0) as usize {
+            sim.push_command(Command::Player(PlayerCommand {
+                player: 0,
+                tick: sim.ticks() + 1,
+                movement: engine_core::math::Vec2::new(0.0, forward),
+                run: false,
+                yaw,
+                pitch,
+            }));
+            sim.tick(1.0 / 60.0);
+        }
+    }
+
+    fn calm(sim: &mut Sim) {
+        sim.push_command(Command::SetSeaState("Calm".into()));
+    }
+
+    #[test]
+    fn the_player_starts_at_the_bridge_and_stands_on_the_deck() {
+        let mut sim = sim();
+        calm(&mut sim);
+        hold(&mut sim, 0.0, 0.0, 0.0, 1.0);
+        let p = feet(&sim);
+        assert!((p.y - 5.0).abs() < 0.02 && (p.z - 14.6).abs() < 0.05, "{p}");
+    }
+
+    #[test]
+    fn climbing_from_the_main_deck_to_the_quarterdeck() {
+        let mut sim = sim();
+        calm(&mut sim);
+        // At the foot of the quarterdeck ladder, facing aft (+Z).
+        place(&mut sim, Vec3::new(3.0, 2.0, 7.7));
+        hold(&mut sim, std::f32::consts::PI, 0.0, 1.0, 3.0);
+        let p = feet(&sim);
+        assert!((p.y - 5.0).abs() < 0.05 && p.z > 8.3, "{p}");
+    }
+
+    #[test]
+    fn climbing_out_of_the_boiler_room_through_the_aft_hatch() {
+        let mut sim = sim();
+        calm(&mut sim);
+        // At the foot of the aft hatch ladder, facing forward (-Z).
+        place(&mut sim, Vec3::new(0.0, -1.8, 4.2));
+        hold(&mut sim, 0.0, 0.0, 1.0, 3.5);
+        let p = feet(&sim);
+        assert!((p.y - 2.0).abs() < 0.05 && p.z < 3.8, "{p}");
+    }
+
+    #[test]
+    fn a_standing_player_rides_out_a_storm_on_deck() {
+        let mut sim = sim();
+        sim.push_command(Command::SetSeaState("Storm".into()));
+        place(&mut sim, Vec3::new(0.0, 2.0, -3.0));
+        hold(&mut sim, 0.0, 0.0, 0.0, 20.0);
+        let p = feet(&sim);
+        assert!((p.y - 2.0).abs() < 0.05, "still on the main deck: {p}");
+        assert!(p.x.abs() < 4.4 && p.z.abs() < 18.0, "still aboard: {p}");
+    }
+
+    #[test]
+    fn same_walk_on_the_ship_at_30_and_60_hz() {
+        let run = |hz: u32| {
+            let mut sim = sim();
+            calm(&mut sim);
+            place(&mut sim, Vec3::new(0.0, 2.0, -3.0));
+            let dt = 1.0 / f64::from(hz);
+            for _ in 0..hz * 3 {
+                sim.push_command(Command::Player(PlayerCommand {
+                    player: 0,
+                    tick: sim.ticks() + 1,
+                    movement: engine_core::math::Vec2::new(0.0, 1.0),
+                    run: false,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                }));
+                sim.tick(dt);
+            }
+            feet(&sim)
+        };
+        let (a, b) = (run(30), run(60));
+        assert!(a.distance(b) < 0.1, "{a} vs {b}");
+    }
+
+    #[test]
+    fn a_missing_spawn_marker_is_an_error() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
+        let seas: SeaStatesConfig =
+            engine_core::config::load_ron(&dir.join("sea_states.ron")).unwrap();
+        let result = Sim::new(SimConfig {
+            seas: SeaStates::new(&seas).unwrap(),
+            ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
+            player: PlayerConfig {
+                spawn_marker: "crow's nest".into(),
+                ..PlayerConfig::default()
+            },
+            seed: 1,
+        });
+        assert_eq!(
+            result.err(),
+            Some(SimError::UnknownSpawnMarker("crow's nest".into()))
+        );
     }
 }

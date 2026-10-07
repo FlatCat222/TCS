@@ -1,0 +1,37 @@
+// The player (handoff section 10). Tune walk and run speeds by feel: the
+// target is roughly 8 seconds from the bridge to the boiler room. All of
+// these are also live-editable in the inspector (F1, "sim" world, "player").
+(
+    // Where you start: a marker name from config/ship.ron.
+    spawn_marker: "bridge",
+    // Speeds in meters per second, and how quickly you reach them (m/s²).
+    walk_speed: 3.0,
+    run_speed: 5.5,
+    acceleration: 25.0,
+    air_acceleration: 4.0,
+    // Ladders: climbing speed (m/s). Looking down further than this many
+    // degrees turns "forward" into climbing down. The top part of each
+    // ladder (meters) is walked, not climbed, so you can step off.
+    ladder_speed: 2.2,
+    ladder_look_down_degrees: 25.0,
+    ladder_top_margin: 1.0,
+    // Body: capsule radius and height, and the tallest ledge you step onto
+    // (meters).
+    radius: 0.3,
+    height: 1.75,
+    step_height: 0.3,
+    // The deck's tilt nudges you sideways: seconds of gravity's pull along
+    // the deck that become drift speed. 0 turns it off.
+    tilt_drift_secs: 0.3,
+    // Stumbles: when the ship pitches or rolls faster than this (degrees per
+    // second), a standing player gets shoved this hard (m/s), roughly
+    // downhill give or take the spread (degrees), with this share of
+    // control for this long (seconds), at most once per cooldown (seconds).
+    // The comfort setting scales the shove.
+    stumble_rate_degrees: 9.0,
+    stumble_speed: 1.5,
+    stumble_spread_degrees: 40.0,
+    stumble_control: 0.2,
+    stumble_secs: 0.5,
+    stumble_cooldown_secs: 2.0,
+)
