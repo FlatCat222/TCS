@@ -15,7 +15,7 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 **Phase 1: Vertical Slice** (update this line as phases complete). Phase 0 completed 2026-10-05.
 
-Phase 1 progress: items 1 to 7 done (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel). Next: TCS greybox (8), testbed (9). `docs/ARCHITECTURE.md` describes what exists.
+Phase 1 progress: items 1 to 8 built (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, TCS greybox: sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer). The greybox still needs its feel test (handoff section 10). Next: testbed (9). `docs/ARCHITECTURE.md` describes what exists.
 
 Do not build anything from a later phase. Build only what a client game needs now.
 
@@ -68,7 +68,7 @@ cargo build -p tcs-game --release --no-default-features   # shipping build (no i
 
 Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off in normal play, D-041).
 
-In the game, **F1** opens the inspector (default `dev-tools` feature) and **F2** switches render paths live (retro / forward).
+In the game, **F1** opens the inspector (default `dev-tools` feature), **F2** switches render paths live (retro / forward), **F3** toggles the overview camera, **1** / **2** / **3** set the sea state, and **[** / **]** step motion comfort.
 
 GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
 

@@ -15,6 +15,7 @@ pub mod player;
 pub mod rng;
 pub mod sea;
 pub mod ship;
+pub mod traversal;
 
 use engine_ecs::{Entity, World};
 use engine_scene::{
@@ -29,6 +30,7 @@ use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerStat
 use crate::rng::SimRng;
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
+use crate::traversal::TraversalTimer;
 
 /// Everything the sim needs to start.
 #[derive(Debug, Clone)]
@@ -57,6 +59,9 @@ pub enum Command {
     SetSeaState(String),
     /// One tick of a player's input.
     Player(PlayerCommand),
+    /// A player's motion-comfort setting, 0 to 1 (GDD 19): it scales their
+    /// stumbles.
+    SetPlayerComfort { player: u8, comfort: f32 },
 }
 
 /// The whole TCS simulation state.
@@ -70,6 +75,9 @@ pub struct Sim {
     ship: Entity,
     commands: Vec<Command>,
     rng: SimRng,
+    /// Layout markers by index: names and ship-space positions.
+    marker_names: Vec<String>,
+    marker_positions: Vec<Vec3>,
 }
 
 impl Sim {
@@ -119,6 +127,7 @@ impl Sim {
         world.insert(player, PreviousGlobalTransform::default());
         world.insert(player, PlayerInput::default());
         world.insert(player, PlayerState::default());
+        world.insert(player, TraversalTimer::default());
         world.insert(player, config.player);
         set_parent(&mut world, player, ship).expect("freshly spawned entities");
 
@@ -135,6 +144,20 @@ impl Sim {
             ship,
             commands: Vec::new(),
             rng: SimRng::new(config.seed),
+            marker_names: config
+                .ship
+                .layout
+                .markers
+                .iter()
+                .map(|m| m.name.clone())
+                .collect(),
+            marker_positions: config
+                .ship
+                .layout
+                .markers
+                .iter()
+                .map(|m| Vec3::from(m.position))
+                .collect(),
         })
     }
 
@@ -151,6 +174,7 @@ impl Sim {
         record_previous_transforms(&self.world);
         self.move_ship(dt);
         self.move_players(dt);
+        self.time_trips();
         self.propagation.run(&self.world);
     }
 
@@ -167,6 +191,14 @@ impl Sim {
                     }
                     None => tracing::warn!(sea_state = %name, "unknown sea state"),
                 },
+                Command::SetPlayerComfort { player, comfort } => {
+                    let mut players = self.world.query::<(&Player, &mut PlayerState)>();
+                    for (_, (p, state)) in players.iter() {
+                        if p.id == player {
+                            state.comfort = comfort.clamp(0.0, 1.0);
+                        }
+                    }
+                }
                 Command::Player(command) => {
                     let mut players = self.world.query::<(&Player, &mut PlayerInput)>();
                     for (_, (player, input)) in players.iter() {
@@ -188,6 +220,28 @@ impl Sim {
             motion.step(config, &self.sea.waves, self.elapsed_seconds, dt);
             transform.translation = motion.translation(config);
             transform.rotation = motion.rotation(config);
+        }
+    }
+
+    /// Times each player's walks between markers and logs finished trips.
+    fn time_trips(&mut self) {
+        let now = self.elapsed_seconds;
+        let mut players = self.world.query::<(&Transform, &mut TraversalTimer)>();
+        for (_, (transform, timer)) in players.iter() {
+            let feet = transform.translation.as_vec3();
+            if let Some((from, to, secs)) = timer.update(feet, &self.marker_positions, now) {
+                let name = |i: u8| {
+                    self.marker_names
+                        .get(usize::from(i))
+                        .map_or("?", String::as_str)
+                };
+                tracing::info!(
+                    from = name(from),
+                    to = name(to),
+                    seconds = format_args!("{secs:.1}"),
+                    "trip timed"
+                );
+            }
         }
     }
 
@@ -254,6 +308,13 @@ impl Sim {
     /// The ship entity.
     pub fn ship(&self) -> Entity {
         self.ship
+    }
+
+    /// The name of layout marker `index` (as in `TraversalTimer`).
+    pub fn marker_name(&self, index: u8) -> Option<&str> {
+        self.marker_names
+            .get(usize::from(index))
+            .map(String::as_str)
     }
 
     /// The entity of the player with this id.
@@ -520,5 +581,68 @@ mod tests {
             result.err(),
             Some(SimError::UnknownSpawnMarker("crow's nest".into()))
         );
+    }
+
+    /// Walks toward `target` (ship-space x, z) at walking pace until within
+    /// 0.2 m, facing it. Panics if it takes more than `max_secs`.
+    fn walk_to(sim: &mut Sim, x: f32, z: f32, max_secs: f32) {
+        for _ in 0..(max_secs * 60.0) as usize {
+            let p = feet(sim);
+            let (dx, dz) = (x - p.x, z - p.z);
+            if (dx * dx + dz * dz).sqrt() < 0.2 {
+                return;
+            }
+            let yaw = (-dx).atan2(-dz);
+            hold(sim, yaw, 0.0, 1.0, 1.0 / 60.0);
+        }
+        panic!("did not reach ({x}, {z}) from {}", feet(sim));
+    }
+
+    /// Backs (facing `yaw`) until the feet are at or below `y`.
+    fn back_down_to(sim: &mut Sim, yaw: f32, y: f32, max_secs: f32) {
+        for _ in 0..(max_secs * 60.0) as usize {
+            if feet(sim).y <= y + 0.02 {
+                return;
+            }
+            hold(sim, yaw, 0.0, -1.0, 1.0 / 60.0);
+        }
+        panic!("did not get down to y {y} from {}", feet(sim));
+    }
+
+    /// Feel question 4 baseline: the whole route from the bridge to the
+    /// boiler room is walkable at the default speeds, using both ladders,
+    /// and the trip timer measures it.
+    #[test]
+    fn the_bridge_to_boiler_room_route_is_walkable_and_timed() {
+        use std::f32::consts::PI;
+        let mut sim = sim();
+        calm(&mut sim);
+        hold(&mut sim, 0.0, 0.0, 0.0, 0.5);
+        // Out of the bridge door and over to the quarterdeck ladder.
+        walk_to(&mut sim, 0.0, 9.2, 10.0);
+        walk_to(&mut sim, 3.0, 9.0, 10.0);
+        walk_to(&mut sim, 3.0, 8.45, 10.0);
+        // Back down the ladder facing aft, onto the main deck.
+        back_down_to(&mut sim, PI, 2.0, 10.0);
+        // Around the aft hatch to its forward edge.
+        walk_to(&mut sim, 2.2, 3.6, 10.0);
+        walk_to(&mut sim, 0.0, 3.75, 10.0);
+        // Back down the hatch ladder, facing forward, into the boiler room.
+        back_down_to(&mut sim, 0.0, -1.8, 10.0);
+        walk_to(&mut sim, 2.6, 7.0, 10.0);
+        hold(&mut sim, 0.0, 0.0, 0.0, 0.2);
+
+        let player = sim.player(0).unwrap();
+        let timer = *sim.world().get::<TraversalTimer>(player).unwrap();
+        let (from, to, secs) = timer.last.expect("a trip was timed");
+        assert_eq!(sim.marker_name(from), Some("bridge"));
+        assert_eq!(sim.marker_name(to), Some("boiler_room"));
+        // Handoff section 14 targets about 8 s; tuned by feel, so only a
+        // sanity range here.
+        assert!(
+            (4.0..20.0).contains(&secs),
+            "bridge to boiler room took {secs:.1} s"
+        );
+        println!("bridge -> boiler room: {secs:.1} s at the default speeds");
     }
 }

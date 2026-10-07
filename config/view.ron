@@ -1,4 +1,5 @@
-// How the player looks around and sees (client-side; never sim state).
+// How the player looks around and sees (client-side; never sim state). Also
+// live-editable in the inspector (F1, "scene" world, "view").
 (
     // Mouse look: degrees turned per pixel of mouse motion.
     mouse_degrees_per_pixel: 0.12,
@@ -13,7 +14,14 @@
     fov_degrees: 75.0,
     view_distance: 3000.0,
     // How much of the ship's pitch and roll the view follows: 0 stays level
-    // with the horizon, 1 is locked to the deck. The comfort setting will
-    // scale this (item 8d).
+    // with the horizon, 1 is locked to the deck. Comfort scales it.
     camera_tilt: 0.5,
+    // Motion comfort (GDD 19): 0 turns ship motion effects off, 1 is full. It
+    // scales the camera tilt above, head bob, and stumbles. In the game, the
+    // [ and ] keys step it by 25%.
+    comfort: 1.0,
+    // Head bob while walking: up-and-down travel (meters) and meters walked
+    // per full bob (two steps).
+    bob_height: 0.04,
+    bob_stride: 1.5,
 )

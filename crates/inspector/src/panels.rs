@@ -24,6 +24,21 @@ pub(crate) fn show(
         .resizable(false)
         .show(ctx, |ui| performance(ui, state, input, requests));
 
+    if !input.game_lines.is_empty() {
+        egui::Window::new("Game")
+            .default_pos([380.0, 310.0])
+            .resizable(false)
+            .show(ctx, |ui| {
+                egui::Grid::new("game").num_columns(2).show(ui, |ui| {
+                    for (label, value) in input.game_lines {
+                        ui.label(*label);
+                        ui.label(value);
+                        ui.end_row();
+                    }
+                });
+            });
+    }
+
     egui::Window::new("Memory")
         .default_pos([380.0, 12.0])
         .resizable(false)
@@ -402,6 +417,7 @@ mod tests {
                     committed: 200 << 20,
                 }),
                 worlds: vec![("sim", &mut world)],
+                game_lines: &[("sea state", "Calm".to_owned())],
             };
             let output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 show(ui.ctx(), &mut state, &mut input, &mut requests);

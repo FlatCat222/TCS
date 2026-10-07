@@ -184,7 +184,12 @@ impl LookTest {
         &self.meshes
     }
 
-    /// The scene's entities (for the inspector).
+    /// The scene's entities.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The scene's entities, to change (the inspector, live settings).
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.world
     }

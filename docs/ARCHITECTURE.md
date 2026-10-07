@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 1 (Vertical Slice). Items 1 to 7 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, and the inspector (scene tree, component editing, performance and memory panels, render-path control, counting allocator). Next: the TCS greybox (item 8) and the testbed (item 9).
+**Current phase:** Phase 1 (Vertical Slice). Items 1 to 8 are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). The greybox still needs its feel test. Next: the testbed (item 9).
 
 ---
 
@@ -22,8 +22,8 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/presentation` | `engine-presentation` | Built | GPU setup with fallbacks, window surface, palette and color blits |
 | `crates/inspector` | `engine-inspector` | Built | egui explorer (developer builds only) |
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics, render-path switching |
-| `games/tcs/sim` | `tcs-sim` | Sim clock and sea states | Headless TCS simulation |
-| `games/tcs/game` | `tcs-game` (bin `tcs`) | Temporary look-test scene | TCS executable |
+| `games/tcs/sim` | `tcs-sim` | Clock, sea, ship motion and layout, player, trip timer | Headless TCS simulation |
+| `games/tcs/game` | `tcs-game` (bin `tcs`) | The greybox: walk the ship | TCS executable |
 | `tools/` | (scripts) | `check-deps.sh` | Dependency-rule check used by CI |
 
 `games/testbed` (item 9) does not exist yet.
@@ -153,7 +153,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 ## engine-app
 
 - `run(AppInfo, make_game)`: find the config and data folders, load `config/app.ron` (`AppConfig`: log, window, timestep, render), start logging, install the crash hook, load the look, build the game, run the loop.
-- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `worlds()` (named worlds for the inspector), `wants_cursor_capture()` and `cursor_captured()` (mouse look; the app captures the mouse while the inspector is closed and the window has focus, Escape releases it, a click captures it again).
+- `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `input_event(event)`, `worlds()` (named worlds for the inspector), `debug_lines()` (readouts for the inspector's Game window), `wants_cursor_capture()` and `cursor_captured()` (mouse look; the app captures the mouse while the inspector is closed and the window has focus, Escape releases it, a click captures it again).
 - `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
 - Render-path switches and opening the inspector restart the frame clock, so the stall isn't counted as game time (D-055, D-058).
 - `inspector` feature: owns the `Inspector`, forwards raw window events to it, feeds it timing and render info and the game's `World`, applies its requests (render path), and toggles it with **F1**.
@@ -162,14 +162,15 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 
 Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s default `dev-tools`; shipping builds use `--no-default-features`, D-056). egui 0.36 drawn at native resolution, with the embedded ProggyClean font (MIT; egui's own fonts are not on our license list, D-058).
 - **Performance** window: fps, frame and tick times, sim rate, dropped time, entity count, a frame-time graph, the GPU, and the render-path selector.
+- **Game** window: the game's own readouts from `Game::debug_lines` (D-065).
 - **Memory** window: game-owned memory by category (now, peak, budget, allocations per second), the game-owned total against 64 MiB, and the process working set against 250 MB (D-059).
 - **Scene** window: the entity tree (`Parent`/`Children`, labeled by `Name`) and the selected entity's components, edited through reflection (`edit.rs`). Hierarchy and derived transforms are read-only. Edits write straight into the `World` (a developer-only exception to the sim being the only writer, D-056).
 - `Inspector` implements presentation's `Overlay`; texture changes are applied (or explicitly cleared) before being dropped, as epaint requires.
 
 ## TCS (current state)
 
-- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`) (D-064).
-- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in its own presentation `World`: a camera entity (`Lens`) overlooking the ship, and a visual ship root with a named child part (`MeshInstance`) per layout solid and ladder, drawn interpolated between ticks. The root copies the sim ship's pose each tick, so the box ship rides the real sea. Keys **1**, **2**, **3** switch the sea state. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following half the ship's tilt. **F3** shows the fixed overview camera (with the player as a red box). The mouse is captured while playing (Escape releases it, a click captures again). The inspector shows both worlds ("sim" and "scene"). The player camera replaces the fixed camera in 8c.
+- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065).
+- `tcs-game`: a **temporary look-test scene** (`look_test.rs`, `config/look_test.ron`) in its own presentation `World`: a camera entity (`Lens`) overlooking the ship, and a visual ship root with a named child part (`MeshInstance`) per layout solid and ladder, drawn interpolated between ticks. The root copies the sim ship's pose each tick, so the box ship rides the real sea. Keys **1**, **2**, **3** switch the sea state. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). `ViewConfig` lives on a "view" entity in the scene world, so it is live-editable; **[** and **]** step comfort (D-065). **F3** shows the fixed overview camera (with the player as a red box). The mouse is captured while playing (Escape releases it, a click captures again). The inspector shows both worlds ("sim" and "scene"). The player camera replaces the fixed camera in 8c.
 
 ## Config files
 
@@ -180,7 +181,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/sea_states.ron` | Sea states: waves, fog, sky haze, star visibility; the initial state |
 | `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers) |
 | `config/player.ron` | The player: speeds, acceleration, ladders, capsule size, step height, tilt drift, stumbles, spawn marker |
-| `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt |
+| `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt, comfort, head bob |
 | `config/look_test.ron` | The temporary scene: overview camera, moonlight, sky gradient, stars |
 
 ## Build, test, and CI

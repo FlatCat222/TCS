@@ -127,7 +127,7 @@ cargo run -p tcs-game --features tracy   # with Tracy profiling (viewer 0.14.1)
 cargo build -p tcs-game --release --no-default-features   # shipping build: no developer tools
 ```
 
-Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge.
+Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel.
 
 | Key | Action |
 |---|---|
@@ -139,6 +139,7 @@ Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, 
 | **F2** | Switch render path live: retro (the game's look) or forward (plain full-resolution, for comparison) |
 | **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
 | **F3** | Overview camera (shows the player as a red box) |
+| **[** / **]** | Motion comfort down / up by 25% (scales view tilt, head bob, and stumbles) |
 
 Settings live in `config/`:
 
@@ -149,7 +150,7 @@ Settings live in `config/`:
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
 | `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start |
-| `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship |
+| `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship, motion comfort, head bob |
 | `look_test.ron` | The temporary scene: camera, moonlight, sky gradient, stars |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
@@ -175,7 +176,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
-| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–7 of 9 done (through the inspector) |
+| 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | In progress: items 1–8 of 9 built (the greybox awaits its feel test); the testbed (9) is next |
 | 2 | CPU software renderer, audio, physics upgrade as needed | Planned |
 | 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
 

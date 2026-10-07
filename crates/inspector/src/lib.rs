@@ -66,6 +66,8 @@ pub struct InspectorInput<'a> {
     pub process_memory: Option<ProcessMemory>,
     /// The game's worlds, named (for example "sim" and "scene").
     pub worlds: Vec<(&'static str, &'a mut World)>,
+    /// The game's own readouts, as (label, value) lines.
+    pub game_lines: &'a [(&'static str, String)],
 }
 
 /// What the user asked for this frame. The app applies these.
