@@ -420,3 +420,15 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 10. No smooth gradients or high-resolution game UI in the retro path output (the inspector is developer tooling and exempt).
 
 **Phase 1 is complete.** Next is Phase 2 (handoff section 9): `render-soft` (the CPU software rasterizer for the retro path), audio, and a physics upgrade as TCS needs it. Not started.
+
+---
+
+## Phase 2
+
+### D-072: Phase 2 plan and scope (2026-10-07)
+**Decisions (Wayne):**
+- **Order:** `render-soft` first, then audio. The **rapier physics upgrade is deferred** until a system actually needs it: capsule-vs-box collision in ship space covers the greybox, and nothing in TCS needs more yet (skeletons, cargo, and weapons are Phase 3). Revisit when the first Phase 3 system needs dynamic bodies or shapes other than boxes.
+- **Showing a CPU-rendered frame:** two ways. Without a usable GPU, a new CPU presenter built on `softbuffer` (MIT/Apache-2.0) does the palette lookup, integer upscale, and letterbox on the CPU and writes straight to the window. When a GPU exists, the software renderer's frame is uploaded into the existing wgpu presenter and drawn by the same blit, so live switching works and the inspector still draws on top.
+- **Reaching the software renderer:** all three ways. (1) **Automatic fallback:** when no GPU backend works, startup uses the software renderer instead of running unrendered (fallback chain step 3, D-042). (2) **Live switching:** F2 and the inspector cycle through every renderer and path (wgpu retro, wgpu forward, software retro) when a GPU exists. (3) **Config and safe mode:** `render.renderer` in `app.ron` (`Auto`, `Gpu`, or `Soft`), and a `--safe-mode` launch flag that starts at the bottom of the chain.
+- **Audio** (after `render-soft`): an `audio` crate wrapping `kira` behind a thin trait, fed by a per-frame plain-data audio snapshot like the render one. TCS plays a few CC0 placeholder sounds (waves on the hull by sea state, creaks driven by roll, footsteps); the sim knows nothing about audio. Downloading small CC0 sound files is approved; disk space on the development machine is tight, so keep them few and small.
+**Engine boundary change (Wayne approved):** renderers can now hand presentation a CPU frame (a palette-index buffer at the internal resolution) as well as a GPU texture.
