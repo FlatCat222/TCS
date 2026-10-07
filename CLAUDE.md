@@ -15,9 +15,9 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 **Phase 1: Vertical Slice** (update this line as phases complete). Phase 0 completed 2026-10-05.
 
-Phase 1 progress: all 9 items built (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, TCS greybox: sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer; the testbed), plus sim snapshots and players joining by command (D-067). Feel question 4 is answered (walking pace kept, D-068). Open for Phase 1 acceptance: feel questions 1 to 3 (Wayne) and GPU time per frame. `docs/ARCHITECTURE.md` describes what exists.
+Phase 1 progress: all 9 items built (ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, TCS greybox: sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer; the testbed), plus sim snapshots and players joining by command (D-067). The greybox feel test is passed (all four questions, D-070). Open for Phase 1 acceptance: GPU time per frame (not measured yet, D-070). `docs/ARCHITECTURE.md` describes what exists.
 
-Planned for later phases (do not build yet): hatch covers, fog as weather independent of sea state, meteor showers (GDD 0.5, D-068).
+Planned for later phases (do not build yet): hatch covers, fog as weather independent of sea state, meteor showers, blocky clouds with depth (GDD 0.5–0.6, D-068, D-070).
 
 Do not build anything from a later phase. Build only what a client game needs now.
 

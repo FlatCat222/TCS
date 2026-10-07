@@ -16,5 +16,9 @@ fn vs_main(@location(0) position: vec4<f32>) -> VertexOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    return lit_color(water.ramp.x, facet_normal(in.world), in.world);
+    let n = facet_normal(in.world);
+    if (is_dry(in.world)) {
+        discard;
+    }
+    return lit_color(water.ramp.x, n, in.world);
 }
