@@ -448,6 +448,21 @@ mod tests {
                 Some(camera),
                 &mut snapshot,
             );
+            // The prompt as a player would see it: on the bridge holding E,
+            // at the boiler facing the valve on a PlayStation pad.
+            let prompt = crate::prompt::Prompt::new(load("ui.ron"), &look);
+            let job = |job, holding, fraction| tcs_sim::interact::PlayerWork {
+                job,
+                target: engine_ecs::Entity::from_raw(1, 0),
+                holding,
+                fraction,
+            };
+            use tcs_sim::interact::Job;
+            match name {
+                "bridge" => prompt.draw(Some(job(Job::Calibrate, true, 0.6)), "E", &mut snapshot),
+                "boiler" => prompt.draw(Some(job(Job::TurnValve, false, 0.0)), "□", &mut snapshot),
+                _ => {}
+            }
             renderer.render(&snapshot, scene.meshes()).unwrap();
             let path = Path::new(&out).join(format!("{name}.bmp"));
             write_bmp(&path, renderer.frame().0, &look, 2);

@@ -1,0 +1,18 @@
+// In-game UI (D-077), drawn in the low-res frame with the built-in pixel
+// font (uppercase). Colors are palette hex values from look.ron.
+(
+    // The prompt reads "HOLD <button> TO <action>".
+    // (The ™ glyph is too small to read in a 5x7 font, so it stays out.)
+    calibrate: "CALIBRATE THE COMPASS",
+    turn_valve: "TURN THE VALVE",
+    tighten: "TIGHTEN THE LASHINGS",
+    text_color: "e8e0cc",
+    shadow_color: "0b0c10",
+    // The progress bar while holding: size in low-res pixels, and its
+    // distance from the bottom of the screen; the prompt sits above it.
+    bar_back_color: "0b0c10",
+    bar_color: "e8e0cc",
+    bar_size: (80, 4),
+    bar_from_bottom: 12,
+    prompt_gap: 4,
+)

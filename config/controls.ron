@@ -1,0 +1,11 @@
+// Controls that can be rebound (until there is an options menu, D-077).
+// Prompts name the binding on the device used last: the key on a keyboard,
+// the button's own label on a gamepad.
+(
+    // Hold to work on what you face (calibrate, turn the valve, tighten).
+    // A key name: a letter, a digit, SPACE, ENTER, TAB, SHIFT, CTRL, ALT...
+    interact_key: "E",
+    // A gamepad face button by position: South, East, West, or North.
+    // West is X on Xbox, □ on PlayStation, Y on Nintendo.
+    interact_button: "West",
+)

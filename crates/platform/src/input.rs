@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use engine_core::math::Vec2;
 
+use crate::labels::{GamepadStyle, InputDevice};
+
 /// Physical key positions (layout-independent: `KeyW` is the key where W sits
 /// on a US layout, so WASD works on AZERTY too).
 pub use winit::keyboard::KeyCode;
@@ -46,8 +48,10 @@ pub enum InputEvent {
     MouseWheel {
         delta: Vec2,
     },
+    /// A gamepad connected; `style` says which labels its buttons carry.
     GamepadConnected {
         id: GamepadId,
+        style: GamepadStyle,
     },
     GamepadDisconnected {
         id: GamepadId,
@@ -80,10 +84,14 @@ pub struct InputState {
     gamepad_axes: Vec<(GamepadId, GamepadAxis, f32)>,
     mouse_delta: Vec2,
     wheel_delta: Vec2,
+    /// Each connected gamepad'"'"'s button labels.
+    gamepad_styles: Vec<(GamepadId, GamepadStyle)>,
+    last_device: InputDevice,
 }
 
 impl InputState {
     pub fn apply(&mut self, event: &InputEvent) {
+        self.note_device(event);
         match *event {
             InputEvent::Key { code, pressed, .. } => set(&mut self.keys, code, pressed),
             InputEvent::MouseButton { button, pressed } => {
@@ -108,9 +116,14 @@ impl InputState {
                     None => self.gamepad_axes.push((id, axis, value)),
                 }
             }
+            InputEvent::GamepadConnected { id, style } => {
+                self.gamepad_styles.retain(|(i, _)| *i != id);
+                self.gamepad_styles.push((id, style));
+            }
             InputEvent::GamepadDisconnected { id } => {
                 self.gamepad_buttons.retain(|(i, _)| *i != id);
                 self.gamepad_axes.retain(|(i, _, _)| *i != id);
+                self.gamepad_styles.retain(|(i, _)| *i != id);
             }
             // Losing focus means we will miss key-up events; release everything
             // so no key stays stuck down.
@@ -118,7 +131,39 @@ impl InputState {
                 self.keys.clear();
                 self.mouse_buttons.clear();
             }
-            InputEvent::GamepadConnected { .. } | InputEvent::Focus { focused: true } => {}
+            InputEvent::Focus { focused: true } => {}
+        }
+    }
+
+    /// The device the player used last: prompts name its keys or buttons.
+    pub fn last_device(&self) -> InputDevice {
+        self.last_device
+    }
+
+    /// Switches the last device on deliberate input: a key, a click, mouse
+    /// movement, a gamepad button, or a stick pushed well past its resting
+    /// wobble.
+    fn note_device(&mut self, event: &InputEvent) {
+        const STICK_PUSHED: f32 = 0.5;
+        let pad = |id: GamepadId| {
+            let style = self
+                .gamepad_styles
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map_or(GamepadStyle::default(), |(_, s)| *s);
+            InputDevice::Gamepad(style)
+        };
+        match *event {
+            InputEvent::Key { pressed: true, .. }
+            | InputEvent::MouseButton { pressed: true, .. }
+            | InputEvent::MouseMotion { .. } => self.last_device = InputDevice::KeyboardMouse,
+            InputEvent::GamepadButton {
+                id, pressed: true, ..
+            } => self.last_device = pad(id),
+            InputEvent::GamepadAxis { id, value, .. } if value.abs() > STICK_PUSHED => {
+                self.last_device = pad(id);
+            }
+            _ => {}
         }
     }
 
@@ -179,6 +224,35 @@ mod tests {
             pressed,
             repeat: false,
         }
+    }
+
+    #[test]
+    fn the_last_device_follows_deliberate_input() {
+        use crate::labels::{GamepadStyle, InputDevice};
+        let mut s = InputState::default();
+        let pad = GamepadId(3);
+        s.apply(&InputEvent::GamepadConnected {
+            id: pad,
+            style: GamepadStyle::PlayStation,
+        });
+        assert_eq!(s.last_device(), InputDevice::KeyboardMouse);
+        s.apply(&InputEvent::GamepadAxis {
+            id: pad,
+            axis: GamepadAxis::LeftStickX,
+            value: 0.1,
+        });
+        assert_eq!(s.last_device(), InputDevice::KeyboardMouse, "stick wobble");
+        s.apply(&InputEvent::GamepadButton {
+            id: pad,
+            button: GamepadButton::West,
+            pressed: true,
+        });
+        assert_eq!(
+            s.last_device(),
+            InputDevice::Gamepad(GamepadStyle::PlayStation)
+        );
+        s.apply(&key(KeyCode::KeyE, true));
+        assert_eq!(s.last_device(), InputDevice::KeyboardMouse);
     }
 
     #[test]

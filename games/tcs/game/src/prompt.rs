@@ -1,0 +1,230 @@
+//! The interaction prompt (D-077): when the player faces something they can
+//! work on, "HOLD E TO CALIBRATE" at the bottom of the screen, naming the
+//! interact binding on the device they used last (E on a keyboard, X on an
+//! Xbox pad, □ on a PlayStation pad). While they hold it, a progress bar
+//! fills underneath. Drawn into the low-res frame in the palette.
+//!
+//! Wording, colors, and sizes are in `config/ui.ron`; the binding is in
+//! `config/controls.ron`.
+
+use engine_platform::labels::{
+    InputDevice, button_from_name, button_label, key_from_name, key_label,
+};
+use engine_platform::{GamepadButton, KeyCode};
+use engine_render_api::{Anchor, Look, RenderSnapshot};
+use serde::{Deserialize, Serialize};
+use tcs_sim::interact::{Job, PlayerWork};
+
+use crate::look_test::palette_index;
+
+/// `config/ui.ron`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    /// What each job is called in the prompt.
+    pub calibrate: String,
+    pub turn_valve: String,
+    pub tighten: String,
+    /// Colors as palette hex: text, its shadow, and the bar's back and fill.
+    pub text_color: String,
+    pub shadow_color: String,
+    pub bar_back_color: String,
+    pub bar_color: String,
+    /// The bar's size in low-res pixels, and how far above the bottom edge
+    /// it sits; the prompt sits `prompt_gap` pixels above the bar.
+    pub bar_size: (u32, u32),
+    pub bar_from_bottom: i32,
+    pub prompt_gap: i32,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            calibrate: "CALIBRATE THE COMPASS".into(),
+            turn_valve: "TURN THE VALVE".into(),
+            tighten: "TIGHTEN THE LASHINGS".into(),
+            text_color: "e8e0cc".into(),
+            shadow_color: "0b0c10".into(),
+            bar_back_color: "0b0c10".into(),
+            bar_color: "e8e0cc".into(),
+            bar_size: (80, 4),
+            bar_from_bottom: 12,
+            prompt_gap: 4,
+        }
+    }
+}
+
+/// The interact binding (`config/controls.ron`), by key and button name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ControlsConfig {
+    /// A key name such as "E" (see `engine_platform::labels`).
+    pub interact_key: String,
+    /// A gamepad position: "South", "East", "West", or "North" (the left
+    /// face button, "West", is X on Xbox and □ on PlayStation).
+    pub interact_button: String,
+}
+
+impl Default for ControlsConfig {
+    fn default() -> Self {
+        Self {
+            interact_key: "E".into(),
+            interact_button: "West".into(),
+        }
+    }
+}
+
+/// The resolved interact binding.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InteractBinding {
+    pub key: KeyCode,
+    pub button: GamepadButton,
+}
+
+impl Default for InteractBinding {
+    fn default() -> Self {
+        Self::new(&ControlsConfig::default())
+    }
+}
+
+impl InteractBinding {
+    /// From the config; unknown names fall back to E and the left face
+    /// button, with a warning.
+    pub fn new(config: &ControlsConfig) -> Self {
+        let key = key_from_name(&config.interact_key).unwrap_or_else(|| {
+            tracing::warn!(key = %config.interact_key, "unknown interact key; using E");
+            KeyCode::KeyE
+        });
+        let button = button_from_name(&config.interact_button).unwrap_or_else(|| {
+            tracing::warn!(button = %config.interact_button, "unknown interact button; using West");
+            GamepadButton::West
+        });
+        Self { key, button }
+    }
+
+    /// What to print for this binding on `device`.
+    pub fn label(&self, device: InputDevice) -> &'static str {
+        match device {
+            InputDevice::KeyboardMouse => key_label(self.key),
+            InputDevice::Gamepad(style) => button_label(self.button, style),
+        }
+    }
+}
+
+pub struct Prompt {
+    config: UiConfig,
+    text: u8,
+    shadow: u8,
+    bar_back: u8,
+    bar: u8,
+}
+
+impl Prompt {
+    pub fn new(config: UiConfig, look: &Look) -> Self {
+        Self {
+            text: palette_index(look, &config.text_color),
+            shadow: palette_index(look, &config.shadow_color),
+            bar_back: palette_index(look, &config.bar_back_color),
+            bar: palette_index(look, &config.bar_color),
+            config,
+        }
+    }
+
+    /// Adds the prompt (and the bar while holding) for `work` to the
+    /// snapshot's UI. Nothing when the player faces nothing.
+    pub fn draw(&self, work: Option<PlayerWork>, button: &str, snapshot: &mut RenderSnapshot) {
+        let Some(work) = work else {
+            return;
+        };
+        let c = &self.config;
+        let action = match work.job {
+            Job::Calibrate => &c.calibrate,
+            Job::TurnValve => &c.turn_valve,
+            Job::Tighten => &c.tighten,
+        };
+        let ui = &mut snapshot.ui;
+        let (w, h) = c.bar_size;
+        let bar_y = -c.bar_from_bottom;
+        let text_y = bar_y - h as i32 - c.prompt_gap;
+        ui.text(
+            Anchor::BottomCenter,
+            (0, text_y),
+            self.text,
+            Some(self.shadow),
+            format_args!("HOLD {button} TO {action}"),
+        );
+        if work.holding {
+            // A dark back one pixel larger all round, filled from the left.
+            ui.rect(
+                Anchor::BottomCenter,
+                (0, bar_y + 1),
+                (w + 2, h + 2),
+                self.bar_back,
+            );
+            let filled = ((w as f32 * work.fraction.clamp(0.0, 1.0)).round() as u32).min(w);
+            if filled > 0 {
+                // Centered placement, shifted so the fill starts at the left.
+                let left = -((w - filled) as i32) / 2;
+                ui.rect(Anchor::BottomCenter, (left, bar_y), (filled, h), self.bar);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use engine_platform::labels::GamepadStyle;
+
+    use super::*;
+
+    fn load<T: serde::de::DeserializeOwned>(file: &str) -> T {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../config")
+            .join(file);
+        engine_core::config::load_ron(&path).unwrap()
+    }
+
+    #[test]
+    fn the_prompt_names_the_binding_on_the_device_in_use() {
+        let binding = InteractBinding::new(&load("controls.ron"));
+        assert_eq!(binding.label(InputDevice::KeyboardMouse), "E");
+        assert_eq!(binding.label(InputDevice::Gamepad(GamepadStyle::Xbox)), "X");
+        assert_eq!(
+            binding.label(InputDevice::Gamepad(GamepadStyle::PlayStation)),
+            "□"
+        );
+    }
+
+    #[test]
+    fn prompt_and_bar_appear_only_when_they_should() {
+        let look = Look::new(&engine_render_api::LookConfig::fallback()).unwrap();
+        let config: UiConfig = load("ui.ron");
+        for words in [&config.calibrate, &config.turn_valve, &config.tighten] {
+            assert!(
+                words.chars().all(engine_render_api::font::has_glyph),
+                "{words}"
+            );
+        }
+        let prompt = Prompt::new(config, &look);
+        let mut snapshot = RenderSnapshot::default();
+        prompt.draw(None, "E", &mut snapshot);
+        assert!(snapshot.ui.is_empty());
+        let mut work = PlayerWork {
+            job: Job::TurnValve,
+            target: engine_ecs::Entity::from_raw(1, 0),
+            holding: false,
+            fraction: 0.0,
+        };
+        prompt.draw(Some(work), "E", &mut snapshot);
+        assert_eq!(snapshot.ui.items().len(), 1, "just the prompt");
+        assert_eq!(
+            snapshot.ui.text_of(&snapshot.ui.items()[0]),
+            "HOLD E TO TURN THE VALVE"
+        );
+        snapshot.ui.clear();
+        work.holding = true;
+        work.fraction = 0.5;
+        prompt.draw(Some(work), "□", &mut snapshot);
+        assert_eq!(snapshot.ui.items().len(), 3, "prompt, bar back, bar");
+    }
+}

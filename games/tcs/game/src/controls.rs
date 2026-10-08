@@ -162,13 +162,14 @@ fn deadzone(stick: Vec2, zone: f32) -> Vec2 {
 }
 
 /// The command for the next tick: WASD or the left stick, Shift or the left
-/// stick click to run, E or the left face button (X on Xbox) held to work
+/// stick click to run, the interact binding (`config/controls.ron`) held to work
 /// on what the player faces, and the current look.
 pub fn player_command(
     input: &InputState,
     look: Look,
     config: &ViewConfig,
     tick: u64,
+    interact: &crate::prompt::InteractBinding,
 ) -> PlayerCommand {
     let key = |k: KeyCode| if input.key_down(k) { 1.0 } else { 0.0 };
     let keys = Vec2::new(
@@ -191,7 +192,7 @@ pub fn player_command(
             || input.gamepad_down(GamepadButton::LeftThumb),
         yaw: look.yaw,
         pitch: look.pitch,
-        interact: input.key_down(KeyCode::KeyE) || input.gamepad_down(GamepadButton::West),
+        interact: input.key_down(interact.key) || input.gamepad_down(interact.button),
     }
 }
 

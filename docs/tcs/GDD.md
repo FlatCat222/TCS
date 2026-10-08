@@ -19,7 +19,7 @@
 | 0.4 | Added the night sky: stars on clear nights that twinkle subtly, hidden by haze and storms; the sky is lighter at the horizon and darkest overhead. Weather now also sets sky haze and how many stars show. The sea is mostly dark, catching moonlight only on wave faces turned toward the moon. |
 | 0.5 | Fog is its own weather condition, independent of storms: a calm night can be foggy and a rough one clear. Added meteor showers: an occasional sky event on clear nights. The greybox confirmed the walking pace (bridge to boiler room is about 16 seconds at a walk). Noted hatch covers for later, so dropping through a hatch is not a free shortcut. |
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
-| 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: perfect play arrives at dawn, mistakes can make the night up to about a minute longer. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
+| 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: the clock follows the ship, so dawn always comes on arrival; mistakes slow the ship and the clock, making the night longer in real time (about a minute). Interaction prompts ("HOLD E TO ..."), naming the button on the device in use, with a progress bar. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
 
 ---
 
@@ -215,7 +215,7 @@ The game is a sequence of deliveries that never ends, like nights in FNaF that k
 
 Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread over the voyage length: at 16 minutes, one in-game hour is about 96 seconds. Times and lengths are tunable.
 
-- **Arrival comes from progress, not the clock.** The ship covers the route as it sails. With no mistakes it arrives exactly at dawn. Sailing off course (an uncalibrated COMPASS™, section 12) or slowly (boiler trouble, section 6.1) slows progress, so the ship arrives after dawn. Progress never stops completely, so the delay stays around a minute at worst; the night's threats keep coming until arrival.
+- **The clock follows the ship, not real time.** The ship covers the route as it sails, and the clock shows how far through the night it is. Sailing off course (an uncalibrated COMPASS™, section 12) or slowly (boiler trouble, section 6.1) slows the ship, and the clock slows with it, while everything else (the sea, the creatures, the player) carries on at normal speed. So **dawn always comes on arrival**, never at 10 AM in the dark; a slow ship simply makes a longer night in real time. Progress never stops completely, so a voyage runs at most around a minute or two long, and the night's threats keep coming until dawn.
 - **Reading the time is time management.** The time is shown in the world, not on a HUD: a clock on the bridge, which the player has to walk to.
 - **The ship's bell** rings once every in-game hour, so the player keeps a rough sense of the time anywhere on the ship. (More often would get annoying at this pace.)
 
@@ -784,6 +784,8 @@ Whether to blend in any retro-style sound is still undecided.
 ### 18.4 In-Game UI
 
 All player-facing UI (gauges, the boiler dial, camera monitors, prompts) uses the same pixel look as the rest of the game, not a separate crisp high-resolution style.
+
+**Interaction prompts:** when the player faces something they can work on, the bottom of the screen reads "HOLD E TO CALIBRATE THE COMPASS" (or "TURN THE VALVE", "TIGHTEN THE LASHINGS"). The button named is whatever interact is bound to, on the device the player used last: E on a keyboard by default, X on an Xbox pad, □ on a PlayStation pad. While they hold it, a small progress bar fills under the prompt, and a working sound repeats (a click, a ratchet, a creak). Text uses an uppercase pixel font.
 
 ---
 

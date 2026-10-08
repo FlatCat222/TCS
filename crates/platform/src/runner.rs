@@ -14,6 +14,7 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
 use crate::input::{GamepadId, InputEvent, InputState, MouseButton};
+use crate::labels::GamepadStyle;
 
 /// Window settings. Loaded from config.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -165,6 +166,7 @@ pub fn run<A: PlatformApp>(
         window: None,
         input: InputState::default(),
         gilrs,
+        known_pads: Vec::new(),
         frame_interval,
         next_frame: Instant::now(),
         error: None,
@@ -185,6 +187,8 @@ struct Runner<A> {
     window: Option<Arc<Window>>,
     input: InputState,
     gilrs: Option<gilrs::Gilrs>,
+    /// Gamepads already announced with a `GamepadConnected` (and style).
+    known_pads: Vec<GamepadId>,
     frame_interval: Option<Duration>,
     next_frame: Instant,
     error: Option<PlatformError>,
@@ -210,8 +214,19 @@ impl<A: PlatformApp> Runner<A> {
         };
         // Collect first: `dispatch_input` needs `&mut self`.
         let mut events = Vec::new();
-        while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
-            let id = GamepadId(usize::from(id));
+        while let Some(gilrs::Event { id: pad, event, .. }) = gilrs.next_event() {
+            let id = GamepadId(usize::from(pad));
+            // Announce each pad once, with its button labels (pads already
+            // plugged in at startup may not send `Connected` first).
+            let disconnected = matches!(event, gilrs::EventType::Disconnected);
+            if disconnected {
+                self.known_pads.retain(|p| *p != id);
+            } else if !self.known_pads.contains(&id) {
+                self.known_pads.push(id);
+                let style = GamepadStyle::from_vendor(gilrs.gamepad(pad).vendor_id());
+                tracing::info!(name = gilrs.gamepad(pad).name(), ?style, "gamepad");
+                events.push(InputEvent::GamepadConnected { id, style });
+            }
             let translated = match event {
                 gilrs::EventType::ButtonPressed(button, _) => Some(InputEvent::GamepadButton {
                     id,
@@ -226,7 +241,7 @@ impl<A: PlatformApp> Runner<A> {
                 gilrs::EventType::AxisChanged(axis, value, _) => {
                     Some(InputEvent::GamepadAxis { id, axis, value })
                 }
-                gilrs::EventType::Connected => Some(InputEvent::GamepadConnected { id }),
+                gilrs::EventType::Connected => None, // announced above
                 gilrs::EventType::Disconnected => Some(InputEvent::GamepadDisconnected { id }),
                 _ => None,
             };

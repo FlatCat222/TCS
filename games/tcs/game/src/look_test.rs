@@ -391,7 +391,7 @@ fn camera_transform(c: &LookTestConfig) -> Transform {
 }
 
 /// Palette index of a `"rrggbb"` color, or 0 if it is not in the palette.
-fn palette_index(look: &Look, hex: &str) -> u8 {
+pub fn palette_index(look: &Look, hex: &str) -> u8 {
     let parse = |i: usize| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
     let rgb = [parse(0), parse(2), parse(4)];
     look.palette().iter().position(|&c| c == rgb).unwrap_or(0) as u8

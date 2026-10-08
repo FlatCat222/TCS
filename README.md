@@ -136,7 +136,7 @@ cargo run -p testbed                     # the engine testbed (no TCS code)
 
 Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel. You hear waves against the hull (more often and louder in rougher seas), the timbers creaking as the ship rolls, and your footsteps on deck and ladders (placeholder sounds, credited in `assets/sounds/CREDITS.md`).
 
-The voyage now runs from 8 PM to dawn (about 16 minutes): a clock on the bridge's back wall tells the time and the ship's bell rings every hour. Keep the ship on course and on time: calibrate the COMPASS™ in front of the wheel when its needle drifts off the forward mark, fix the boiler when you hear its warning hiss (the pressure gauge is beside the valve), and tighten the crates' lashings in the hold before rough seas break them. Hold **E** while facing each one. Mistakes make the ship arrive late; the inspector's Game window shows the voyage's progress and every system. There are no enemies yet, so the night is quiet for now.
+The voyage now runs from 8 PM to dawn (about 16 minutes): a clock on the bridge's back wall tells the time and the ship's bell rings every hour. Keep the ship on course and on time: calibrate the COMPASS™ in front of the wheel when its needle drifts off the forward mark, fix the boiler when you hear its warning hiss (the pressure gauge is beside the valve), and tighten the crates' lashings in the hold before rough seas break them. Hold **E** while facing each one (the screen says what it will do, and a bar fills while you hold; on a gamepad it names X or □). Mistakes slow the ship, and the clock slows with it: dawn always comes on arrival, the night just lasts longer; the inspector's Game window shows the voyage's progress and every system. There are no enemies yet, so the night is quiet for now.
 
 | Key | Action |
 |---|---|
@@ -149,6 +149,7 @@ The voyage now runs from 8 PM to dawn (about 16 minutes): a clock on the bridge'
 | **F2** | Switch render mode live: retro (the game's look), forward (plain full-resolution, for comparison), or soft (the CPU software renderer, which should look the same as retro) |
 | **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
 | **F3** | Overview camera (shows the player as a red box) |
+| **F4** | Start a boiler problem now, for testing (developer builds) |
 | **[** / **]** | Motion comfort down / up by 25% (scales view tilt, head bob, and stumbles) |
 
 Settings live in `config/`:
@@ -165,6 +166,8 @@ Settings live in `config/`:
 | `voyage.ron` | The night: voyage length, the clock, phases; the COMPASS™ drift, boiler problems, cargo lashings, how long each job takes |
 | `instruments.ron` | Where the bridge clock and boiler gauge are and how they look |
 | `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes |
+| `controls.ron` | The interact binding (a key and a gamepad button), until there is an options menu |
+| `ui.ron` | The on-screen prompt's wording and colors, and the progress bar |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.
 

@@ -4,6 +4,7 @@ mod audio;
 mod controls;
 mod instruments;
 mod look_test;
+mod prompt;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
@@ -25,6 +26,7 @@ use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
 use crate::controls::{Bob, Look, ViewConfig};
 use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
+use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig};
 
 /// Developer keys that switch the sea state: the first, second, and third
 /// state in `config/sea_states.ron` (Calm, Moderate, Storm).
@@ -59,6 +61,11 @@ struct Tcs {
     mouse_look: bool,
     /// The bridge clock, gauges, and crates as drawn (presentation only).
     instruments: Instruments,
+    /// The interact prompt and progress bar, and the binding it names.
+    prompt: Prompt,
+    interact: InteractBinding,
+    /// The device the player used last (the prompt names its button).
+    device: engine_platform::labels::InputDevice,
     /// The ship's sounds (presentation only).
     audio: ShipAudio,
     /// Showing the overview camera instead of the player's view.
@@ -78,6 +85,8 @@ impl Tcs {
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
         let instruments: InstrumentsConfig = ctx.load_config("instruments.ron")?;
+        let ui: UiConfig = ctx.load_config("ui.ron")?;
+        let controls: ControlsConfig = ctx.load_config("controls.ron")?;
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
         // The host picks the seed; a new one each run.
         let seed = std::time::SystemTime::now()
@@ -115,6 +124,9 @@ impl Tcs {
             overview: false,
             audio,
             instruments,
+            prompt: Prompt::new(ui, ctx.look()),
+            interact: InteractBinding::new(&controls),
+            device: Default::default(),
         })
     }
 
@@ -254,7 +266,14 @@ impl Game for Tcs {
             self.sent_comfort = view.comfort;
         }
         self.look.gamepad(input, &view, dt as f32);
-        let command = controls::player_command(input, self.look, &view, self.sim.ticks() + 1);
+        self.device = input.last_device();
+        let command = controls::player_command(
+            input,
+            self.look,
+            &view,
+            self.sim.ticks() + 1,
+            &self.interact,
+        );
         self.sim.push_command(Command::Player(command));
         self.sim.tick(dt);
         let status = self.sim.voyage_status();
@@ -312,6 +331,10 @@ impl Game for Tcs {
         };
         self.scene
             .extract(alpha, t, self.sim.sea(), camera, snapshot);
+        if !self.overview {
+            let button = self.interact.label(self.device);
+            self.prompt.draw(self.sim.player_work(0), button, snapshot);
+        }
     }
 
     fn audio(&mut self, snapshot: &mut AudioSnapshot) {

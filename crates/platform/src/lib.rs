@@ -7,6 +7,7 @@
 //! duplicated (DECISIONS.md D-019).
 
 pub mod input;
+pub mod labels;
 pub mod memory;
 pub mod paths;
 mod runner;
