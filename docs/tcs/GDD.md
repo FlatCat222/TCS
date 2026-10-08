@@ -19,7 +19,7 @@
 | 0.4 | Added the night sky: stars on clear nights that twinkle subtly, hidden by haze and storms; the sky is lighter at the horizon and darkest overhead. Weather now also sets sky haze and how many stars show. The sea is mostly dark, catching moonlight only on wave faces turned toward the moon. |
 | 0.5 | Fog is its own weather condition, independent of storms: a calm night can be foggy and a rough one clear. Added meteor showers: an occasional sky event on clear nights. The greybox confirmed the walking pace (bridge to boiler room is about 16 seconds at a walk). Noted hatch covers for later, so dropping through a hatch is not a free shortcut. |
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
-| 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: perfect play arrives at dawn, mistakes can make the night up to about a minute longer. Added pacing: a director that schedules threats by phase of the night, and chores (COMPASS™ calibration, cargo lashings) so the player has something to do about 90% of the voyage. The boiler stays minor: 2 or 3 problems per voyage. |
+| 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: perfect play arrives at dawn, mistakes can make the night up to about a minute longer. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
 
 ---
 
@@ -199,36 +199,6 @@ This is a working target, not a fixed rule. The length is a tunable value, to be
 
 Every delivery is the same length of night; difficulty never comes from making nights longer. **The only thing that lengthens a voyage is the player's own mistakes** (section 5.3): a ship that is off course or short of steam arrives late, by up to about a minute. A minute more in rough seas is a real cost.
 
-### 5.3 The Night Clock
-
-Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread over the voyage length: at 16 minutes, one in-game hour is about 96 seconds. Times and lengths are tunable.
-
-- **Arrival comes from progress, not the clock.** The ship covers the route as it sails. With no mistakes it arrives exactly at dawn. Sailing off course (an uncalibrated COMPASS™, section 12) or slowly (boiler trouble, section 6.1) slows progress, so the ship arrives after dawn. Progress never stops completely, so the delay stays around a minute at worst; the night's threats keep coming until arrival.
-- **Reading the time is time management.** The time is shown in the world, not on a HUD: a clock on the bridge, which the player has to walk to.
-- **The ship's bell** rings once every in-game hour, so the player keeps a rough sense of the time anywhere on the ship. (More often would get annoying at this pace.)
-
-### 5.4 Pacing: Something to Do
-
-The player should have something to do for about **90% of the voyage**. Threats (skeletons, Jerry, storms) are the peaks; between them, the ship needs looking after.
-
-**A director, not a script.** The night has phases that set how much happens:
-
-| In-game time | Phase | Feel |
-|---|---|---|
-| 8 to 10 PM | Dusk | Mostly chores; one easy threat |
-| 10 PM to 1 AM | Early night | Threats begin to overlap |
-| 1 to 4 AM | Witching hours | The peak |
-| 4 AM to arrival | Before dawn | One last push, then quieter |
-
-Within each phase, events are scheduled from the voyage's seed with minimum and maximum gaps, so every night is different but fair. The director deliberately lets some events coincide, to make decisions like *the boiler pressure is climbing, but a skeleton is on the hull: go below now, or deal with the skeleton first?*
-
-**Chores** are low-pressure tasks that can be put off, but not forever. They keep the player moving between the bridge, the boiler room, and the hold:
-
-- **COMPASS™ calibration** (bridge): the course slowly drifts; calibrating corrects it (section 12).
-- **Cargo lashings** (hold): rough seas loosen the straps; a loose crate can shift and break (section 6.5).
-
-Later chores, with the systems they belong to: relighting lanterns (with Jerry and the lighting pass), and pumping the bilge (with storms).
-
 ### 5.2 Endless Deliveries
 
 The game is a sequence of deliveries that never ends, like nights in FNaF that keep going and keep getting harder.
@@ -240,6 +210,37 @@ The game is a sequence of deliveries that never ends, like nights in FNaF that k
   1. **More dangerous routes:** worse weather, rougher seas, more hazardous waters.
   2. **An aging ship:** the same ship gets older each delivery, so systems break down more often.
   3. **More enemies:** more skeletons, and more frequent supernatural trouble.
+
+### 5.3 The Night Clock
+
+Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread over the voyage length: at 16 minutes, one in-game hour is about 96 seconds. Times and lengths are tunable.
+
+- **Arrival comes from progress, not the clock.** The ship covers the route as it sails. With no mistakes it arrives exactly at dawn. Sailing off course (an uncalibrated COMPASS™, section 12) or slowly (boiler trouble, section 6.1) slows progress, so the ship arrives after dawn. Progress never stops completely, so the delay stays around a minute at worst; the night's threats keep coming until arrival.
+- **Reading the time is time management.** The time is shown in the world, not on a HUD: a clock on the bridge, which the player has to walk to.
+- **The ship's bell** rings once every in-game hour, so the player keeps a rough sense of the time anywhere on the ship. (More often would get annoying at this pace.)
+
+### 5.4 Pacing: Something Is Always Happening
+
+The enemies are the heart of the night. **Threats (skeletons, Jerry, storms, and the creatures still to come) should keep the player busy for most of the voyage**, with only about **10% of the night quiet** (tunable: as little as 5% if 10% feels slow in testing). The game should never feel like it is handing out busywork to fill the time.
+
+**A director, not a script.** The night has phases that set how much happens:
+
+| In-game time | Phase | Feel |
+|---|---|---|
+| 8 to 10 PM | Dusk | Threats start; short quiet stretches |
+| 10 PM to 1 AM | Early night | Threats begin to overlap |
+| 1 to 4 AM | Witching hours | The peak |
+| 4 AM to arrival | Before dawn | One last push |
+
+Within each phase, events are scheduled from the voyage's seed with minimum and maximum gaps, so every night is different but fair. The director keeps the quiet time near its target and deliberately lets some events coincide, to make decisions like *the boiler pressure is climbing, but a skeleton is on the hull: go below now, or deal with the skeleton first?*
+
+**Chores are pressure, not filler.** They are small jobs that can be put off, but not forever. They matter because they compete with the threats for the player's time and pull the player across the ship, away from where the threat is:
+
+- **COMPASS™ calibration** (bridge): the course slowly drifts; calibrating corrects it (section 12).
+- **Cargo lashings** (hold): rough seas loosen the straps; a loose crate can shift and break (section 6.5).
+- **The boiler** (boiler room): 2 or 3 problems per voyage (section 6.1).
+
+Later chores, with the systems they belong to: relighting lanterns (with Jerry and the lighting pass), and pumping the bilge (with storms).
 
 ---
 
@@ -948,7 +949,7 @@ These are intentionally undecided and should be resolved during development.
 
 **Resolved in 0.6:** the Phase 1 greybox feel test: the palette and dither look intentional, walking and running on the tilting ship feel good, stumbles read as the character stumbling (not accidental physics), and shimmer on moving edges is not a problem; the sea never shows inside the ship; clouds will be blocky, with more depth in the middle.
 
-**Resolved in 0.7:** how the night clock works (dusk to dawn, read on the bridge, a bell each hour; arrival by progress, so only mistakes make a voyage late), how often the boiler acts up (2 or 3 times per voyage), and what fills the time between threats (the director and chores).
+**Resolved in 0.7:** how the night clock works (dusk to dawn, read on the bridge, a bell each hour; arrival by progress, so only mistakes make a voyage late), how often the boiler acts up (2 or 3 times per voyage), and the pacing (threats are the heart of the night, about 10% of it quiet; chores add pressure, never busywork).
 
 ---
 
