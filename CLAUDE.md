@@ -13,7 +13,7 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 ## Current Phase
 
-**Phase 2: render-soft, audio, physics as needed** (in progress, D-072; update this line as phases complete). Done: `render-soft`, the CPU software renderer, with automatic fallback, live switching, and safe mode (D-073). Next: audio (`kira`, CC0 placeholder sounds). The rapier physics upgrade is deferred until a system needs it. Phase 0 completed 2026-10-05. Phase 1 completed 2026-10-07 (D-071).
+**Phase 2: render-soft, audio, physics as needed** (in progress, D-072; update this line as phases complete). Done: `render-soft`, the CPU software renderer, with automatic fallback, live switching, and safe mode (D-073). Done: audio (`engine-audio`, `engine-audio-kira`, CC0 placeholder ship sounds, D-074). Next: Wayne listens to and tunes the sounds (`config/audio.ron`), then decides whether Phase 2 is complete. The rapier physics upgrade is deferred until a system needs it. Phase 0 completed 2026-10-05. Phase 1 completed 2026-10-07 (D-071).
 
 Phase 1 delivered: ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, the TCS greybox (sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer, the sea kept out of the hull), the testbed, sim snapshots, and players joining by command. All acceptance criteria are met: feel test passed (D-070), and all budgets measured (retro GPU about 1.9 ms of 4, main-thread CPU about 3 ms of 8, D-071). `docs/ARCHITECTURE.md` describes what exists.
 

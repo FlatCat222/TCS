@@ -9,6 +9,8 @@ members = [
     "crates/render-api",
     "crates/render-wgpu",
     "crates/render-soft",
+    "crates/audio",
+    "crates/audio-kira",
     "crates/presentation",
     "crates/inspector",
     "crates/app",
@@ -33,6 +35,8 @@ engine-assets = { path = "crates/assets" }
 engine-render-api = { path = "crates/render-api" }
 engine-render-wgpu = { path = "crates/render-wgpu" }
 engine-render-soft = { path = "crates/render-soft" }
+engine-audio = { path = "crates/audio" }
+engine-audio-kira = { path = "crates/audio-kira" }
 engine-presentation = { path = "crates/presentation" }
 engine-inspector = { path = "crates/inspector" }
 engine-app = { path = "crates/app" }
@@ -42,6 +46,8 @@ anyhow = "1"
 # Reflection (D-025, D-027). Exact pin: upgraded on purpose with each Bevy release.
 bevy_reflect = { version = "=0.19.1", default-features = false, features = ["std", "glam"] }
 bytemuck = { version = "1", features = ["derive"] }
+# FLAC decoding for sounds (D-074).
+claxon = "0.4"
 # Developer inspector only (D-056). Versions must match wgpu and winit exactly.
 # No default fonts or clipboard: their licenses are not on our list (D-058).
 egui = { version = "0.36", default-features = false }
@@ -49,6 +55,11 @@ egui-wgpu = { version = "0.36", default-features = false }
 egui-winit = { version = "0.36", default-features = false, features = ["wayland", "x11"] }
 gilrs = "0.11"
 glam = { version = "0.32", features = ["serde"] }
+# Audio output (D-074): only the cpal backend; its built-in decoders use
+# symphonia (MPL-2.0), so sounds are decoded by lewton and claxon instead.
+kira = { version = "0.12", default-features = false, features = ["cpal"] }
+# Ogg Vorbis decoding for sounds (D-074).
+lewton = "0.10"
 # Process working set for the memory panel (D-059).
 memory-stats = "1"
 postcard = { version = "1", default-features = false, features = ["use-std"] }

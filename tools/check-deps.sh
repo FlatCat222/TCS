@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Enforces the dependency rules from CLAUDE.md and ENGINE_HANDOFF.md section 4:
-#   - core, ecs, scene, assets, render-api, render-soft, and tcs-sim have no GPU, windowing,
+#   - core, ecs, scene, assets, render-api, render-soft, audio, and tcs-sim have no GPU, windowing, audio-device,
 #     or platform dependencies (direct or transitive).
 #   - tcs-sim depends on no engine crate except engine-core, engine-ecs, and
 #     engine-scene (D-062).
@@ -10,11 +10,12 @@
 set -euo pipefail
 
 # Crates (by name) that bring in GPU, windowing, input, or platform code.
-PLATFORM_DEPS='^(winit|wgpu|wgpu-.*|naga|gilrs|gilrs-core|egui|egui-.*|eframe|glow|glutin|ash|metal|objc2|raw-window-handle|sdl2|engine-platform|engine-render-wgpu|engine-presentation|engine-inspector|engine-app)$'
+PLATFORM_DEPS='^(winit|kira|cpal|alsa|alsa-sys|wgpu|wgpu-.*|naga|gilrs|gilrs-core|egui|egui-.*|eframe|glow|glutin|ash|metal|objc2|raw-window-handle|sdl2|engine-platform|engine-render-wgpu|engine-presentation|engine-inspector|engine-app)$'
 
-PURE_CRATES=(engine-core engine-ecs engine-scene engine-assets engine-render-api engine-render-soft tcs-sim)
+PURE_CRATES=(engine-core engine-ecs engine-scene engine-assets engine-render-api engine-render-soft engine-audio tcs-sim)
 ENGINE_CRATES=(engine-core engine-platform engine-ecs engine-scene engine-assets
-    engine-render-api engine-render-wgpu engine-render-soft engine-presentation engine-inspector engine-app)
+    engine-render-api engine-render-wgpu engine-render-soft engine-audio engine-audio-kira
+    engine-presentation engine-inspector engine-app)
 
 failed=0
 

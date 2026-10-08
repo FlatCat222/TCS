@@ -11,6 +11,8 @@ inspector = ["dep:engine-inspector", "engine-platform/raw-events"]
 
 [dependencies]
 engine-assets.workspace = true
+engine-audio.workspace = true
+engine-audio-kira.workspace = true
 engine-core.workspace = true
 engine-ecs.workspace = true
 engine-inspector = { workspace = true, optional = true }

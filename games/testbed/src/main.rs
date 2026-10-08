@@ -240,6 +240,7 @@ fn main() -> anyhow::Result<()> {
         title: "Engine Testbed",
         version: env!("CARGO_PKG_VERSION"),
         config_dir: "games/testbed/config",
+        assets_dir: "games/testbed/assets",
     };
     engine_app::run(info, Testbed::new)?;
     Ok(())
