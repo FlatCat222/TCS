@@ -14,6 +14,7 @@ use engine_core::Handle;
 use engine_core::math::Vec3;
 use serde::{Deserialize, Serialize};
 use tcs_sim::VoyageStatus;
+use tcs_sim::interact::{Job, PlayerWork};
 use tcs_sim::ship::ShipMotion;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -159,6 +160,12 @@ pub struct VoyageSoundsConfig {
     pub tighten: Cue,
     /// A loose crate breaking.
     pub crate_break: Cue,
+    /// While holding interact on a job: one of these repeats every
+    /// `working_every_seconds` (a click, a ratchet, a creak).
+    pub working_calibrate: Cue,
+    pub working_valve: Cue,
+    pub working_tighten: Cue,
+    pub working_every_seconds: f32,
 }
 
 /// The loaded sound for each voyage cue.
@@ -171,6 +178,9 @@ struct VoyageCues {
     fix: Option<Handle<Sound>>,
     tighten: Option<Handle<Sound>>,
     crate_break: Option<Handle<Sound>>,
+    working_calibrate: Option<Handle<Sound>>,
+    working_valve: Option<Handle<Sound>>,
+    working_tighten: Option<Handle<Sound>>,
 }
 
 /// What the ship sounds react to after one sim tick.
@@ -188,6 +198,8 @@ pub struct ShipSounds<'a> {
     /// The voyage after this tick, and the boiler's normal pressure.
     pub voyage: VoyageStatus,
     pub normal_pressure: f32,
+    /// The job the player faces, if any (working sounds while held).
+    pub work: Option<PlayerWork>,
 }
 
 pub struct ShipAudio {
@@ -211,6 +223,8 @@ pub struct ShipAudio {
     previous: Option<VoyageStatus>,
     /// Seconds until the next boiler warning hiss.
     warning_in: f32,
+    /// Seconds until the next working sound.
+    working_in: f32,
     /// Sounds started so far, for the inspector.
     played: u64,
     /// Sounds started since the last frame.
@@ -255,6 +269,9 @@ impl ShipAudio {
             fix: one(&v.fix),
             tighten: one(&v.tighten),
             crate_break: one(&v.crate_break),
+            working_calibrate: one(&v.working_calibrate),
+            working_valve: one(&v.working_valve),
+            working_tighten: one(&v.working_tighten),
         };
         if assets_dir.is_none() {
             tracing::warn!("no assets folder found: the ship is silent");
@@ -282,6 +299,7 @@ impl ShipAudio {
             cues,
             previous: None,
             warning_in: 0.0,
+            working_in: 0.0,
             pending: Vec::new(),
         }
     }
@@ -301,6 +319,7 @@ impl ShipAudio {
         self.creaks(&now.motion, dt);
         self.footsteps(now, dt);
         self.voyage(now, dt);
+        self.working(now.work, dt);
     }
 
     /// The voyage's sounds, from what changed since last tick: the bell on
@@ -345,6 +364,27 @@ impl ShipAudio {
         if v.crates_intact < before.crates_intact {
             self.cue(self.cues.crate_break, &c.crate_break, c.crate_break.volume);
         }
+    }
+
+    /// While the player holds interact on a job, its working sound repeats
+    /// (the first one right away).
+    fn working(&mut self, work: Option<PlayerWork>, dt: f32) {
+        let Some(work) = work.filter(|w| w.holding) else {
+            self.working_in = 0.0;
+            return;
+        };
+        self.working_in -= dt;
+        if self.working_in > 0.0 {
+            return;
+        }
+        let c = &self.config.voyage;
+        self.working_in = c.working_every_seconds.max(0.05);
+        let (sound, cue) = match work.job {
+            Job::Calibrate => (self.cues.working_calibrate, c.working_calibrate.clone()),
+            Job::TurnValve => (self.cues.working_valve, c.working_valve.clone()),
+            Job::Tighten => (self.cues.working_tighten, c.working_tighten.clone()),
+        };
+        self.cue(sound, &cue, cue.volume);
     }
 
     fn cue(&mut self, sound: Option<Handle<Sound>>, cue: &Cue, volume: f32) {
@@ -515,6 +555,7 @@ mod tests {
             run_speed: 5.5,
             voyage: VoyageStatus::default(),
             normal_pressure: 0.5,
+            work: None,
         }
     }
 
@@ -612,6 +653,33 @@ mod tests {
             a.tick(&now, 0.1);
         }
         assert_eq!(count(&mut a), 0, "quiet once fixed");
+    }
+
+    #[test]
+    fn holding_a_job_repeats_its_working_sound() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        let work = PlayerWork {
+            job: Job::TurnValve,
+            target: engine_ecs::Entity::from_raw(1, 0),
+            holding: true,
+            fraction: 0.5,
+        };
+        now.work = Some(PlayerWork {
+            holding: false,
+            ..work
+        });
+        a.tick(&now, 0.05);
+        assert_eq!(count(&mut a), 0, "facing but not holding");
+        now.work = Some(work);
+        let mut sounds = 0;
+        for _ in 0..20 {
+            a.tick(&now, 0.05); // one second of holding
+            sounds += count(&mut a);
+        }
+        // At 0, 0.35, and 0.7 s.
+        assert_eq!(sounds, 3);
     }
 
     #[test]

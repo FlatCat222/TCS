@@ -33,6 +33,11 @@ const SEA_STATE_KEYS: [KeyCode; 3] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode:
 /// Developer key: switch between the player's view and the overview camera.
 const OVERVIEW_KEY: KeyCode = KeyCode::F3;
 
+/// Developer key: start a boiler problem now, to test it without waiting
+/// for the director (developer builds only).
+#[cfg(feature = "dev-tools")]
+const BOILER_PROBLEM_KEY: KeyCode = KeyCode::F4;
+
 /// Keys that step the comfort setting down and up, and by how much (until
 /// an options menu exists).
 const COMFORT_DOWN_KEY: KeyCode = KeyCode::BracketLeft;
@@ -209,6 +214,7 @@ impl Tcs {
             run_speed: config.1,
             voyage: sim.voyage_status(),
             normal_pressure: sim.voyage_config().boiler.normal_pressure,
+            work: sim.player_work(0),
         };
         self.audio.tick(&now, dt);
     }
@@ -270,6 +276,10 @@ impl Game for Tcs {
                 pressed: true,
                 repeat: false,
             } => {
+                #[cfg(feature = "dev-tools")]
+                if code == BOILER_PROBLEM_KEY {
+                    self.sim.push_command(Command::StartBoilerProblem);
+                }
                 if code == OVERVIEW_KEY {
                     self.overview = !self.overview;
                     self.scene.show_body(self.overview);

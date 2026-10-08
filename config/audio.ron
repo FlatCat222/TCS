@@ -49,16 +49,23 @@
         // While the boiler has a problem, a hiss every few seconds, from
         // `volume` at the start to `warning_loudest` near the red line: you
         // hear it anywhere on the ship.
-        boiler_warning: (file: "sounds/steam.wav", volume: 0.12, rate: (1.15, 1.3)),
-        warning_loudest: 0.55,
+        boiler_warning: (file: "sounds/steam.wav", volume: 0.3, rate: (1.15, 1.3)),
+        warning_loudest: 0.8,
         warning_every_seconds: 6.0,
         // The safety valve venting at the red line.
         vent: (file: "sounds/steam.wav", volume: 0.9, rate: (0.7, 0.75)),
         // Jobs done.
-        calibrate: (file: "sounds/calibrate.ogg", volume: 0.4, rate: (0.95, 1.05)),
-        fix: (file: "sounds/valve.ogg", volume: 0.5, rate: (0.9, 1.0)),
-        tighten: (file: "sounds/tighten.ogg", volume: 0.35, rate: (0.95, 1.05)),
+        calibrate: (file: "sounds/calibrate.ogg", volume: 0.8, rate: (0.95, 1.05)),
+        fix: (file: "sounds/valve.ogg", volume: 0.9, rate: (0.9, 1.0)),
+        tighten: (file: "sounds/tighten.ogg", volume: 0.75, rate: (0.95, 1.05)),
         // A loose crate breaking.
         crate_break: (file: "sounds/break.ogg", volume: 0.7, rate: (0.8, 0.9)),
+        // While holding interact on a job, a quieter, quicker sound repeats:
+        // a click at the COMPASS(TM), a ratchet at the valve, a creak at the
+        // lashings.
+        working_calibrate: (file: "sounds/calibrate.ogg", volume: 0.25, rate: (1.6, 1.8)),
+        working_valve: (file: "sounds/valve.ogg", volume: 0.3, rate: (1.4, 1.6)),
+        working_tighten: (file: "sounds/tighten.ogg", volume: 0.25, rate: (1.5, 1.7)),
+        working_every_seconds: 0.35,
     ),
 )
