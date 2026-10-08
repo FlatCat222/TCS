@@ -112,7 +112,24 @@ fn software_and_wgpu_retro_frames_match() {
                 time: 12.3,
             }),
         }),
+        ui: Default::default(),
     };
+    // A prompt and a progress bar, like the game draws (D-077).
+    let mut snapshot = snapshot;
+    let white = look.ramps()[ramp("bone") as usize].colors[0];
+    snapshot.ui.text(
+        engine_render_api::Anchor::BottomCenter,
+        (0, -14),
+        white,
+        Some(0),
+        format_args!("HOLD E TO CALIBRATE THE COMPASS™"),
+    );
+    snapshot.ui.rect(
+        engine_render_api::Anchor::BottomCenter,
+        (0, -6),
+        (60, 4),
+        white,
+    );
 
     let mut soft = SoftRenderer::new(&look, SIZE);
     soft.render(&snapshot, &meshes).unwrap();
@@ -133,6 +150,17 @@ fn software_and_wgpu_retro_frames_match() {
     );
     let star_color = look.ramps()[ramp("stars") as usize].colors[0];
     assert!(seen[usize::from(star_color)], "no bright stars drawn");
+    // The UI is drawn by the same CPU code on both: every UI pixel matches
+    // exactly (the bottom 24 rows hold the prompt and bar).
+    let ui_rows = (SIZE.1 - 24) as usize * SIZE.0 as usize..;
+    let ui_differing = gpu_pixels[ui_rows.clone()]
+        .iter()
+        .zip(&cpu_pixels[ui_rows.clone()])
+        .zip(engine_render_api::ui::draw_mask(&snapshot.ui, SIZE)[ui_rows].iter())
+        .filter(|((a, b), ui)| **ui && a != b)
+        .count();
+    assert_eq!(ui_differing, 0, "UI pixels differ between renderers");
+    assert!(seen[usize::from(white)], "the UI was drawn");
     let differing = gpu_pixels
         .iter()
         .zip(cpu_pixels)

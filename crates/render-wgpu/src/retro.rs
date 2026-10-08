@@ -14,6 +14,7 @@ use crate::common::{
 };
 use crate::mesh_cache::MeshCache;
 use crate::sky::SkyPass;
+use crate::ui::UiPass;
 use crate::water::WaterPass;
 
 const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16;
@@ -37,6 +38,7 @@ pub(crate) struct RetroPath {
     depth: DepthTarget,
     water: WaterPass,
     sky: SkyPass,
+    ui: UiPass,
 }
 
 impl RetroPath {
@@ -95,6 +97,7 @@ impl RetroPath {
             pipeline,
             water: WaterPass::new(gpu, &water_shader, &frame_layout, INDEX_FORMAT, water),
             sky: SkyPass::new(gpu, &frame_layout, DEPTH_FORMAT),
+            ui: UiPass::new(gpu),
             frame_layout,
             frame_uniform,
             frame_bind_group,
@@ -212,6 +215,9 @@ impl RetroPath {
                 self.water.draw(&mut pass);
             }
         }
+        // In-game UI over the scene (D-077).
+        self.ui
+            .draw(gpu, &mut encoder, &self.frame_view, self.size, &snapshot.ui);
         gpu.queue.submit([encoder.finish()]);
     }
 

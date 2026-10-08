@@ -120,6 +120,7 @@ fn main() {
                     time: t,
                 }),
             }),
+            ui: Default::default(),
         };
         snapshot.draws.clear();
         snapshot.draws.push(DrawItem {

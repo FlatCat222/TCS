@@ -367,6 +367,8 @@ impl Renderer for SoftRenderer {
             let start = (band.y0 * self.size.0) as usize;
             self.frame[start..start + band.color.len()].copy_from_slice(&band.color);
         }
+        // In-game UI over the scene (D-077).
+        engine_render_api::ui::draw(&snapshot.ui, &mut self.frame, self.size);
         Ok(())
     }
 }

@@ -120,12 +120,15 @@ pub struct RenderSnapshot {
     pub water: Option<crate::Water>,
     /// The sky, if any (otherwise uncovered pixels show `clear_color`).
     pub sky: Option<crate::Sky>,
+    /// In-game UI drawn over the scene at the internal resolution (D-077).
+    pub ui: crate::UiLayer,
 }
 
 impl RenderSnapshot {
     /// Empties the per-frame lists, keeping their capacity.
     pub fn clear(&mut self) {
         self.draws.clear();
+        self.ui.clear();
     }
 }
 
