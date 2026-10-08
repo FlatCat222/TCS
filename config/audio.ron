@@ -24,16 +24,21 @@
         rate: (0.8, 1.15),
         min_gap_seconds: 1.5,
     ),
-    // Footsteps: on deck, one per head-bob step (view.ron bob_stride);
+    // Footsteps: on deck, one per step length walked;
     // on ladders, one per rung climbed.
     footsteps: (
         files: ["sounds/step_01.ogg", "sounds/step_02.ogg", "sounds/step_03.ogg", "sounds/step_04.ogg", "sounds/step_05.ogg"],
-        walk_volume: 0.4,
-        run_volume: 0.6,
-        // Faster than this (m/s) counts as running (walk is 3.0, run 5.5).
-        run_above_speed: 4.0,
+        // Meters walked per footstep at walking and at running speed (player.ron
+        // walk_speed and run_speed); in between, it blends. Longer steps are a
+        // slower rhythm: 0.83 m at 3 m/s is about 3.6 steps a second, 0.94 m
+        // at 5.5 m/s about 5.9.
+        walk_step: 0.83,
+        run_step: 0.94,
+        // Volume at walking and at running speed (blended in between).
+        walk_volume: 0.2,
+        run_volume: 0.3,
         ladder_rung: 0.4,
-        ladder_volume: 0.3,
+        ladder_volume: 0.18,
         rate: (0.92, 1.08),
     ),
 )

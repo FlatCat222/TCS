@@ -62,15 +62,18 @@ pub struct CreaksConfig {
     pub min_gap_seconds: f32,
 }
 
-/// Footsteps on the deck (in step with the head bob) and on ladders.
+/// Footsteps on the deck (one per step length walked) and on ladders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FootstepsConfig {
     pub files: Vec<String>,
+    /// Meters walked per footstep at walking speed and at running speed;
+    /// in between, it blends. Longer steps are a slower rhythm.
+    pub walk_step: f32,
+    pub run_step: f32,
+    /// Volume at walking and at running speed (blended in between).
     pub walk_volume: f32,
     pub run_volume: f32,
-    /// Faster than this (m/s) counts as running.
-    pub run_above_speed: f32,
     /// Meters climbed per ladder step sound.
     pub ladder_rung: f32,
     pub ladder_volume: f32,
@@ -104,11 +107,12 @@ impl Default for FootstepsConfig {
     fn default() -> Self {
         Self {
             files: Vec::new(),
-            walk_volume: 0.4,
-            run_volume: 0.6,
-            run_above_speed: 4.0,
+            walk_step: 0.83,
+            run_step: 0.94,
+            walk_volume: 0.2,
+            run_volume: 0.3,
             ladder_rung: 0.4,
-            ladder_volume: 0.3,
+            ladder_volume: 0.18,
             rate: (0.92, 1.08),
         }
     }
@@ -121,8 +125,11 @@ pub struct ShipSounds<'a> {
     /// Ship-space velocity of the player, m/s.
     pub velocity: Vec3,
     pub on_ladder: bool,
-    /// The head bob crossed a step this tick (a foot touched the deck).
-    pub stepped: bool,
+    /// Standing on something (not falling).
+    pub grounded: bool,
+    /// The player's walking and running speeds (m/s), from the sim.
+    pub walk_speed: f32,
+    pub run_speed: f32,
 }
 
 pub struct ShipAudio {
@@ -136,6 +143,8 @@ pub struct ShipAudio {
     next_wave: f32,
     since_creak: f32,
     previous_rates: Option<(f32, f32)>,
+    /// Meters walked since the last footstep on deck.
+    walked: f32,
     /// Meters climbed since the last ladder step.
     climbed: f32,
     last_step: usize,
@@ -188,6 +197,7 @@ impl ShipAudio {
             since_creak: 0.0,
             previous_rates: None,
             climbed: 0.0,
+            walked: 0.0,
             last_step: 0,
             played: 0,
             pending: Vec::new(),
@@ -274,15 +284,24 @@ impl ShipAudio {
             c.ladder_volume
         } else {
             self.climbed = 0.0;
-            if !now.stepped {
+            let speed = (now.velocity.x * now.velocity.x + now.velocity.z * now.velocity.z).sqrt();
+            if !now.grounded || speed < 0.1 {
+                // Standing or falling: the next step comes half a step after
+                // moving again.
+                self.walked = c.walk_step * 0.5;
                 return;
             }
-            let speed = (now.velocity.x * now.velocity.x + now.velocity.z * now.velocity.z).sqrt();
-            if speed > c.run_above_speed {
-                c.run_volume
-            } else {
-                c.walk_volume
+            // 0 at walking speed, 1 at running speed.
+            let run = ((speed - now.walk_speed) / (now.run_speed - now.walk_speed).max(0.01))
+                .clamp(0.0, 1.0);
+            let step = (c.walk_step + (c.run_step - c.walk_step) * run).max(0.05);
+            self.walked += speed * dt;
+            if self.walked < step {
+                return;
             }
+            // Keep the overshoot, so steps follow distance, not ticks.
+            self.walked -= step;
+            c.walk_volume + (c.run_volume - c.walk_volume) * run
         };
         let speed = self.rng.range(c.rate);
         if self.steps.is_empty() {
@@ -357,7 +376,9 @@ mod tests {
             motion: ShipMotion::default(),
             velocity: Vec3::ZERO,
             on_ladder: false,
-            stepped: false,
+            grounded: true,
+            walk_speed: 3.0,
+            run_speed: 5.5,
         }
     }
 
@@ -391,15 +412,36 @@ mod tests {
         assert!(waves_in("Storm") > waves_in("Calm") * 2);
     }
 
-    #[test]
-    fn a_step_on_deck_and_rungs_on_a_ladder_make_footsteps() {
+    /// Footsteps per second when moving at `speed` for 10 seconds at `hz`.
+    fn steps_per_second(speed: f32, hz: f32) -> f32 {
         let mut a = audio();
         let mut now = calm_deck();
         now.sea_state = "none"; // no wave sounds in this test
-        now.stepped = true;
-        now.velocity = Vec3::new(3.0, 0.0, 0.0);
-        a.tick(&now, 1.0 / 60.0);
-        assert_eq!(count(&mut a), 1);
+        now.velocity = Vec3::new(speed, 0.0, 0.0);
+        let mut steps = 0;
+        for _ in 0..(10.0 * hz) as usize {
+            a.tick(&now, 1.0 / hz);
+            steps += count(&mut a);
+        }
+        steps as f32 / 10.0
+    }
+
+    #[test]
+    fn walking_and_running_step_at_their_own_rhythm() {
+        // 3 m/s over 0.83 m steps: about 3.6 per second (was 4, a trot);
+        // 5.5 m/s over 0.94 m: about 5.9 (was 7.3).
+        for hz in [30.0, 60.0] {
+            let walk = steps_per_second(3.0, hz);
+            let run = steps_per_second(5.5, hz);
+            assert!((3.5..=3.7).contains(&walk), "walk {walk}/s at {hz} Hz");
+            assert!((5.7..=5.95).contains(&run), "run {run}/s at {hz} Hz");
+        }
+        assert_eq!(steps_per_second(0.0, 60.0), 0.0, "standing is silent");
+    }
+
+    #[test]
+    fn rungs_on_a_ladder_make_footsteps() {
+        let mut a = audio();
         // Two meters up a ladder: five rungs at 0.4 m.
         let mut climb = calm_deck();
         climb.sea_state = "none";

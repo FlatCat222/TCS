@@ -180,12 +180,22 @@ impl Tcs {
             .player(0)
             .and_then(|p| world.get::<PlayerState>(p).map(|s| *s))
             .unwrap_or_default();
+        let config = sim
+            .player(0)
+            .and_then(|p| {
+                world
+                    .get::<PlayerConfig>(p)
+                    .map(|c| (c.walk_speed, c.run_speed))
+            })
+            .unwrap_or((3.0, 5.5));
         let now = ShipSounds {
             sea_state: &sim.sea().name,
             motion,
             velocity: state.velocity,
             on_ladder: state.on_ladder,
-            stepped: self.bob.stepped(),
+            grounded: state.grounded,
+            walk_speed: config.0,
+            run_speed: config.1,
         };
         self.audio.tick(&now, dt);
     }
