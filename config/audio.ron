@@ -41,4 +41,24 @@
         ladder_volume: 0.18,
         rate: (0.92, 1.08),
     ),
+    // The voyage (D-076). A cue is a file, a volume, and a playback-speed
+    // range (picked between the two for variety).
+    voyage: (
+        // The ship's bell, once every in-game hour.
+        bell: (file: "sounds/bell.ogg", volume: 0.6, rate: (0.97, 1.0)),
+        // While the boiler has a problem, a hiss every few seconds, from
+        // `volume` at the start to `warning_loudest` near the red line: you
+        // hear it anywhere on the ship.
+        boiler_warning: (file: "sounds/steam.wav", volume: 0.12, rate: (1.15, 1.3)),
+        warning_loudest: 0.55,
+        warning_every_seconds: 6.0,
+        // The safety valve venting at the red line.
+        vent: (file: "sounds/steam.wav", volume: 0.9, rate: (0.7, 0.75)),
+        // Jobs done.
+        calibrate: (file: "sounds/calibrate.ogg", volume: 0.4, rate: (0.95, 1.05)),
+        fix: (file: "sounds/valve.ogg", volume: 0.5, rate: (0.9, 1.0)),
+        tighten: (file: "sounds/tighten.ogg", volume: 0.35, rate: (0.95, 1.05)),
+        // A loose crate breaking.
+        crate_break: (file: "sounds/break.ogg", volume: 0.7, rate: (0.8, 0.9)),
+    ),
 )

@@ -13,6 +13,7 @@ use engine_audio::{AudioSnapshot, Sound, SoundEvent};
 use engine_core::Handle;
 use engine_core::math::Vec3;
 use serde::{Deserialize, Serialize};
+use tcs_sim::VoyageStatus;
 use tcs_sim::ship::ShipMotion;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -21,6 +22,7 @@ pub struct AudioConfig {
     pub waves: WavesConfig,
     pub creaks: CreaksConfig,
     pub footsteps: FootstepsConfig,
+    pub voyage: VoyageSoundsConfig,
 }
 
 /// Waves breaking against the hull, more often and louder in rough seas.
@@ -118,6 +120,59 @@ impl Default for FootstepsConfig {
     }
 }
 
+/// One sound for one moment: a file, its volume, and a playback-speed range.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cue {
+    pub file: String,
+    pub volume: f32,
+    pub rate: (f32, f32),
+}
+
+impl Default for Cue {
+    fn default() -> Self {
+        Self {
+            file: String::new(),
+            volume: 0.5,
+            rate: (1.0, 1.0),
+        }
+    }
+}
+
+/// The voyage's sounds (D-076): the hourly bell, the boiler, and the jobs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VoyageSoundsConfig {
+    /// The ship's bell, once every in-game hour (GDD 5.3).
+    pub bell: Cue,
+    /// A hiss that repeats while the boiler has a problem, so the player
+    /// hears it anywhere on the ship. Its `volume` is at the start of the
+    /// problem; it grows to `warning_loudest` at the red line.
+    pub boiler_warning: Cue,
+    pub warning_loudest: f32,
+    pub warning_every_seconds: f32,
+    /// The safety valve venting at the red line.
+    pub vent: Cue,
+    /// Jobs done.
+    pub calibrate: Cue,
+    pub fix: Cue,
+    pub tighten: Cue,
+    /// A loose crate breaking.
+    pub crate_break: Cue,
+}
+
+/// The loaded sound for each voyage cue.
+#[derive(Default)]
+struct VoyageCues {
+    bell: Option<Handle<Sound>>,
+    warning: Option<Handle<Sound>>,
+    vent: Option<Handle<Sound>>,
+    calibrate: Option<Handle<Sound>>,
+    fix: Option<Handle<Sound>>,
+    tighten: Option<Handle<Sound>>,
+    crate_break: Option<Handle<Sound>>,
+}
+
 /// What the ship sounds react to after one sim tick.
 pub struct ShipSounds<'a> {
     pub sea_state: &'a str,
@@ -130,6 +185,9 @@ pub struct ShipSounds<'a> {
     /// The player's walking and running speeds (m/s), from the sim.
     pub walk_speed: f32,
     pub run_speed: f32,
+    /// The voyage after this tick, and the boiler's normal pressure.
+    pub voyage: VoyageStatus,
+    pub normal_pressure: f32,
 }
 
 pub struct ShipAudio {
@@ -148,6 +206,11 @@ pub struct ShipAudio {
     /// Meters climbed since the last ladder step.
     climbed: f32,
     last_step: usize,
+    cues: VoyageCues,
+    /// The voyage last tick (bell, jobs done, breaks are changes).
+    previous: Option<VoyageStatus>,
+    /// Seconds until the next boiler warning hiss.
+    warning_in: f32,
     /// Sounds started so far, for the inspector.
     played: u64,
     /// Sounds started since the last frame.
@@ -177,6 +240,22 @@ impl ShipAudio {
         let waves = load(&config.waves.files);
         let creaks = load(&config.creaks.files);
         let steps = load(&config.footsteps.files);
+        let mut one = |cue: &Cue| -> Option<Handle<Sound>> {
+            if cue.file.is_empty() {
+                return None;
+            }
+            load(std::slice::from_ref(&cue.file)).into_iter().next()
+        };
+        let v = &config.voyage;
+        let cues = VoyageCues {
+            bell: one(&v.bell),
+            warning: one(&v.boiler_warning),
+            vent: one(&v.vent),
+            calibrate: one(&v.calibrate),
+            fix: one(&v.fix),
+            tighten: one(&v.tighten),
+            crate_break: one(&v.crate_break),
+        };
         if assets_dir.is_none() {
             tracing::warn!("no assets folder found: the ship is silent");
         }
@@ -200,6 +279,9 @@ impl ShipAudio {
             walked: 0.0,
             last_step: 0,
             played: 0,
+            cues,
+            previous: None,
+            warning_in: 0.0,
             pending: Vec::new(),
         }
     }
@@ -218,6 +300,58 @@ impl ShipAudio {
         self.waves(now.sea_state, dt);
         self.creaks(&now.motion, dt);
         self.footsteps(now, dt);
+        self.voyage(now, dt);
+    }
+
+    /// The voyage's sounds, from what changed since last tick: the bell on
+    /// the hour, the boiler (a warning while in trouble, the vent, the fix),
+    /// and jobs done (D-076).
+    fn voyage(&mut self, now: &ShipSounds<'_>, dt: f32) {
+        let v = now.voyage;
+        let Some(before) = self.previous.replace(v) else {
+            return;
+        };
+        let c = self.config.voyage.clone();
+        if v.hours_since_dusk.floor() > before.hours_since_dusk.floor() {
+            self.cue(self.cues.bell, &c.bell, c.bell.volume);
+        }
+        if v.boiler_fault {
+            self.warning_in -= dt;
+            if self.warning_in <= 0.0 {
+                self.warning_in = c.warning_every_seconds.max(0.5);
+                // Louder as the pressure climbs toward the red line.
+                let normal = now.normal_pressure;
+                let t = ((v.boiler_pressure - normal) / (1.0 - normal).max(0.01)).clamp(0.0, 1.0);
+                let volume =
+                    c.boiler_warning.volume + (c.warning_loudest - c.boiler_warning.volume) * t;
+                self.cue(self.cues.warning, &c.boiler_warning, volume);
+            }
+        } else {
+            // The first hiss comes as soon as a problem starts.
+            self.warning_in = 0.0;
+        }
+        if v.boiler_vents > before.boiler_vents {
+            self.cue(self.cues.vent, &c.vent, c.vent.volume);
+        } else if before.boiler_fault && !v.boiler_fault {
+            self.cue(self.cues.fix, &c.fix, c.fix.volume);
+        }
+        // Calibrating resets the error at once (drift only creeps).
+        if v.compass_error_degrees.abs() + 0.05 < before.compass_error_degrees.abs() {
+            self.cue(self.cues.calibrate, &c.calibrate, c.calibrate.volume);
+        }
+        if v.lashing_total > before.lashing_total + 0.01 {
+            self.cue(self.cues.tighten, &c.tighten, c.tighten.volume);
+        }
+        if v.crates_intact < before.crates_intact {
+            self.cue(self.cues.crate_break, &c.crate_break, c.crate_break.volume);
+        }
+    }
+
+    fn cue(&mut self, sound: Option<Handle<Sound>>, cue: &Cue, volume: f32) {
+        if let Some(sound) = sound {
+            let rate = self.rng.range(cue.rate);
+            self.play(sound, volume, rate);
+        }
     }
 
     /// Moves this frame's sounds into `snapshot`.
@@ -379,6 +513,8 @@ mod tests {
             grounded: true,
             walk_speed: 3.0,
             run_speed: 5.5,
+            voyage: VoyageStatus::default(),
+            normal_pressure: 0.5,
         }
     }
 
@@ -437,6 +573,69 @@ mod tests {
             assert!((5.7..=5.95).contains(&run), "run {run}/s at {hz} Hz");
         }
         assert_eq!(steps_per_second(0.0, 60.0), 0.0, "standing is silent");
+    }
+
+    #[test]
+    fn the_bell_rings_once_per_hour() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        let mut bells = 0;
+        // Ten in-game hours, in steps of a tenth of an hour.
+        for step in 0..=100 {
+            now.voyage.hours_since_dusk = f64::from(step) * 0.1;
+            a.tick(&now, 0.1);
+            bells += count(&mut a);
+        }
+        assert_eq!(bells, 10);
+    }
+
+    #[test]
+    fn a_boiler_problem_hisses_until_fixed() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        a.tick(&now, 0.1);
+        now.voyage.boiler_fault = true;
+        now.voyage.boiler_pressure = 0.6;
+        let mut hisses = 0;
+        for _ in 0..200 {
+            a.tick(&now, 0.1); // 20 s with a problem
+            hisses += count(&mut a);
+        }
+        // Every 6 s: at 0, 6, 12, and 18 s.
+        assert_eq!(hisses, 4);
+        now.voyage.boiler_fault = false;
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "the fix");
+        for _ in 0..100 {
+            a.tick(&now, 0.1);
+        }
+        assert_eq!(count(&mut a), 0, "quiet once fixed");
+    }
+
+    #[test]
+    fn jobs_done_and_breaks_are_heard() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        now.voyage.compass_error_degrees = 8.0;
+        now.voyage.lashing_total = 6.0;
+        now.voyage.crates_intact = 8;
+        a.tick(&now, 0.1);
+        count(&mut a);
+        now.voyage.compass_error_degrees = 0.001;
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "calibrated");
+        now.voyage.lashing_total = 6.5;
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "tightened");
+        now.voyage.crates_intact = 7;
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "a crate broke");
+        now.voyage.boiler_vents = 1;
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "vented");
     }
 
     #[test]

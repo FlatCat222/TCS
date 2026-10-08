@@ -32,7 +32,7 @@ pub struct CompassConfig {
 impl Default for CompassConfig {
     fn default() -> Self {
         Self {
-            position: (0.0, 5.0, 13.6),
+            position: (0.0, 6.1, 14.0),
             drift_degrees_per_minute: 2.0,
             max_error_degrees: 45.0,
             full_error_degrees: 30.0,

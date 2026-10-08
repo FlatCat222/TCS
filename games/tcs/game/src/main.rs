@@ -2,6 +2,7 @@
 
 mod audio;
 mod controls;
+mod instruments;
 mod look_test;
 
 use engine_app::{AppContext, AppInfo, Game};
@@ -22,6 +23,7 @@ use tcs_sim::{Command, Sim, SimConfig};
 
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
 use crate::controls::{Bob, Look, ViewConfig};
+use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
 
 /// Developer keys that switch the sea state: the first, second, and third
@@ -50,6 +52,8 @@ struct Tcs {
     bob: Bob,
     /// The mouse is captured, so mouse motion looks around.
     mouse_look: bool,
+    /// The bridge clock, gauges, and crates as drawn (presentation only).
+    instruments: Instruments,
     /// The ship's sounds (presentation only).
     audio: ShipAudio,
     /// Showing the overview camera instead of the player's view.
@@ -68,6 +72,7 @@ impl Tcs {
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
+        let instruments: InstrumentsConfig = ctx.load_config("instruments.ron")?;
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
         // The host picks the seed; a new one each run.
         let seed = std::time::SystemTime::now()
@@ -80,6 +85,8 @@ impl Tcs {
             voyage,
             seed,
         })?;
+        let instruments =
+            Instruments::new(instruments, &mut scene, ctx.look(), sim.voyage_config());
         scene.tick(&ship_pose(&sim), &player_pose(&sim));
         let audio = {
             let _memory = memory::scope(Category::Audio);
@@ -102,6 +109,7 @@ impl Tcs {
             mouse_look: false,
             overview: false,
             audio,
+            instruments,
         })
     }
 
@@ -199,6 +207,8 @@ impl Tcs {
             grounded: state.grounded,
             walk_speed: config.0,
             run_speed: config.1,
+            voyage: sim.voyage_status(),
+            normal_pressure: sim.voyage_config().boiler.normal_pressure,
         };
         self.audio.tick(&now, dt);
     }
@@ -241,6 +251,8 @@ impl Game for Tcs {
         let command = controls::player_command(input, self.look, &view, self.sim.ticks() + 1);
         self.sim.push_command(Command::Player(command));
         self.sim.tick(dt);
+        let status = self.sim.voyage_status();
+        self.instruments.tick(&mut self.scene, &status, &self.sim);
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));
         self.update_bob(&view, dt as f32);
@@ -315,6 +327,56 @@ impl Game for Tcs {
         let sim = &self.sim;
         lines.push(("sea state", sim.sea().name.clone()));
         lines.push(("sounds played", self.audio.played().to_string()));
+        let v = sim.voyage_status();
+        let phases = &sim.voyage_config().phases;
+        let phase = phases.get(v.phase).map_or("?", |p| p.name.as_str());
+        lines.push(("clock", format!("{} ({phase})", clock_text(v.clock_hour))));
+        lines.push((
+            "voyage",
+            if v.arrived {
+                format!("arrived, {:.0} s late", v.late_seconds)
+            } else {
+                format!(
+                    "{:.0}% there, {:.0} s late so far",
+                    v.progress * 100.0,
+                    v.late_seconds
+                )
+            },
+        ));
+        lines.push(("quiet so far", format!("{:.0}%", v.quiet_fraction * 100.0)));
+        lines.push((
+            "COMPASS",
+            format!(
+                "{:+.1} deg off course ({:.0}% speed)",
+                v.compass_error_degrees,
+                v.course_factor * 100.0
+            ),
+        ));
+        let boiler = if v.boiler_fault {
+            "PROBLEM: pressure climbing"
+        } else if v.boiler_venting {
+            "vented: half speed"
+        } else {
+            "ok"
+        };
+        lines.push((
+            "boiler",
+            format!(
+                "{boiler}, pressure {:.0}%, vented {} times",
+                v.boiler_pressure * 100.0,
+                v.boiler_vents
+            ),
+        ));
+        lines.push((
+            "cargo",
+            format!(
+                "{} of {} intact (need {}), {} loose",
+                v.crates_intact, v.crates_total, v.crates_required, v.crates_loose
+            ),
+        ));
+        if let Some((_, done)) = sim.player_work(0) {
+            lines.push(("working", format!("{:.0}%", done * 100.0)));
+        }
         lines.push((
             "comfort",
             format!("{:.0}%  ([ and ] to change)", self.view().comfort * 100.0),
@@ -384,4 +446,13 @@ fn main() -> anyhow::Result<()> {
     };
     engine_app::run(info, Tcs::new)?;
     Ok(())
+}
+
+/// The bridge clock as text, e.g. `11:42 PM` (for the inspector).
+fn clock_text(hour: f64) -> String {
+    let minutes = (hour * 60.0).floor() as u32 % (24 * 60);
+    let (h, m) = (minutes / 60, minutes % 60);
+    let half = if h < 12 { "AM" } else { "PM" };
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+    format!("{h12}:{m:02} {half}")
 }

@@ -1,0 +1,486 @@
+//! The ship's instruments and cargo as the player sees them (D-076): no HUD,
+//! everything is read in the world. Presentation only: each tick they follow
+//! the sim's voyage status.
+//!
+//! - **The bridge clock** (GDD 5.3), on the bridge's back wall: hour and
+//!   minute hands. Walking up to it is part of the time management.
+//! - **The COMPASS™** binnacle in front of the wheel: its needle swings off
+//!   the forward mark as the course drifts (GDD 12).
+//! - **The boiler's pressure gauge** beside the valve: the needle climbs
+//!   toward the red mark during a problem (GDD 6.1).
+//! - **The crates** in the hold, with straps that come off when a lashing is
+//!   loose, and a collapsed shape when broken (GDD 6.5).
+//!
+//! Placement and sizes are in `config/instruments.ron`.
+
+use engine_assets::Mesh;
+use engine_assets::mesh::{MeshBuilder, cuboid};
+use engine_core::Handle;
+use engine_core::math::{DVec3, EulerRot, Quat, Vec3};
+use engine_ecs::Entity;
+use engine_render_api::{Hidden, Look, MeshInstance};
+use engine_scene::Transform;
+use serde::{Deserialize, Serialize};
+use tcs_sim::VoyageStatus;
+use tcs_sim::systems::Crate;
+use tcs_sim::voyage::VoyageConfig;
+
+use crate::look_test::LookTest;
+
+/// Where the instruments are and how they look (`config/instruments.ron`).
+/// Positions are ship space (x, y, z); the COMPASS™, boiler valve, and crates
+/// are placed by `voyage.ron`, where the sim needs them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InstrumentsConfig {
+    /// The clock face's center; it faces the bow (-Z).
+    pub clock_position: (f32, f32, f32),
+    /// Clock face width and height, meters.
+    pub clock_size: f32,
+    /// The pressure gauge's center, on the boiler's side; it faces
+    /// starboard (+X).
+    pub gauge_position: (f32, f32, f32),
+    pub gauge_size: f32,
+    /// The needle sweeps this many degrees from empty to the red line.
+    pub gauge_sweep_degrees: f32,
+    /// The COMPASS™ needle turns this many times the real heading error, so
+    /// small drifts are visible at low resolution.
+    pub compass_needle_gain: f32,
+    /// The look ramp for the clock and gauge faces. A glowing (emissive)
+    /// ramp reads in the dark before the ship has lights of its own.
+    pub dial_ramp: String,
+}
+
+impl Default for InstrumentsConfig {
+    fn default() -> Self {
+        Self {
+            clock_position: (-1.6, 6.6, 16.75),
+            clock_size: 0.75,
+            gauge_position: (1.52, 0.1, 8.0),
+            gauge_size: 0.45,
+            gauge_sweep_degrees: 270.0,
+            compass_needle_gain: 2.0,
+            dial_ramp: "lantern".into(),
+        }
+    }
+}
+
+pub struct Instruments {
+    config: InstrumentsConfig,
+    hour_hand: Entity,
+    minute_hand: Entity,
+    compass_needle: Entity,
+    gauge_needle: Entity,
+    /// Per crate (config order): the crate and its straps.
+    crates: Vec<(Entity, Entity)>,
+    whole_crate: Handle<Mesh>,
+    broken_crate: Handle<Mesh>,
+    /// Reused each tick.
+    crate_states: Vec<(engine_ecs::Entity, Crate)>,
+    /// The crate states last shown, to change only what changed.
+    shown: Vec<(bool, bool)>,
+}
+
+impl Instruments {
+    pub fn new(
+        config: InstrumentsConfig,
+        scene: &mut LookTest,
+        look: &Look,
+        voyage: &VoyageConfig,
+    ) -> Self {
+        let ramp = |name: &str| look.ramp_id(name).unwrap_or(0);
+        let ship = scene.ship_root();
+        let at = |p: (f32, f32, f32)| Transform::from_translation(Vec3::from(p).as_dvec3());
+
+        // The clock: a pale face, quarter marks, two dark hands pivoting at
+        // the center (each hand's mesh points up from its pivot).
+        let s = config.clock_size;
+        let face = scene.add_mesh(cuboid(Vec3::new(s, s, 0.04), ramp(&config.dial_ramp)));
+        let clock = scene.add_part("clock", ship, at(config.clock_position), Some(face));
+        let mark = scene.add_mesh(cuboid(Vec3::new(0.04, 0.08, 0.02), ramp("iron")));
+        for (i, (x, y)) in [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let r = s * 0.4;
+            // Faces -Z: the viewer's right is -X.
+            let local =
+                Transform::from_translation(DVec3::new(f64::from(-x * r), f64::from(y * r), -0.03))
+                    .with_rotation(Quat::from_rotation_z(
+                        i as f32 * std::f32::consts::FRAC_PI_2,
+                    ));
+            scene.add_part("clock mark", clock, local, Some(mark));
+        }
+        let hand = |scene: &mut LookTest, name: &str, length: f32, width: f32, z: f64| {
+            let mut b = MeshBuilder::new();
+            b.add_box(
+                Vec3::new(0.0, length * 0.5, 0.0),
+                Vec3::new(width, length, 0.02),
+                ramp("iron"),
+            );
+            let mesh = scene.add_mesh(b.build().expect("one box"));
+            let local = Transform::from_translation(DVec3::new(0.0, 0.0, z));
+            scene.add_part(name, clock, local, Some(mesh))
+        };
+        let hour_hand = hand(scene, "hour hand", s * 0.26, 0.05, -0.04);
+        let minute_hand = hand(scene, "minute hand", s * 0.4, 0.035, -0.06);
+
+        // The COMPASS™: a binnacle, a dial on top, a forward mark, and a
+        // needle turning about the vertical.
+        let (cx, cy, cz) = voyage.compass.position;
+        let top = Vec3::new(cx, cy, cz);
+        let floor_y = top.y - 1.1;
+        let post = scene.add_mesh(cuboid(Vec3::new(0.35, top.y - floor_y, 0.35), ramp("wood")));
+        scene.add_part(
+            "binnacle",
+            ship,
+            at((cx, (top.y + floor_y) * 0.5, cz)),
+            Some(post),
+        );
+        let dial = scene.add_mesh(cuboid(Vec3::new(0.5, 0.04, 0.5), ramp("canvas")));
+        let dial = scene.add_part("compass dial", ship, at((cx, top.y + 0.02, cz)), Some(dial));
+        let lubber = scene.add_mesh(cuboid(Vec3::new(0.04, 0.03, 0.08), ramp("iron")));
+        scene.add_part(
+            "forward mark",
+            dial,
+            Transform::from_translation(DVec3::new(0.0, 0.03, -0.21)),
+            Some(lubber),
+        );
+        let needle_mesh = {
+            let mut b = MeshBuilder::new();
+            // Points toward the bow (-Z) when on course.
+            b.add_box(
+                Vec3::new(0.0, 0.0, -0.09),
+                Vec3::new(0.04, 0.02, 0.3),
+                ramp("signal_red"),
+            );
+            scene.add_mesh(b.build().expect("one box"))
+        };
+        let compass_needle = scene.add_part(
+            "compass needle",
+            dial,
+            Transform::from_translation(DVec3::new(0.0, 0.04, 0.0)),
+            Some(needle_mesh),
+        );
+
+        // The boiler: a valve wheel, and a gauge facing starboard with a red
+        // mark at the red line.
+        let valve = scene.add_mesh(cuboid(Vec3::new(0.1, 0.3, 0.3), ramp("iron")));
+        scene.add_part("valve", ship, at(voyage.boiler.position), Some(valve));
+        let g = config.gauge_size;
+        let gauge_face = scene.add_mesh(cuboid(Vec3::new(0.04, g, g), ramp(&config.dial_ramp)));
+        let gauge = scene.add_part("gauge", ship, at(config.gauge_position), Some(gauge_face));
+        let sweep = config.gauge_sweep_degrees.to_radians();
+        let red = scene.add_mesh(cuboid(Vec3::new(0.02, 0.08, 0.04), ramp("signal_red")));
+        let red_angle = gauge_angle(1.0, sweep);
+        let r = g * 0.4;
+        scene.add_part(
+            "red line",
+            gauge,
+            Transform::from_translation(DVec3::new(
+                0.03,
+                f64::from(r * red_angle.cos()),
+                f64::from(-r * red_angle.sin()),
+            ))
+            .with_rotation(Quat::from_rotation_x(-red_angle)),
+            Some(red),
+        );
+        let gauge_needle_mesh = {
+            let mut b = MeshBuilder::new();
+            b.add_box(
+                Vec3::new(0.0, g * 0.19, 0.0),
+                Vec3::new(0.02, g * 0.38, 0.03),
+                ramp("iron"),
+            );
+            scene.add_mesh(b.build().expect("one box"))
+        };
+        let gauge_needle = scene.add_part(
+            "gauge needle",
+            gauge,
+            Transform::from_translation(DVec3::new(0.04, 0.0, 0.0)),
+            Some(gauge_needle_mesh),
+        );
+
+        // The crates and their straps.
+        let size = Vec3::from(voyage.cargo.crate_size);
+        let whole_crate = scene.add_mesh(cuboid(size, ramp("wood")));
+        // A broken crate: collapsed into a low heap on the floor (the crate
+        // part is centered half a crate up).
+        let broken_crate = {
+            let mut b = MeshBuilder::new();
+            let height = size.y * 0.35;
+            b.add_box(
+                Vec3::new(0.0, (height - size.y) * 0.5, 0.0),
+                Vec3::new(size.x * 1.1, height, size.z * 1.1),
+                ramp("wood"),
+            );
+            scene.add_mesh(b.build().expect("one box"))
+        };
+        let straps = {
+            let mut b = MeshBuilder::new();
+            for z in [-0.25, 0.25] {
+                b.add_box(
+                    Vec3::new(0.0, 0.0, z * size.z),
+                    Vec3::new(size.x + 0.04, size.y + 0.04, 0.08),
+                    ramp("canvas"),
+                );
+            }
+            scene.add_mesh(b.build().expect("two boxes"))
+        };
+        let crates = voyage
+            .cargo
+            .crates
+            .iter()
+            .map(|&(x, y, z)| {
+                let c = scene.add_part(
+                    "crate",
+                    ship,
+                    at((x, y + size.y * 0.5, z)),
+                    Some(whole_crate),
+                );
+                let s = scene.add_part("straps", c, Transform::IDENTITY, Some(straps));
+                (c, s)
+            })
+            .collect::<Vec<_>>();
+
+        Self {
+            shown: vec![(true, true); crates.len()],
+            config,
+            hour_hand,
+            minute_hand,
+            compass_needle,
+            gauge_needle,
+            crates,
+            whole_crate,
+            broken_crate,
+            crate_states: Vec::new(),
+        }
+    }
+
+    /// Follows the sim after a tick. Call before the scene's own tick, so
+    /// the moves are interpolated like everything else.
+    pub fn tick(&mut self, scene: &mut LookTest, status: &VoyageStatus, sim: &tcs_sim::Sim) {
+        let world = scene.world_mut();
+        let turn = |world: &mut engine_ecs::World, e: Entity, rotation: Quat| {
+            if let Some(t) = world.get_mut::<Transform>(e) {
+                t.rotation = rotation;
+            }
+        };
+        // The clock face looks toward the bow: seen from the front, a turn
+        // about +Z is clockwise.
+        let hours = status.clock_hour as f32;
+        let tau = std::f32::consts::TAU;
+        turn(
+            world,
+            self.hour_hand,
+            Quat::from_rotation_z((hours % 12.0) / 12.0 * tau),
+        );
+        turn(
+            world,
+            self.minute_hand,
+            Quat::from_rotation_z(hours.fract() * tau),
+        );
+        // Positive error: the needle swings to port of the forward mark.
+        let error = (status.compass_error_degrees * self.config.compass_needle_gain).to_radians();
+        turn(world, self.compass_needle, Quat::from_rotation_y(error));
+        let sweep = self.config.gauge_sweep_degrees.to_radians();
+        let angle = gauge_angle(status.boiler_pressure.clamp(0.0, 1.0), sweep);
+        turn(
+            world,
+            self.gauge_needle,
+            Quat::from_euler(EulerRot::XYZ, -angle, 0.0, 0.0),
+        );
+
+        sim.crate_states(&mut self.crate_states);
+        let loose_below = sim.voyage_config().cargo.loose_below;
+        for (i, (_, c)) in self.crate_states.iter().enumerate() {
+            let Some(&(entity, straps)) = self.crates.get(i) else {
+                break;
+            };
+            let now = (c.intact, c.intact && c.lashing >= loose_below);
+            if self.shown[i] == now {
+                continue;
+            }
+            self.shown[i] = now;
+            let mesh = if now.0 {
+                self.whole_crate
+            } else {
+                self.broken_crate
+            };
+            world.insert(entity, MeshInstance { mesh });
+            if now.1 {
+                world.remove::<Hidden>(straps);
+            } else {
+                world.insert(straps, Hidden);
+            }
+        }
+    }
+}
+
+/// The gauge needle's angle for `pressure`, clockwise as seen from the front
+/// (the needle turns about -X by this): from
+/// half the sweep one way (empty) to half the other way (the red line).
+fn gauge_angle(pressure: f32, sweep: f32) -> f32 {
+    -sweep * 0.5 + sweep * pressure
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use engine_assets::Assets;
+    use engine_core::math::Vec3;
+    use engine_render_api::{Camera, Look, LookConfig, RenderSnapshot, Renderer};
+    use engine_render_soft::SoftRenderer;
+    use tcs_sim::sea::{SeaStates, SeaStatesConfig};
+    use tcs_sim::systems::{Boiler, Crate};
+    use tcs_sim::{Sim, SimConfig};
+
+    use super::*;
+    use crate::look_test::LookTestConfig;
+
+    fn config_dir() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config")
+    }
+
+    fn load<T: serde::de::DeserializeOwned>(file: &str) -> T {
+        engine_core::config::load_ron(&config_dir().join(file)).unwrap()
+    }
+
+    #[test]
+    fn shipped_instruments_config_is_valid() {
+        let _: InstrumentsConfig = load("instruments.ron");
+    }
+
+    /// Renders the instruments from three viewpoints with the software
+    /// renderer and writes BMPs, for looking at by eye. Run with
+    /// `TCS_VIEWS_DIR=<folder> cargo test -p tcs-game render_views -- --ignored`.
+    #[test]
+    #[ignore]
+    fn render_views() {
+        let Some(out) = std::env::var_os("TCS_VIEWS_DIR") else {
+            eprintln!("set TCS_VIEWS_DIR to write the views");
+            return;
+        };
+        let look = Look::new(&load::<LookConfig>("look.ron")).unwrap();
+        let ship: tcs_sim::ship::ShipConfig = load("ship.ron");
+        let seas = SeaStates::new(&load::<SeaStatesConfig>("sea_states.ron")).unwrap();
+        let mut sim = Sim::new(SimConfig {
+            seas,
+            ship: ship.clone(),
+            player: load("player.ron"),
+            voyage: load("voyage.ron"),
+            seed: 5,
+        })
+        .unwrap();
+        let mut scene = LookTest::new(load::<LookTestConfig>("look_test.ron"), &look, &ship.layout);
+        let mut instruments = Instruments::new(
+            load("instruments.ron"),
+            &mut scene,
+            &look,
+            sim.voyage_config(),
+        );
+        // Two and a half minutes in: the COMPASS(TM) has drifted, the clock
+        // reads about 9:30 PM.
+        for _ in 0..60 * 150 {
+            sim.tick(1.0 / 60.0);
+        }
+        // A boiler problem well on its way, one crate broken, one loose.
+        {
+            let world = sim.world_mut();
+            for (_, b) in world.query::<&mut Boiler>().iter() {
+                b.fault = true;
+                b.pressure = 0.85;
+            }
+            for (i, (_, c)) in world.query::<&mut Crate>().iter().enumerate() {
+                match i {
+                    0 => c.intact = false,
+                    1 => c.lashing = 0.1,
+                    _ => {}
+                }
+            }
+        }
+        for _ in 0..2 {
+            let status = sim.voyage_status();
+            instruments.tick(&mut scene, &status, &sim);
+            scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        }
+        eprintln!("{:?}", sim.voyage_status());
+
+        let ship_pose = crate::ship_pose(&sim);
+        let views = [
+            (
+                "bridge",
+                Vec3::new(0.8, 6.6, 13.2),
+                Vec3::new(-0.6, 6.3, 16.8),
+            ),
+            (
+                "boiler",
+                Vec3::new(3.2, 0.1, 8.0),
+                Vec3::new(1.5, -0.1, 8.0),
+            ),
+            (
+                "hold",
+                Vec3::new(0.0, 0.6, -10.5),
+                Vec3::new(0.0, -1.4, -15.0),
+            ),
+        ];
+        let mut renderer = SoftRenderer::new(&look, (320, 180));
+        let mut snapshot = RenderSnapshot::default();
+        for (name, eye, target) in views {
+            let dir = (target - eye).normalize();
+            let yaw = (-dir.x).atan2(-dir.z);
+            let pitch = dir.y.asin();
+            let rotation =
+                ship_pose.rotation() * Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+            let camera = Camera {
+                world_position: ship_pose.transform_point(eye.as_dvec3()),
+                rotation,
+                fov_y: 70f32.to_radians(),
+                near: 0.05,
+                far: 800.0,
+            };
+            snapshot.clear();
+            scene.extract(
+                1.0,
+                sim.elapsed_seconds(),
+                sim.sea(),
+                Some(camera),
+                &mut snapshot,
+            );
+            renderer.render(&snapshot, scene.meshes()).unwrap();
+            let path = Path::new(&out).join(format!("{name}.bmp"));
+            write_bmp(&path, renderer.frame().0, &look, 2);
+            eprintln!("wrote {}", path.display());
+        }
+        let _ = Assets::<engine_assets::Mesh>::new();
+    }
+
+    fn write_bmp(path: &Path, frame: &[u8], look: &Look, scale: u32) {
+        let (w0, h0) = (320u32, 180u32);
+        let (w, h) = (w0 * scale, h0 * scale);
+        let row_bytes = (w * 3).div_ceil(4) * 4;
+        let pixel_bytes = row_bytes * h;
+        let mut out = Vec::with_capacity(54 + pixel_bytes as usize);
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&(54 + pixel_bytes).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&54u32.to_le_bytes());
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&(w as i32).to_le_bytes());
+        out.extend_from_slice(&(h as i32).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&24u16.to_le_bytes());
+        out.extend_from_slice(&[0u8; 24]);
+        for y in (0..h).rev() {
+            let start = out.len();
+            for x in 0..w {
+                let index = frame[((y / scale) * w0 + x / scale) as usize];
+                let [r, g, b] = look.palette()[usize::from(index)];
+                out.extend_from_slice(&[b, g, r]);
+            }
+            out.resize(start + row_bytes as usize, 0);
+        }
+        std::fs::write(path, out).unwrap();
+    }
+}

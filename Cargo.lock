@@ -2847,6 +2847,7 @@ dependencies = [
  "engine-ecs",
  "engine-platform",
  "engine-render-api",
+ "engine-render-soft",
  "engine-scene",
  "serde",
  "tcs-sim",

@@ -185,6 +185,34 @@ impl LookTest {
         &self.meshes
     }
 
+    /// The visual ship root (follows the sim ship): parent of ship parts.
+    pub fn ship_root(&self) -> Entity {
+        self.ship
+    }
+
+    /// Adds a mesh to the scene's store, for parts that swap meshes.
+    pub fn add_mesh(&mut self, mesh: Mesh) -> engine_core::Handle<Mesh> {
+        let _memory = memory::scope(Category::Meshes);
+        self.meshes.insert(mesh)
+    }
+
+    /// Adds a part under `parent` (the ship root, or another part) at
+    /// `local`, drawn with `mesh` if given (a pivot otherwise).
+    pub fn add_part(
+        &mut self,
+        name: &str,
+        parent: Entity,
+        local: Transform,
+        mesh: Option<engine_core::Handle<Mesh>>,
+    ) -> Entity {
+        let e = spawn(&mut self.world, name, local);
+        if let Some(mesh) = mesh {
+            self.world.insert(e, MeshInstance { mesh });
+        }
+        set_parent(&mut self.world, e, parent).expect("freshly spawned entities");
+        e
+    }
+
     /// Shows or hides the player's body box (shown from the overview
     /// camera).
     pub fn show_body(&mut self, visible: bool) {

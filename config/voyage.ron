@@ -24,9 +24,10 @@
         cone_degrees: 40.0,
         eye_height: 1.6,
     ),
-    // The COMPASS(TM) on the bridge, in front of the wheel (GDD 12).
+    // The COMPASS(TM) on the bridge, in front of the wheel: a player at
+    // the wheel (the spawn point) faces it (GDD 12).
     compass: (
-        position: (0.0, 6.1, 14.8),
+        position: (0.0, 6.1, 14.0),
         // Left alone for the whole voyage, the drift makes it about 1.5
         // minutes late; calibrating every few minutes costs a few seconds.
         drift_degrees_per_minute: 2.0,

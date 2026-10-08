@@ -136,10 +136,13 @@ cargo run -p testbed                     # the engine testbed (no TCS code)
 
 Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel. You hear waves against the hull (more often and louder in rougher seas), the timbers creaking as the ship rolls, and your footsteps on deck and ladders (placeholder sounds, credited in `assets/sounds/CREDITS.md`).
 
+The voyage now runs from 8 PM to dawn (about 16 minutes): a clock on the bridge's back wall tells the time and the ship's bell rings every hour. Keep the ship on course and on time: calibrate the COMPASS™ in front of the wheel when its needle drifts off the forward mark, fix the boiler when you hear its warning hiss (the pressure gauge is beside the valve), and tighten the crates' lashings in the hold before rough seas break them. Hold **E** while facing each one. Mistakes make the ship arrive late; the inspector's Game window shows the voyage's progress and every system. There are no enemies yet, so the night is quiet for now.
+
 | Key | Action |
 |---|---|
 | **W A S D**, mouse | Walk and look (gamepad: left stick and right stick) |
 | **Shift** | Run (gamepad: left stick click) |
+| **E** (hold) | Work on what you face: calibrate the COMPASS™ on the bridge, fix the boiler valve, tighten a crate's lashings (gamepad: X / left face button) |
 | Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
 | **Escape** | Release the mouse (click to capture it again) |
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
@@ -159,6 +162,8 @@ Settings live in `config/`:
 | `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start |
 | `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship, motion comfort, head bob |
 | `look_test.ron` | The scene: overview camera, moonlight, sky gradient, stars |
+| `voyage.ron` | The night: voyage length, the clock, phases; the COMPASS™ drift, boiler problems, cargo lashings, how long each job takes |
+| `instruments.ron` | Where the bridge clock and boiler gauge are and how they look |
 | `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.

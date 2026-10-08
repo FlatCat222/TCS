@@ -32,5 +32,9 @@ serde.workspace = true
 tcs-sim.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+# Rendering the instruments to images in a test (by eye, ignored by default).
+engine-render-soft.workspace = true
+
 [lints]
 workspace = true

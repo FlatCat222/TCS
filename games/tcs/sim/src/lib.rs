@@ -531,8 +531,19 @@ impl Sim {
             s.crates_total += 1;
             s.crates_intact += u32::from(c.intact);
             s.crates_loose += u32::from(c.is_loose(&config.cargo));
+            if c.intact {
+                s.lashing_total += c.lashing;
+            }
         }
         s
+    }
+
+    /// Every crate's state, in the order of the voyage config's `crates`
+    /// (`out` is cleared first and reused).
+    pub fn crate_states(&self, out: &mut Vec<(Entity, Crate)>) {
+        out.clear();
+        out.extend(self.world.query::<&Crate>().iter().map(|(e, c)| (e, *c)));
+        out.sort_by_key(|(e, _)| e.index());
     }
 
     /// How far player `id` is through the job they are holding interact on:
@@ -669,6 +680,9 @@ pub struct VoyageStatus {
     pub crates_total: u32,
     pub crates_intact: u32,
     pub crates_loose: u32,
+    /// The intact crates' lashings added up (each 0 to 1): rises when one
+    /// is tightened.
+    pub lashing_total: f32,
     pub crates_required: u32,
 }
 

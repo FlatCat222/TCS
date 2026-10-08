@@ -1,0 +1,20 @@
+// The ship's instruments as drawn (D-076): read in the world, no HUD.
+// Positions are ship space (x, y, z), meters. The COMPASS(TM), boiler valve,
+// and crates are placed in voyage.ron.
+(
+    // The bridge clock, on the bridge's back wall, facing forward.
+    clock_position: (-1.6, 6.6, 16.75),
+    clock_size: 0.75,
+    // The boiler's pressure gauge, on the boiler's starboard side, above the
+    // valve.
+    gauge_position: (1.52, 0.1, 8.0),
+    gauge_size: 0.45,
+    // Degrees the needle sweeps from empty to the red line.
+    gauge_sweep_degrees: 270.0,
+    // The COMPASS(TM) needle turns this many times the real error, so small
+    // drifts show at low resolution.
+    compass_needle_gain: 2.0,
+    // The clock and gauge faces glow (an emissive look ramp), so they read
+    // in the dark until the ship gets its lights (the lighting pass).
+    dial_ramp: "lantern",
+)
