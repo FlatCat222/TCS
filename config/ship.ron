@@ -59,12 +59,6 @@
             (name: "boiler_room_aft_wall", min: (-4.6, -1.8, 10.0), max: (4.6, 1.8, 10.2), material: "wood"),
             (name: "boiler", min: (-1.5, -1.8, 6.6), max: (1.5, 0.6, 9.4), material: "iron"),
             (name: "boiler_flue", min: (-0.4, 0.6, 7.6), max: (0.4, 1.8, 8.4), material: "iron"),
-            // Cargo in the hold.
-            (name: "crate_1", min: (-4.0, -1.8, -16.5), max: (-2.4, -0.2, -14.9), material: "wood"),
-            (name: "crate_2", min: (-4.0, -0.2, -16.5), max: (-2.4, 1.2, -14.9), material: "wood"),
-            (name: "crate_3", min: (2.2, -1.8, -16.8), max: (4.2, -0.4, -14.6), material: "wood"),
-            (name: "crate_4", min: (2.6, -1.8, -6.0), max: (4.2, -0.4, -4.4), material: "iron"),
-            (name: "crate_5", min: (-4.2, -1.8, -7.0), max: (-2.8, -0.6, -5.6), material: "wood"),
 
             // Under the quarterdeck: a front wall with a door into the
             // stern cabin (y 2..4.8).

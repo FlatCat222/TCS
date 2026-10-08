@@ -162,7 +162,8 @@ fn deadzone(stick: Vec2, zone: f32) -> Vec2 {
 }
 
 /// The command for the next tick: WASD or the left stick, Shift or the left
-/// stick click to run, and the current look.
+/// stick click to run, E or the left face button (X on Xbox) held to work
+/// on what the player faces, and the current look.
 pub fn player_command(
     input: &InputState,
     look: Look,
@@ -190,6 +191,7 @@ pub fn player_command(
             || input.gamepad_down(GamepadButton::LeftThumb),
         yaw: look.yaw,
         pitch: look.pitch,
+        interact: input.key_down(KeyCode::KeyE) || input.gamepad_down(GamepadButton::West),
     }
 }
 

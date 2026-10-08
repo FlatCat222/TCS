@@ -8,14 +8,19 @@
 //! Randomness comes from a seeded [`SimRng`] stored in the sim.
 //!
 //! Current contents: the sim clock, the sea (current sea state and its
-//! waves), the ship with its motion and layout, and the player.
+//! waves), the ship with its motion and layout, the player, and the voyage:
+//! the night clock and progress, the director, and the ship's systems (the
+//! COMPASS™, the boiler, the cargo) that players work on (D-076).
 
+pub mod interact;
 pub mod layout;
 pub mod player;
 pub mod rng;
 pub mod sea;
 pub mod ship;
+pub mod systems;
 pub mod traversal;
+pub mod voyage;
 
 use engine_ecs::{Entity, SnapshotError, World, WorldSnapshot};
 use engine_scene::{
@@ -27,12 +32,15 @@ use serde::{Deserialize, Serialize};
 
 use engine_core::math::Vec3;
 
-use crate::layout::{LayoutError, Marker, ShipGeometry};
+use crate::interact::{PlayerAction, Workable};
+use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
 use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerState, ShipFrame};
 use crate::rng::SimRng;
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
+use crate::systems::{Boiler, Compass, Crate};
 use crate::traversal::TraversalTimer;
+use crate::voyage::{Voyage, VoyageConfig};
 
 /// Everything the sim needs to start.
 #[derive(Debug, Clone)]
@@ -40,6 +48,8 @@ pub struct SimConfig {
     pub seas: SeaStates,
     pub ship: ShipConfig,
     pub player: PlayerConfig,
+    /// The night, its pacing, and the ship's systems (`config/voyage.ron`).
+    pub voyage: VoyageConfig,
     /// Seeds all sim randomness. The host picks it.
     pub seed: u64,
 }
@@ -88,13 +98,28 @@ pub struct Sim {
     /// Where new players start (ship space) and their tunables.
     spawn: Vec3,
     player_config: PlayerConfig,
+    voyage_config: VoyageConfig,
+    /// Reused each tick (no allocation per tick).
+    workables: Vec<Workable>,
+    jobs_done: Vec<Entity>,
 }
 
 impl Sim {
     /// Builds the starting state, with one player (id 0) at the spawn
     /// marker.
     pub fn new(config: SimConfig) -> Result<Self, SimError> {
-        let geometry = config.ship.layout.geometry()?;
+        let mut geometry = config.ship.layout.geometry()?;
+        // Cargo crates are solid: players walk around them.
+        let cargo = &config.voyage.cargo;
+        let size = Vec3::from(cargo.crate_size);
+        for &position in &cargo.crates {
+            let floor = Vec3::from(position);
+            let half = Vec3::new(size.x * 0.5, 0.0, size.z * 0.5);
+            geometry
+                .solids
+                .push(Box3::new(floor - half, floor + half + Vec3::Y * size.y));
+        }
+        let mut rng = SimRng::new(config.seed);
         let spawn = config
             .ship
             .layout
@@ -128,6 +153,32 @@ impl Sim {
             set_parent(&mut world, e, ship).expect("freshly spawned entities");
         }
 
+        // The voyage and the ship's systems.
+        let voyage = world.spawn();
+        world.insert(voyage, Name::new("voyage"));
+        world.insert(voyage, Voyage::new(&config.voyage, &mut rng));
+        let mut part = |name: String, position: (f32, f32, f32)| {
+            let e = world.spawn();
+            world.insert(e, Name::new(name));
+            let local = Vec3::from(position).as_dvec3();
+            insert_transform(&mut world, e, Transform::from_translation(local));
+            set_parent(&mut world, e, ship).expect("freshly spawned entities");
+            e
+        };
+        let compass = part("compass".into(), config.voyage.compass.position);
+        let boiler = part("boiler".into(), config.voyage.boiler.position);
+        let crates: Vec<Entity> = cargo
+            .crates
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| part(format!("crate {}", i + 1), p))
+            .collect();
+        world.insert(compass, Compass::new(&mut rng));
+        world.insert(boiler, Boiler::new(&config.voyage.boiler));
+        for e in crates {
+            world.insert(e, Crate::default());
+        }
+
         register_components(&mut world);
         let spawn = Vec3::from(spawn);
         spawn_player(&mut world, ship, 0, spawn, &config.player);
@@ -144,9 +195,12 @@ impl Sim {
             propagation,
             ship,
             commands: Vec::new(),
-            rng: SimRng::new(config.seed),
+            rng,
             spawn,
             player_config: config.player,
+            voyage_config: config.voyage,
+            workables: Vec::new(),
+            jobs_done: Vec::new(),
             marker_names: config
                 .ship
                 .layout
@@ -177,6 +231,8 @@ impl Sim {
         record_previous_transforms(&self.world);
         self.move_ship(dt);
         self.move_players(dt);
+        self.work(dt as f32);
+        self.run_voyage(dt);
         self.time_trips();
         self.propagation.run(&self.world);
     }
@@ -296,6 +352,207 @@ impl Sim {
         }
     }
 
+    /// Players working on things: whoever holds interact while facing a job
+    /// that needs doing, for long enough, gets it done (D-076).
+    fn work(&mut self, dt: f32) {
+        let config = &self.voyage_config;
+        let world = &self.world;
+        // What needs doing right now, in ship space. Reused buffers: no
+        // allocation per tick.
+        let mut workables = std::mem::take(&mut self.workables);
+        workables.clear();
+        for (e, (compass, t)) in world.query::<(&Compass, &Transform)>().iter() {
+            if compass.error_degrees != 0.0 {
+                workables.push(Workable {
+                    entity: e,
+                    position: t.translation.as_vec3(),
+                    hold_seconds: config.compass.calibrate_seconds,
+                });
+            }
+        }
+        for (e, (boiler, t)) in world.query::<(&Boiler, &Transform)>().iter() {
+            if boiler.fault {
+                workables.push(Workable {
+                    entity: e,
+                    position: t.translation.as_vec3(),
+                    hold_seconds: config.boiler.fix_seconds,
+                });
+            }
+        }
+        let crate_middle = Vec3::Y * config.cargo.crate_size.1 * 0.5;
+        for (e, (c, t)) in world.query::<(&Crate, &Transform)>().iter() {
+            if c.intact && c.lashing < 1.0 {
+                workables.push(Workable {
+                    entity: e,
+                    position: t.translation.as_vec3() + crate_middle,
+                    hold_seconds: config.cargo.tighten_seconds,
+                });
+            }
+        }
+
+        let mut done = std::mem::take(&mut self.jobs_done);
+        done.clear();
+        let mut players = world.query::<(&Transform, &PlayerInput, &mut PlayerAction)>();
+        for (_, (t, input, action)) in players.iter() {
+            let target = interact::facing(
+                t.translation.as_vec3(),
+                input.yaw,
+                input.pitch,
+                &config.interact,
+                &workables,
+            );
+            if let Some(e) = action.step(input.interact, target, dt) {
+                done.push(e);
+            }
+        }
+        drop(players);
+        for &e in &done {
+            if let Some(compass) = self.world.get_mut::<Compass>(e) {
+                compass.calibrate(&mut self.rng);
+                tracing::info!("COMPASS calibrated");
+            } else if let Some(boiler) = self.world.get_mut::<Boiler>(e) {
+                boiler.fix();
+                tracing::info!("boiler fixed");
+            } else if let Some(c) = self.world.get_mut::<Crate>(e) {
+                c.tighten();
+            }
+        }
+        self.workables = workables;
+        self.jobs_done = done;
+    }
+
+    /// The night: the clock, the director, the ship's systems, and progress
+    /// toward arrival (GDD 5.3, 5.4).
+    fn run_voyage(&mut self, dt: f64) {
+        let config = &self.voyage_config;
+        let world = &self.world;
+        let step = dt as f32;
+        let (roll, roll_rate) = world
+            .get::<ShipMotion>(self.ship)
+            .map_or((0.0, 0.0), |m| (m.roll, m.roll_rate));
+        let mut voyages = world.query::<&mut Voyage>();
+        let Some((_, voyage)) = voyages.iter().next() else {
+            return;
+        };
+        let mut busy = false;
+
+        let mut course = 1.0;
+        for (_, compass) in world.query::<&mut Compass>().iter() {
+            compass.step(&config.compass, step);
+            course = compass.course_factor(&config.compass);
+            busy |= compass.needs_attention(&config.compass);
+        }
+
+        let mut speed = 1.0;
+        for (_, boiler) in world.query::<&mut Boiler>().iter() {
+            // The director: start the next scheduled problem once the boiler
+            // is free of the last one.
+            let due = voyage
+                .boiler_faults
+                .get(voyage.next_fault as usize)
+                .is_some_and(|&t| voyage.elapsed >= t);
+            if due && !voyage.arrived && boiler.can_fault() {
+                boiler.fault = true;
+                voyage.next_fault += 1;
+                tracing::info!(problem = voyage.next_fault, "boiler problem");
+            }
+            let vents = boiler.vents;
+            boiler.step(&config.boiler, step);
+            if boiler.vents > vents {
+                tracing::info!("boiler vented: the ship slows");
+            }
+            speed = boiler.speed_factor(&config.boiler);
+            busy |= boiler.needs_attention();
+        }
+
+        // Lashings loosen with the sea; a roll turning around steeply makes
+        // loose crates shift.
+        let wear = config.cargo.wear(&self.sea.name);
+        let lurch = voyage.last_roll_rate * roll_rate < 0.0
+            && roll.abs().to_degrees() >= config.cargo.shift_tilt_degrees;
+        voyage.last_roll_rate = roll_rate;
+        for (_, c) in world.query::<&mut Crate>().iter() {
+            c.wear(wear, step);
+            if lurch {
+                let was = c.intact;
+                c.lurch(&config.cargo, &mut self.rng);
+                if was && !c.intact {
+                    tracing::info!("a loose crate broke");
+                }
+            }
+            busy |= c.is_loose(&config.cargo);
+        }
+
+        let arrived = voyage.arrived;
+        voyage.advance(config, course * speed, busy, dt);
+        if voyage.arrived && !arrived {
+            tracing::info!(
+                late_seconds = format_args!("{:.1}", voyage.late_seconds(config)),
+                quiet = format_args!("{:.0}%", voyage.quiet_fraction() * 100.0),
+                "arrived"
+            );
+        }
+    }
+
+    /// The voyage tunables in use.
+    pub fn voyage_config(&self) -> &VoyageConfig {
+        &self.voyage_config
+    }
+
+    /// The voyage as the client shows it: clock, progress, and the ship's
+    /// systems.
+    pub fn voyage_status(&self) -> VoyageStatus {
+        let config = &self.voyage_config;
+        let world = &self.world;
+        let mut s = VoyageStatus {
+            crates_required: config.cargo.required,
+            ..VoyageStatus::default()
+        };
+        if let Some((_, v)) = world.query::<&Voyage>().iter().next() {
+            s.clock_hour = v.clock_hour(config);
+            s.hours_since_dusk = v.hours_since_dusk(config);
+            s.phase = v.phase(config);
+            s.progress = v.progress;
+            s.arrived = v.arrived;
+            s.late_seconds = v.late_seconds(config);
+            s.quiet_fraction = v.quiet_fraction();
+        }
+        if let Some((_, c)) = world.query::<&Compass>().iter().next() {
+            s.compass_error_degrees = c.error_degrees;
+            s.course_factor = c.course_factor(&config.compass);
+        }
+        if let Some((_, b)) = world.query::<&Boiler>().iter().next() {
+            s.boiler_pressure = b.pressure;
+            s.boiler_fault = b.fault;
+            s.boiler_venting = b.vent_left > 0.0;
+            s.boiler_vents = b.vents;
+        }
+        for (_, c) in world.query::<&Crate>().iter() {
+            s.crates_total += 1;
+            s.crates_intact += u32::from(c.intact);
+            s.crates_loose += u32::from(c.is_loose(&config.cargo));
+        }
+        s
+    }
+
+    /// How far player `id` is through the job they are holding interact on:
+    /// the entity and 0 to 1.
+    pub fn player_work(&self, id: u8) -> Option<(Entity, f32)> {
+        let player = self.player(id)?;
+        let action = *self.world.get::<PlayerAction>(player)?;
+        let target = action.target?;
+        let config = &self.voyage_config;
+        let world = &self.world;
+        let seconds = if world.get::<Compass>(target).is_some() {
+            config.compass.calibrate_seconds
+        } else if world.get::<Boiler>(target).is_some() {
+            config.boiler.fix_seconds
+        } else {
+            config.cargo.tighten_seconds
+        };
+        Some((target, action.fraction(seconds)))
+    }
+
     /// Number of ticks run so far.
     pub fn ticks(&self) -> u64 {
         self.ticks
@@ -386,6 +643,35 @@ impl Sim {
     }
 }
 
+/// The voyage at a glance (`Sim::voyage_status`), plain data for the client
+/// and the voyage runner.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct VoyageStatus {
+    /// The bridge clock, 0 to 24.
+    pub clock_hour: f64,
+    pub hours_since_dusk: f64,
+    /// Index into the voyage config's phases.
+    pub phase: usize,
+    /// 0 at dusk, 1 on arrival.
+    pub progress: f64,
+    pub arrived: bool,
+    /// How late the ship is (or arrived), real seconds.
+    pub late_seconds: f64,
+    /// Share of the voyage so far in which nothing needed the player.
+    pub quiet_fraction: f64,
+    pub compass_error_degrees: f32,
+    pub course_factor: f32,
+    /// 0 to 1 (1 is the red line).
+    pub boiler_pressure: f32,
+    pub boiler_fault: bool,
+    pub boiler_venting: bool,
+    pub boiler_vents: u32,
+    pub crates_total: u32,
+    pub crates_intact: u32,
+    pub crates_loose: u32,
+    pub crates_required: u32,
+}
+
 /// The whole sim state as plain data (`Sim::snapshot`): save files,
 /// replays, and in future multiplayer state transfer. Serialize it with
 /// serde (for example to RON).
@@ -427,6 +713,11 @@ fn register_components(world: &mut World) {
     world.register_component::<PlayerState>();
     world.register_component::<PlayerConfig>();
     world.register_component::<TraversalTimer>();
+    world.register_component::<PlayerAction>();
+    world.register_component::<Voyage>();
+    world.register_component::<Compass>();
+    world.register_component::<Boiler>();
+    world.register_component::<Crate>();
 }
 
 /// A player entity: a child of the ship, standing at `spawn` (ship space).
@@ -446,6 +737,7 @@ fn spawn_player(
     world.insert(player, PlayerInput::default());
     world.insert(player, PlayerState::default());
     world.insert(player, TraversalTimer::default());
+    world.insert(player, PlayerAction::default());
     world.insert(player, config.clone());
     set_parent(world, player, ship).expect("the ship and a fresh entity");
     player
@@ -464,6 +756,7 @@ mod tests {
             seas: SeaStates::new(&seas).unwrap(),
             ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
+            voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             seed: 1,
         })
         .unwrap()
@@ -601,6 +894,7 @@ mod tests {
                 run: false,
                 yaw,
                 pitch,
+                interact: false,
             }));
             sim.tick(1.0 / 60.0);
         }
@@ -667,6 +961,7 @@ mod tests {
                     run: false,
                     yaw: 0.0,
                     pitch: 0.0,
+                    interact: false,
                 }));
                 sim.tick(dt);
             }
@@ -688,6 +983,7 @@ mod tests {
                 spawn_marker: "crow's nest".into(),
                 ..PlayerConfig::default()
             },
+            voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             seed: 1,
         });
         assert_eq!(
@@ -767,6 +1063,7 @@ mod tests {
             seas: SeaStates::new(&seas).unwrap(),
             ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
+            voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             seed,
         })
         .unwrap()
@@ -782,6 +1079,7 @@ mod tests {
                 run: i % 120 < 60,
                 yaw: i as f32 * 0.01,
                 pitch: 0.0,
+                interact: false,
             }));
             sim.tick(1.0 / 60.0);
         }

@@ -17,6 +17,7 @@ use tcs_sim::player::{PlayerConfig, PlayerState};
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use tcs_sim::traversal::TraversalTimer;
+use tcs_sim::voyage::VoyageConfig;
 use tcs_sim::{Command, Sim, SimConfig};
 
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
@@ -63,6 +64,7 @@ impl Tcs {
         tracing::info!(sea_state = %seas.initial().name, "sea");
         let ship: ShipConfig = ctx.load_config("ship.ron")?;
         let player: PlayerConfig = ctx.load_config("player.ron")?;
+        let voyage: VoyageConfig = ctx.load_config("voyage.ron")?;
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
@@ -75,6 +77,7 @@ impl Tcs {
             seas,
             ship,
             player,
+            voyage,
             seed,
         })?;
         scene.tick(&ship_pose(&sim), &player_pose(&sim));

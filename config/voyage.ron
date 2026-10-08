@@ -1,0 +1,78 @@
+// The voyage: the night clock, pacing, and the ship's systems (GDD 5.3, 5.4,
+// 6.1, 6.5, 12; D-076). Times are real seconds unless they say hours
+// (in-game hours). Positions are ship space (x, y, z), meters.
+(
+    // A voyage with no mistakes lasts this long, dusk to dawn (GDD 5.1).
+    length_seconds: 960.0,
+    // 8 PM to 6 AM: ten in-game hours, about 96 s each.
+    dusk_hour: 20.0,
+    night_hours: 10.0,
+    // Mistakes slow progress, but never below this share of the normal
+    // rate: the most a voyage can run late is length * (1 / this - 1).
+    min_progress_rate: 0.75,
+    // Phases of the night (GDD 5.4): each ends this many in-game hours
+    // after dusk.
+    phases: [
+        (name: "dusk", ends_after_hours: 2.0),
+        (name: "early night", ends_after_hours: 5.0),
+        (name: "witching hours", ends_after_hours: 8.0),
+        (name: "before dawn", ends_after_hours: 10.0),
+    ],
+    // Working on things: hold interact while facing one, within reach.
+    interact: (
+        reach: 1.8,
+        cone_degrees: 40.0,
+        eye_height: 1.6,
+    ),
+    // The COMPASS(TM) on the bridge, in front of the wheel (GDD 12).
+    compass: (
+        position: (0.0, 6.1, 14.8),
+        // Left alone for the whole voyage, the drift makes it about 1.5
+        // minutes late; calibrating every few minutes costs a few seconds.
+        drift_degrees_per_minute: 2.0,
+        max_error_degrees: 45.0,
+        full_error_degrees: 30.0,
+        course_floor: 0.85,
+        attention_degrees: 10.0,
+        calibrate_seconds: 3.0,
+    ),
+    // The boiler (GDD 6.1): 2 or 3 problems per voyage.
+    boiler: (
+        // The valve, on the boiler's starboard side.
+        position: (1.6, -0.6, 8.0),
+        faults_per_voyage: (2, 3),
+        // Between 10% and 90% of the way through the night.
+        window: (0.1, 0.9),
+        min_gap_seconds: 120.0,
+        normal_pressure: 0.5,
+        // A problem reaches the red line this long after it starts.
+        rise_seconds: 75.0,
+        // Then the safety valve vents: half speed for this long.
+        vent_seconds: 45.0,
+        vented_speed: 0.5,
+        settle_rate: 0.05,
+        fix_seconds: 4.0,
+    ),
+    // The cargo (GDD 6.5): crates in the hold, two rows each side of the
+    // aisle, floor centers.
+    cargo: (
+        crates: [
+            (-3.4, -1.8, -16.5), (-3.4, -1.8, -14.5), (-3.4, -1.8, -8.0), (-3.4, -1.8, -6.0),
+            (3.4, -1.8, -16.5), (3.4, -1.8, -14.5), (3.4, -1.8, -8.0), (3.4, -1.8, -6.0),
+        ],
+        crate_size: (1.2, 1.0, 1.2),
+        // Intact crates needed to pass the delivery.
+        required: 6,
+        // Lashing lost per minute (tight is 1.0); loose below loose_below.
+        wear_per_minute: [
+            ("Calm", 0.03),
+            ("Moderate", 0.08),
+            ("Storm", 0.2),
+        ],
+        loose_below: 0.35,
+        // A loose crate may shift when a roll turns at this tilt or more.
+        shift_tilt_degrees: 3.0,
+        break_chance: 0.25,
+        tighten_seconds: 2.0,
+    ),
+)

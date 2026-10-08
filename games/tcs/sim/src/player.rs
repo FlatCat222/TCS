@@ -129,6 +129,8 @@ pub struct PlayerCommand {
     /// (radians); pitch looks up.
     pub yaw: f32,
     pub pitch: f32,
+    /// Holding the interact input: work on what the player faces.
+    pub interact: bool,
 }
 
 /// The input a player is currently acting on (sim state).
@@ -138,6 +140,8 @@ pub struct PlayerInput {
     pub run: bool,
     pub yaw: f32,
     pub pitch: f32,
+    /// Holding the interact input (calibrate, fix, tighten).
+    pub interact: bool,
 }
 
 impl From<&PlayerCommand> for PlayerInput {
@@ -147,6 +151,7 @@ impl From<&PlayerCommand> for PlayerInput {
             run: c.run,
             yaw: c.yaw,
             pitch: c.pitch.clamp(-1.55, 1.55),
+            interact: c.interact,
         }
     }
 }

@@ -386,6 +386,7 @@ mod tests {
             seas: SeaStates::new(&SeaStatesConfig::default()).unwrap(),
             ship: shipped_ship(),
             player: tcs_sim::player::PlayerConfig::default(),
+            voyage: tcs_sim::voyage::VoyageConfig::default(),
             seed: 1,
         })
         .unwrap()
