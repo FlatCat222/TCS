@@ -94,6 +94,12 @@ fn neglect_makes_the_voyage_late_but_bounded() {
         );
         let bound = config.length_seconds * (1.0 / f64::from(config.min_progress_rate) - 1.0);
         assert!(s.late_seconds > 30.0 && s.late_seconds < bound);
+        // The clock ran slow with the ship: dawn comes on arrival.
+        assert!(
+            (s.clock_hour - 6.0).abs() < 1e-6,
+            "arrived at {}",
+            s.clock_hour
+        );
         lates.push(s.late_seconds);
     }
     eprintln!("late by (s), neglecting everything: {lates:.0?}");
@@ -149,9 +155,15 @@ fn a_player_calibrates_the_compass_by_holding_interact() {
         true,
         f64::from(config.compass.calibrate_seconds) * 0.5,
     );
-    assert!(sim.player_work(0).is_some(), "working on it");
+    let work = sim.player_work(0).expect("facing the COMPASS");
+    assert_eq!(work.job, tcs_sim::interact::Job::Calibrate);
+    assert!(
+        work.holding && work.fraction > 0.4,
+        "working on it: {work:?}"
+    );
     hold(&mut sim, false, 0.1);
-    assert!(sim.player_work(0).is_none(), "let go: starts over");
+    let work = sim.player_work(0).expect("still facing it");
+    assert!(!work.holding && work.fraction == 0.0, "let go: starts over");
     hold(
         &mut sim,
         true,

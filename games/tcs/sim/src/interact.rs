@@ -15,8 +15,34 @@ use crate::voyage::InteractConfig;
 pub struct PlayerAction {
     /// The thing being worked on.
     pub target: Option<Entity>,
+    /// The job the player is facing right now (whether or not they hold
+    /// interact), for the client's prompt.
+    pub facing: Option<Entity>,
     /// Seconds held so far.
     pub held: f32,
+}
+
+/// The kinds of work on the ship (the client names them in its prompt).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    /// The COMPASS™: put the ship back on course.
+    Calibrate,
+    /// The boiler: turn the valve to fix a problem.
+    TurnValve,
+    /// A crate: tighten its lashings.
+    Tighten,
+}
+
+/// The job a player faces, for the client: what it is and, while they hold
+/// interact, how far along.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerWork {
+    pub job: Job,
+    pub target: Entity,
+    /// Holding interact on it right now.
+    pub holding: bool,
+    /// 0 to 1.
+    pub fraction: f32,
 }
 
 /// Something a player could work on right now.
@@ -71,7 +97,7 @@ impl PlayerAction {
     /// entity whose job was just finished.
     pub fn step(&mut self, held: bool, target: Option<Workable>, dt: f32) -> Option<Entity> {
         let Some(target) = target.filter(|_| held) else {
-            *self = Self::default();
+            (self.target, self.held) = (None, 0.0);
             return None;
         };
         if self.target != Some(target.entity) {
@@ -80,7 +106,7 @@ impl PlayerAction {
         }
         self.held += dt;
         if self.held >= target.hold_seconds {
-            *self = Self::default();
+            (self.target, self.held) = (None, 0.0);
             return Some(target.entity);
         }
         None

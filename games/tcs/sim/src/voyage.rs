@@ -106,7 +106,8 @@ pub struct Voyage {
     pub arrival_seconds: f64,
     /// Seconds (before arrival) in which something needed the player.
     pub busy_seconds: f64,
-    /// When the boiler acts up (seconds after dusk), chosen at the start.
+    /// When the boiler acts up, as points in the night (progress, 0 to 1),
+    /// chosen at the start.
     pub boiler_faults: Vec<f64>,
     /// The next entry of `boiler_faults` still to happen.
     pub next_fault: u32,
@@ -123,9 +124,11 @@ impl Voyage {
         }
     }
 
-    /// In-game hours since dusk (keeps counting past dawn if late).
+    /// In-game hours since dusk. The clock follows the voyage's progress,
+    /// not real time: a slow ship makes the clock run slow (and the night
+    /// longer in real time), and dawn always comes on arrival (GDD 5.3).
     pub fn hours_since_dusk(&self, config: &VoyageConfig) -> f64 {
-        self.elapsed / config.length_seconds.max(1.0) * f64::from(config.night_hours)
+        self.progress * f64::from(config.night_hours)
     }
 
     /// The clock on the bridge, 0 to 24 (e.g. 23.5 is 11:30 PM).
@@ -194,13 +197,16 @@ impl Voyage {
 }
 
 /// Picks when the boiler acts up: a count between the configured bounds,
-/// spread through the voyage window with a minimum gap (GDD 6.1).
+/// spread through the voyage window with a minimum gap (GDD 6.1). The
+/// times are points in the night (progress), so they keep their place on the
+/// clock however fast the ship sails.
 fn schedule_faults(config: &BoilerConfig, length: f64, rng: &mut SimRng) -> Vec<f64> {
     let (lo, hi) = config.faults_per_voyage;
     let count = lo + (rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32;
-    let start = length * f64::from(config.window.0);
-    let end = length * f64::from(config.window.1);
-    let gap = f64::from(config.min_gap_seconds);
+    let start = f64::from(config.window.0);
+    let end = f64::from(config.window.1);
+    // The gap is in seconds at full speed; as progress, divide by the length.
+    let gap = f64::from(config.min_gap_seconds) / length.max(1.0);
     // Even slots with a random place inside each: always spread, always
     // within the window, and the gap holds whenever it fits.
     let slot = (end - start) / f64::from(count.max(1));
@@ -242,6 +248,8 @@ mod tests {
         let worst = config.length_seconds * (1.0 / f64::from(config.min_progress_rate) - 1.0);
         assert!((late - worst).abs() < 1.0, "late {late}, bound {worst}");
         assert_eq!(v.quiet_fraction(), 0.0);
+        // The clock ran slow with the ship: still dawn on arrival.
+        assert!((v.clock_hour(&config) - 6.0).abs() < 1e-9);
     }
 
     #[test]
@@ -250,7 +258,7 @@ mod tests {
         let mut v = Voyage::default();
         assert_eq!(v.clock_hour(&config), 20.0);
         assert_eq!(config.phases[v.phase(&config)].name, "dusk");
-        v.elapsed = config.length_seconds * 0.5; // 5 hours in: 1 AM
+        v.progress = 0.5; // halfway: 5 hours in, 1 AM
         assert!((v.clock_hour(&config) - 1.0).abs() < 1e-9);
         assert_eq!(config.phases[v.phase(&config)].name, "witching hours");
     }
@@ -265,12 +273,13 @@ mod tests {
             let n = a.boiler_faults.len();
             assert!((2..=3).contains(&n), "{n} faults");
             for w in a.boiler_faults.windows(2) {
-                assert!(w[1] - w[0] >= f64::from(config.boiler.min_gap_seconds) - 1e-6);
+                let gap = f64::from(config.boiler.min_gap_seconds) / config.length_seconds;
+                assert!(w[1] - w[0] >= gap - 1e-9);
             }
             let (lo, hi) = config.boiler.window;
             for t in &a.boiler_faults {
-                assert!(*t >= config.length_seconds * f64::from(lo));
-                assert!(*t <= config.length_seconds * f64::from(hi));
+                assert!(*t >= f64::from(lo));
+                assert!(*t <= f64::from(hi));
             }
         }
     }

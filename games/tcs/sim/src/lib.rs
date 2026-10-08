@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use engine_core::math::Vec3;
 
-use crate::interact::{PlayerAction, Workable};
+use crate::interact::{Job, PlayerAction, PlayerWork, Workable};
 use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
 use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerState, ShipFrame};
 use crate::rng::SimRng;
@@ -79,6 +79,9 @@ pub enum Command {
     /// A player's motion-comfort setting, 0 to 1 (GDD 19): it scales their
     /// stumbles.
     SetPlayerComfort { player: u8, comfort: f32 },
+    /// Developer tool: start a boiler problem now (if the boiler is free),
+    /// to test without waiting for the director. Not part of the schedule.
+    StartBoilerProblem,
 }
 
 /// The whole TCS simulation state.
@@ -265,6 +268,14 @@ impl Sim {
                         tracing::info!(player, "player joined");
                     }
                 }
+                Command::StartBoilerProblem => {
+                    for (_, boiler) in self.world.query::<&mut Boiler>().iter() {
+                        if boiler.can_fault() {
+                            boiler.fault = true;
+                            tracing::info!("boiler problem (developer key)");
+                        }
+                    }
+                }
                 Command::RemovePlayer { player } => {
                     if let Some(e) = self.player(player) {
                         despawn_recursive(&mut self.world, e);
@@ -401,6 +412,7 @@ impl Sim {
                 &config.interact,
                 &workables,
             );
+            action.facing = target.map(|w| w.entity);
             if let Some(e) = action.step(input.interact, target, dt) {
                 done.push(e);
             }
@@ -450,7 +462,7 @@ impl Sim {
             let due = voyage
                 .boiler_faults
                 .get(voyage.next_fault as usize)
-                .is_some_and(|&t| voyage.elapsed >= t);
+                .is_some_and(|&t| voyage.progress >= t);
             if due && !voyage.arrived && boiler.can_fault() {
                 boiler.fault = true;
                 voyage.next_fault += 1;
@@ -546,22 +558,39 @@ impl Sim {
         out.sort_by_key(|(e, _)| e.index());
     }
 
-    /// How far player `id` is through the job they are holding interact on:
-    /// the entity and 0 to 1.
-    pub fn player_work(&self, id: u8) -> Option<(Entity, f32)> {
+    /// The job player `id` faces, and how far along it is while they hold
+    /// interact (for the client's prompt and progress bar).
+    pub fn player_work(&self, id: u8) -> Option<PlayerWork> {
         let player = self.player(id)?;
         let action = *self.world.get::<PlayerAction>(player)?;
-        let target = action.target?;
+        let target = action.facing?;
+        let (job, seconds) = self.job_of(target)?;
+        let holding = action.target == Some(target);
+        Some(PlayerWork {
+            job,
+            target,
+            holding,
+            fraction: if holding {
+                action.fraction(seconds)
+            } else {
+                0.0
+            },
+        })
+    }
+
+    /// What kind of job `entity` is, and how long it takes to hold.
+    fn job_of(&self, entity: Entity) -> Option<(Job, f32)> {
         let config = &self.voyage_config;
         let world = &self.world;
-        let seconds = if world.get::<Compass>(target).is_some() {
-            config.compass.calibrate_seconds
-        } else if world.get::<Boiler>(target).is_some() {
-            config.boiler.fix_seconds
+        if world.get::<Compass>(entity).is_some() {
+            Some((Job::Calibrate, config.compass.calibrate_seconds))
+        } else if world.get::<Boiler>(entity).is_some() {
+            Some((Job::TurnValve, config.boiler.fix_seconds))
+        } else if world.get::<Crate>(entity).is_some() {
+            Some((Job::Tighten, config.cargo.tighten_seconds))
         } else {
-            config.cargo.tighten_seconds
-        };
-        Some((target, action.fraction(seconds)))
+            None
+        }
     }
 
     /// Number of ticks run so far.

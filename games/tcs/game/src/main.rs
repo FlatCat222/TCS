@@ -374,8 +374,8 @@ impl Game for Tcs {
                 v.crates_intact, v.crates_total, v.crates_required, v.crates_loose
             ),
         ));
-        if let Some((_, done)) = sim.player_work(0) {
-            lines.push(("working", format!("{:.0}%", done * 100.0)));
+        if let Some(work) = sim.player_work(0).filter(|w| w.holding) {
+            lines.push(("working", format!("{:.0}%", work.fraction * 100.0)));
         }
         lines.push((
             "comfort",
