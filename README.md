@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is in progress:** the CPU software renderer is built (the game now runs without any GPU), and the ship has sound: waves on the hull, creaking timbers, and footsteps (placeholders).
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 has begun:** the game's systems, starting with the night clock, the boiler, the COMPASS™, and the cargo.
 
 ---
 
@@ -185,8 +185,8 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 |---|---|---|
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
 | 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Done (2026-10-07) |
-| 2 | CPU software renderer, audio (the physics upgrade waits until a system needs it) | In progress: software renderer and audio done |
-| 3 | TCS systems: boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | Planned |
+| 2 | CPU software renderer, audio (the physics upgrade waits until a system needs it) | Done (2026-10-08) |
+| 3 | TCS systems: night clock, boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | In progress: the systems core |
 
 Phase 1 exists to answer four feel questions about the game before more is built:
 

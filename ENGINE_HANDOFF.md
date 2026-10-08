@@ -222,8 +222,8 @@ Deliver, in roughly this order:
 - No smooth gradients or high-res game UI appear in the retro path output.
 
 ### Later phases (context only; do not build yet)
-- **Phase 2:** `render-soft` (CPU software rasterizer for the retro path), audio, collision/physics upgrade (`rapier`) as TCS needs. **Status:** in progress (D-072). `render-soft` (D-073) and audio (D-074) are built; `rapier` is deferred until a system needs it.
-- **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds.
+- **Phase 2:** `render-soft` (CPU software rasterizer for the retro path), audio, collision/physics upgrade (`rapier`) as TCS needs. **Status:** complete (2026-10-08, D-075). `render-soft` (D-073) and audio (D-074) are built; `rapier` is deferred until a system needs it.
+- **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds. **Status:** in progress, starting with the systems core (D-076; the night clock and pacing are designed in GDD 0.7, sections 5.3 and 5.4).
 - **Later:** richer editor (beyond the inspector), scripting, asset pipeline tools, chunk streaming, Steam integration.
 
 ---

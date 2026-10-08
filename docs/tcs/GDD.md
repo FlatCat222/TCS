@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through the Phase 1 greybox)  
-> **Version:** 0.6  
+> **Status:** Pre-production (design direction set; engine built through Phase 2)  
+> **Version:** 0.7  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -19,6 +19,7 @@
 | 0.4 | Added the night sky: stars on clear nights that twinkle subtly, hidden by haze and storms; the sky is lighter at the horizon and darkest overhead. Weather now also sets sky haze and how many stars show. The sea is mostly dark, catching moonlight only on wave faces turned toward the moon. |
 | 0.5 | Fog is its own weather condition, independent of storms: a calm night can be foggy and a rough one clear. Added meteor showers: an occasional sky event on clear nights. The greybox confirmed the walking pace (bridge to boiler room is about 16 seconds at a walk). Noted hatch covers for later, so dropping through a hatch is not a free shortcut. |
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
+| 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: perfect play arrives at dawn, mistakes can make the night up to about a minute longer. Added pacing: a director that schedules threats by phase of the night, and chores (COMPASS™ calibration, cargo lashings) so the player has something to do about 90% of the voyage. The boiler stays minor: 2 or 3 problems per voyage. |
 
 ---
 
@@ -196,7 +197,37 @@ A typical voyage is intended to last about **14 to 18 minutes** of real time.
 
 This is a working target, not a fixed rule. The length is a tunable value, to be adjusted once a full voyage can be played. Event spacing, the night clock, and pacing all derive from it.
 
-Every delivery is the same length of night; difficulty never comes from making nights longer.
+Every delivery is the same length of night; difficulty never comes from making nights longer. **The only thing that lengthens a voyage is the player's own mistakes** (section 5.3): a ship that is off course or short of steam arrives late, by up to about a minute. A minute more in rough seas is a real cost.
+
+### 5.3 The Night Clock
+
+Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread over the voyage length: at 16 minutes, one in-game hour is about 96 seconds. Times and lengths are tunable.
+
+- **Arrival comes from progress, not the clock.** The ship covers the route as it sails. With no mistakes it arrives exactly at dawn. Sailing off course (an uncalibrated COMPASS™, section 12) or slowly (boiler trouble, section 6.1) slows progress, so the ship arrives after dawn. Progress never stops completely, so the delay stays around a minute at worst; the night's threats keep coming until arrival.
+- **Reading the time is time management.** The time is shown in the world, not on a HUD: a clock on the bridge, which the player has to walk to.
+- **The ship's bell** rings once every in-game hour, so the player keeps a rough sense of the time anywhere on the ship. (More often would get annoying at this pace.)
+
+### 5.4 Pacing: Something to Do
+
+The player should have something to do for about **90% of the voyage**. Threats (skeletons, Jerry, storms) are the peaks; between them, the ship needs looking after.
+
+**A director, not a script.** The night has phases that set how much happens:
+
+| In-game time | Phase | Feel |
+|---|---|---|
+| 8 to 10 PM | Dusk | Mostly chores; one easy threat |
+| 10 PM to 1 AM | Early night | Threats begin to overlap |
+| 1 to 4 AM | Witching hours | The peak |
+| 4 AM to arrival | Before dawn | One last push, then quieter |
+
+Within each phase, events are scheduled from the voyage's seed with minimum and maximum gaps, so every night is different but fair. The director deliberately lets some events coincide, to make decisions like *the boiler pressure is climbing, but a skeleton is on the hull: go below now, or deal with the skeleton first?*
+
+**Chores** are low-pressure tasks that can be put off, but not forever. They keep the player moving between the bridge, the boiler room, and the hold:
+
+- **COMPASS™ calibration** (bridge): the course slowly drifts; calibrating corrects it (section 12).
+- **Cargo lashings** (hold): rough seas loosen the straps; a loose crate can shift and break (section 6.5).
+
+Later chores, with the systems they belong to: relighting lanterns (with Jerry and the lighting pass), and pumping the bilge (with storms).
 
 ### 5.2 Endless Deliveries
 
@@ -231,6 +262,10 @@ Examples:
 - Cooling problem
 
 The player may need to leave their current position, repair the problem, and return to their previous task.
+
+**How often:** about **2 or 3 problems per voyage**, placed by the director (section 5.4), sometimes at awkward moments on purpose. The boiler is a minor part of the game: something to keep the player busy and force a decision, not a system to master.
+
+**If ignored:** the boiler loses steam and the ship slows, so the voyage runs late (section 5.3), and a slow ship is easier prey for everything else.
 
 ---
 
@@ -323,6 +358,8 @@ Cargo can potentially be:
 - Successfully delivered
 
 Delivering at least the required number of intact packages lets the player move on to the next delivery (see 5.2). There is no payment.
+
+**Lashings:** cargo in the hold is strapped down. The ship's motion slowly loosens the straps, faster in rough seas. A loose crate can shift as the ship rolls and break what is inside. Re-tightening the lashings is a chore (section 5.4).
 
 ---
 
@@ -553,6 +590,8 @@ The game's world can contain a fictional commercial compass system.
 Older versions may drift over time, requiring the latest version.
 
 This is intentionally absurd and is not treated as an important mystery.
+
+**Calibration is a chore** (section 5.4). The autopilot steers by the COMPASS™, and the COMPASS™ drifts, so the ship slowly wanders off course. Calibrating it on the bridge puts the ship back on course. Leaving it too long makes the voyage late (section 5.3). As the ship ages over the deliveries, the COMPASS™ drifts faster.
 
 ---
 
@@ -813,12 +852,13 @@ Once the feel questions are answered, the first full voyage adds the original pr
 - The ship (a big repurposed pirate ship)
 - One cargo shipment with simple tracking (packages intact vs. required)
 - One working camera (VHS-style)
-- One boiler problem
+- Boiler problems (2 or 3 per voyage)
 - One skeleton
 - One weapon
 - One storm
 - One basic Jerry encounter
-- A night clock
+- The night clock, the ship's bell, and arrival by voyage progress (section 5.3)
+- The director and two chores: COMPASS™ calibration and cargo lashings (section 5.4)
 - Placeholder intro and arrival (no land in sight during play)
 - The delivery report, with retry on failure
 
@@ -826,7 +866,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 ### 22.4 Milestones After the Greybox
 
-1. **Systems core:** night clock, boiler problem, cargo tracking.
+1. **Systems core:** night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings and tracking.
 2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition.
 3. **VHS camera feed.**
 4. **Jerry encounter:** glow in the fog, lights-off response.
@@ -871,7 +911,7 @@ These are intentionally undecided and should be resolved during development.
 
 **Systems**
 - Exact cargo system
-- How navigation works
+- How navigation works beyond COMPASS™ calibration (charts, course changes)
 - Exact storm mechanics beyond sea-state-driven motion
 - Skeleton types and behaviors
 - Jerry's exact visual design and detection behavior
@@ -907,6 +947,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved in 0.5:** walking, running, and climbing speeds (confirmed by feel in the greybox); fog is a weather condition of its own, independent of storms; occasional meteor showers on clear nights; the engine is ready for co-op if it is ever added (the simulation state can be saved and restored, and players can join and leave).
 
 **Resolved in 0.6:** the Phase 1 greybox feel test: the palette and dither look intentional, walking and running on the tilting ship feel good, stumbles read as the character stumbling (not accidental physics), and shimmer on moving edges is not a problem; the sea never shows inside the ship; clouds will be blocky, with more depth in the middle.
+
+**Resolved in 0.7:** how the night clock works (dusk to dawn, read on the bridge, a bell each hour; arrival by progress, so only mistakes make a voyage late), how often the boiler acts up (2 or 3 times per voyage), and what fills the time between threats (the director and chores).
 
 ---
 

@@ -456,3 +456,24 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - **Measured:** in the game, 60 fps with audio on; the ten sounds decode to 1.5 MB; game-owned memory 7.2 MB in total (kira keeps its own stereo float copy of each sound played; the audio budget is 24 MB).
 **Not verified:** how it sounds. That needs Wayne's ears; the volumes, intervals, and creak thresholds in `config/audio.ron` are first guesses to tune by ear.
 **Update, same day (Wayne's listening test):** waves and creaks sound good; footsteps were too loud and walking sounded like a trot. Footsteps followed the head bob, a step every 0.75 m: 4 a second at the 3 m/s walk, over 7 running. They now have their own step lengths in `audio.ron`: 0.83 m walking (10% slower, about 3.6 a second) and 0.94 m running (20% slower, about 5.9), blended in between by speed; volumes roughly halved (walk 0.2, run 0.3, ladder 0.18). The head bob is unchanged, so steps and bob no longer line up exactly; at 4 cm of bob that should not show, but if it does, the bob's stride can follow the same step lengths.
+
+### D-075: Phase 2 complete (2026-10-08)
+**Decision:** Phase 2 is done (Wayne moved on to Phase 3 planning after the audio was merged; say so if anything should be added first). Delivered: `render-soft`, the CPU software renderer, with automatic fallback, live switching, and safe mode (D-073); audio with kira and CC0 placeholder ship sounds, tuned by ear (D-074). The `rapier` physics upgrade is deferred to whichever Phase 3 milestone first needs dynamic bodies or shapes other than boxes (D-072). Next: Phase 3, starting with milestone 1, the systems core (GDD 22.4).
+
+---
+
+## Phase 3
+
+### D-076: The night clock, pacing, and the systems core (2026-10-08)
+**Design (Wayne, GDD 0.7, sections 5.3, 5.4, 6.1, 6.5, 12):**
+- The night runs from 8 PM to 6 AM of in-game time over the voyage length (16 minutes: about 96 s per in-game hour). **Arrival comes from voyage progress:** perfect play arrives exactly at dawn. Only player mistakes make it late: an uncalibrated COMPASS™ drifts the ship off course, and boiler trouble slows it. Progress never stops, so the overrun stays around a minute at worst. Threats continue until arrival.
+- The time is read on a clock on the bridge (walking there is part of the time management). The ship's bell rings once per in-game hour.
+- A seeded director schedules events by phase of the night (dusk, early night, witching hours, before dawn), sometimes deliberately overlapping them. The boiler has 2 or 3 problems per voyage. Two chores fill the time between threats: COMPASS™ calibration (bridge) and cargo lashings (hold). The goal is something to do about 90% of the voyage.
+- Order: the systems core first, then the skeleton and weapon, then the VHS camera, then Jerry (he depends on the lanterns and lighting).
+**How it will be built (simplest defaults, revisit as needed):**
+- **All in `tcs-sim`, as components** on a voyage entity and on the boiler, the COMPASS™, and each crate (sim snapshots save components, not resources, D-067). Times in seconds, so 30 and 60 Hz agree (rule 11). Randomness from the sim's seeded RNG. Tunables in a new `config/voyage.ron`.
+- **Progress:** the ship's progress per second is a base rate (so a perfect voyage takes exactly the voyage length) times a course factor (falls as the heading error grows) times a speed factor (falls when the boiler is short of steam), never below a configured floor.
+- **Interacting:** player commands gain a held "interact" input; the sim finds the nearest interactable the player is facing, within reach, and holding it for a configured time completes the job (calibrate, re-tighten, fix). This is the first player action beyond moving.
+- **Showing state without a HUD:** the bridge clock's hands, the boiler's pressure needle, and the COMPASS™ needle are meshes the client turns from sim state. No text UI is needed yet (prompts and the delivery report will bring the bitmap font later).
+- **Sounds:** the hourly bell and the job sounds join the presentation-side ship audio (D-074).
+- **The headless voyage runner** (handoff M2, the Pi Zero stress test) comes in the same milestone, once a voyage can be played start to finish by a scripted player.
