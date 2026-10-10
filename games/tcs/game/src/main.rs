@@ -6,6 +6,7 @@ mod instruments;
 mod look_test;
 mod prompt;
 mod report;
+mod skeletons;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
@@ -19,6 +20,7 @@ use engine_scene::{GlobalTransform, Name, PreviousGlobalTransform};
 use tcs_sim::player::{PlayerConfig, PlayerState};
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
+use tcs_sim::skeleton::SkeletonConfig;
 use tcs_sim::traversal::TraversalTimer;
 use tcs_sim::voyage::VoyageConfig;
 use tcs_sim::{Command, Sim, SimConfig};
@@ -29,6 +31,7 @@ use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
 use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig};
 use crate::report::Report;
+use crate::skeletons::{FiguresConfig, Skeletons};
 
 /// Developer keys that switch the sea state: the first, second, and third
 /// state in `config/sea_states.ron` (Calm, Moderate, Storm).
@@ -41,6 +44,11 @@ const OVERVIEW_KEY: KeyCode = KeyCode::F3;
 /// for the director (developer builds only).
 #[cfg(feature = "dev-tools")]
 const BOILER_PROBLEM_KEY: KeyCode = KeyCode::F4;
+
+/// Developer key: a skeleton starts climbing the hull now (developer builds
+/// only).
+#[cfg(feature = "dev-tools")]
+const SKELETON_KEY: KeyCode = KeyCode::F5;
 
 /// Keys that step the comfort setting down and up, and by how much (until
 /// an options menu exists).
@@ -63,6 +71,8 @@ struct Tcs {
     mouse_look: bool,
     /// The bridge clock, gauges, and crates as drawn (presentation only).
     instruments: Instruments,
+    /// The skeletons as drawn (presentation only).
+    skeletons: Skeletons,
     /// The interact prompt and progress bar, and the binding it names.
     prompt: Prompt,
     interact: InteractBinding,
@@ -85,10 +95,12 @@ impl Tcs {
         let ship: ShipConfig = ctx.load_config("ship.ron")?;
         let player: PlayerConfig = ctx.load_config("player.ron")?;
         let voyage: VoyageConfig = ctx.load_config("voyage.ron")?;
+        let skeletons: SkeletonConfig = ctx.load_config("skeletons.ron")?;
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
         let instruments: InstrumentsConfig = ctx.load_config("instruments.ron")?;
+        let figures: FiguresConfig = ctx.load_config("figures.ron")?;
         let ui: UiConfig = ctx.load_config("ui.ron")?;
         let controls: ControlsConfig = ctx.load_config("controls.ron")?;
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
@@ -101,10 +113,17 @@ impl Tcs {
             ship,
             player,
             voyage,
+            skeletons,
             seed,
         })?;
         let instruments =
             Instruments::new(instruments, &mut scene, ctx.look(), sim.voyage_config());
+        let skeletons = Skeletons::new(
+            figures,
+            &mut scene,
+            ctx.look(),
+            sim.skeleton_config().max_aboard,
+        );
         scene.tick(&ship_pose(&sim), &player_pose(&sim));
         let audio = {
             let _memory = memory::scope(Category::Audio);
@@ -128,6 +147,7 @@ impl Tcs {
             overview: false,
             audio,
             instruments,
+            skeletons,
             report: Report::new(ui.clone(), ctx.look()),
             prompt: Prompt::new(ui, ctx.look()),
             interact: InteractBinding::new(&controls),
@@ -293,6 +313,7 @@ impl Game for Tcs {
         self.sim.tick(dt);
         let status = self.sim.voyage_status();
         self.instruments.tick(&mut self.scene, &status, &self.sim);
+        self.skeletons.tick(&mut self.scene, &self.sim);
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));
         self.update_bob(&view, dt as f32);
@@ -313,6 +334,10 @@ impl Game for Tcs {
                 #[cfg(feature = "dev-tools")]
                 if code == BOILER_PROBLEM_KEY {
                     self.sim.push_command(Command::StartBoilerProblem);
+                }
+                #[cfg(feature = "dev-tools")]
+                if code == SKELETON_KEY {
+                    self.sim.push_command(Command::SpawnSkeleton);
                 }
                 if code == OVERVIEW_KEY {
                     self.overview = !self.overview;
@@ -408,6 +433,13 @@ impl Game for Tcs {
             ));
         }
         lines.push(("quiet so far", format!("{:.0}%", v.quiet_fraction * 100.0)));
+        lines.push((
+            "skeletons",
+            format!(
+                "{} climbing, {} aboard, {} smashing; {} came",
+                v.skeletons_climbing, v.skeletons_aboard, v.skeletons_smashing, v.skeletons_spawned
+            ),
+        ));
         lines.push((
             "COMPASS",
             format!(

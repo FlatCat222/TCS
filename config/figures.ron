@@ -1,0 +1,16 @@
+// How creature figures move (D-079): presentation only. Skeletons are
+// chunky and deliberate (GDD 8): slow strides, stiff swings.
+(
+    // Meters walked per full stride, and how far legs and arms swing.
+    stride_meters: 1.1,
+    leg_swing_degrees: 28.0,
+    arm_swing_degrees: 22.0,
+    // The body bobs this much with each step.
+    bob_meters: 0.04,
+    // Arms reach this far up (from hanging down) while climbing the hull.
+    climb_reach_degrees: 150.0,
+    // One chop at a crate (keep near audio.ron's knock_every_seconds).
+    chop_seconds: 1.1,
+    // Standing about, the head turns this far each way.
+    look_around_degrees: 35.0,
+)

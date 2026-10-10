@@ -1,0 +1,404 @@
+//! Skeletons (GDD 8, D-079): they climb the hull from the sea, step aboard
+//! dripping, dawdle about the main deck (wander, stop, sometimes the wrong
+//! way), then go down to the hold and smash crates one at a time until
+//! stopped.
+//!
+//! The director schedules them by phase of the night from the voyage's
+//! seed ([`schedule`]); [`step`] moves one skeleton through its night.
+//! Tunables are in `config/skeletons.ron`. Times are seconds and speeds
+//! meters per second, so 30 and 60 Hz agree.
+
+use bevy_reflect::Reflect;
+use engine_core::math::Vec3;
+use engine_ecs::Entity;
+use serde::{Deserialize, Serialize};
+
+use crate::nav::NavGraph;
+use crate::rng::SimRng;
+use crate::voyage::PhaseConfig;
+
+/// `config/skeletons.ron`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SkeletonConfig {
+    /// How many skeletons come in each phase of the night (the voyage's
+    /// phases, in order): a range, picked from the voyage's seed.
+    pub per_phase: Vec<(u32, u32)>,
+    /// At most this many at once; the next waits until one is gone.
+    pub max_aboard: u32,
+    /// Where along the ship they climb (ship-space z range, the open main
+    /// deck), on either side.
+    pub board_z: (f32, f32),
+    /// The climb up the hull: from below the waterline to the rail, at
+    /// this distance out from the centerline.
+    pub hull_x: f32,
+    pub climb_from_y: f32,
+    pub rail_y: f32,
+    /// Where they land on the deck (distance from the centerline, deck
+    /// height).
+    pub deck_x: f32,
+    pub deck_y: f32,
+    pub climb_seconds: f32,
+    /// Over the rail and down onto the deck.
+    pub board_seconds: f32,
+    pub walk_speed: f32,
+    pub ladder_speed: f32,
+    /// How many places they wander to before heading for the cargo.
+    pub wanders: (u32, u32),
+    /// How long they stand about at each place.
+    pub pause_seconds: (f32, f32),
+    /// The nav points (`ship.ron`) they wander between.
+    pub wander_points: Vec<String>,
+    /// Seconds of hitting to break a crate.
+    pub smash_seconds: f32,
+    /// How far from a crate's side they stand to hit it.
+    pub smash_gap: f32,
+}
+
+impl Default for SkeletonConfig {
+    fn default() -> Self {
+        Self {
+            per_phase: vec![(1, 2), (2, 3), (3, 4), (1, 2)],
+            max_aboard: 3,
+            board_z: (-16.0, 6.0),
+            hull_x: 5.25,
+            climb_from_y: -1.2,
+            rail_y: 3.1,
+            deck_x: 3.9,
+            deck_y: 2.0,
+            climb_seconds: 8.0,
+            board_seconds: 1.2,
+            walk_speed: 1.1,
+            ladder_speed: 0.7,
+            wanders: (1, 3),
+            pause_seconds: (1.0, 4.0),
+            wander_points: Vec::new(),
+            smash_seconds: 6.0,
+            smash_gap: 0.45,
+        }
+    }
+}
+
+/// What a skeleton is doing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Reflect)]
+pub enum SkeletonPhase {
+    /// Up the outside of the hull.
+    #[default]
+    Climbing,
+    /// Over the rail onto the deck.
+    Boarding,
+    /// Walking somewhere for no good reason.
+    Wandering,
+    /// Standing about.
+    Pausing,
+    /// Walking to a crate.
+    Going,
+    /// Hitting a crate.
+    Smashing,
+}
+
+/// A skeleton (sim state). Its `Transform` (ship space, feet) is its
+/// position, turned to `yaw`.
+#[derive(Debug, Clone, Default, PartialEq, Reflect)]
+pub struct Skeleton {
+    pub phase: SkeletonPhase,
+    /// Seconds left in a timed phase (climbing, boarding, pausing,
+    /// smashing).
+    pub timer: f32,
+    /// Start and end of the climb or the step aboard.
+    pub from: Vec3,
+    pub to: Vec3,
+    /// The points being walked through, and the next one.
+    pub route: Vec<Vec3>,
+    pub next: u32,
+    pub wanders_left: u32,
+    /// The crate it is going for.
+    pub target: Option<Entity>,
+    /// Which way it faces (0 toward the bow, -Z).
+    pub yaw: f32,
+    /// Meters walked or climbed (the client swings its legs by this).
+    pub walked: f32,
+}
+
+/// A crate as skeletons see it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CrateSpot {
+    pub entity: Entity,
+    /// Floor center, ship space.
+    pub position: Vec3,
+    pub intact: bool,
+}
+
+/// What skeletons know about the ship this tick.
+pub struct Surroundings<'a> {
+    pub config: &'a SkeletonConfig,
+    pub nav: &'a NavGraph,
+    /// Nav point indices of `config.wander_points`.
+    pub wander: &'a [usize],
+    pub crates: &'a [CrateSpot],
+    /// Half the crate width (x), meters.
+    pub crate_half_width: f32,
+}
+
+/// When skeletons come (points in the night, progress 0 to 1, sorted): a
+/// count per phase from `config.per_phase`, at random points within it.
+pub fn schedule(
+    config: &SkeletonConfig,
+    phases: &[PhaseConfig],
+    night_hours: f32,
+    rng: &mut SimRng,
+) -> Vec<f64> {
+    let mut times = Vec::new();
+    let mut start = 0.0;
+    for (phase, &(lo, hi)) in phases.iter().zip(&config.per_phase) {
+        let end = (f64::from(phase.ends_after_hours) / f64::from(night_hours.max(0.1))).min(0.97);
+        let count = lo + (rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32;
+        for _ in 0..count {
+            times.push(start + f64::from(rng.next_f32()) * (end - start).max(0.0));
+        }
+        start = end;
+    }
+    times.sort_by(f64::total_cmp);
+    times
+}
+
+/// Facing along a flat direction (x, z): yaw 0 faces -Z.
+fn yaw_toward(d: Vec3) -> f32 {
+    (-d.x).atan2(-d.z)
+}
+
+impl Skeleton {
+    /// A new skeleton at the foot of its climb: on the starboard side if
+    /// `side` is positive, port otherwise, at ship-space `z`. Returns it and
+    /// where it starts.
+    pub fn climbing(config: &SkeletonConfig, side: f32, z: f32) -> (Self, Vec3) {
+        let side = side.signum();
+        let from = Vec3::new(side * config.hull_x, config.climb_from_y, z);
+        let to = Vec3::new(side * config.hull_x, config.rail_y, z);
+        (
+            Self {
+                phase: SkeletonPhase::Climbing,
+                timer: config.climb_seconds,
+                from,
+                to,
+                // Facing the hull.
+                yaw: yaw_toward(Vec3::new(-side, 0.0, 0.0)),
+                ..Self::default()
+            },
+            from,
+        )
+    }
+
+    /// Aboard (not still climbing the outside of the hull).
+    pub fn aboard(&self) -> bool {
+        self.phase != SkeletonPhase::Climbing
+    }
+
+    /// Walks the route for `dt` seconds; true once at its end.
+    fn walk(&mut self, position: &mut Vec3, config: &SkeletonConfig, dt: f32) -> bool {
+        let mut left = dt;
+        while left > 0.0 {
+            let Some(&target) = self.route.get(self.next as usize) else {
+                return true;
+            };
+            let d = target - *position;
+            let flat = Vec3::new(d.x, 0.0, d.z);
+            let climbing = d.y.abs() > flat.length();
+            let speed = if climbing {
+                config.ladder_speed
+            } else {
+                config.walk_speed
+            }
+            .max(0.01);
+            let distance = d.length();
+            if !climbing && flat.length() > 1e-3 {
+                self.yaw = yaw_toward(flat);
+            }
+            if speed * left >= distance {
+                *position = target;
+                left -= distance / speed;
+                self.walked += distance;
+                self.next += 1;
+            } else {
+                *position += d / distance * speed * left;
+                self.walked += speed * left;
+                left = 0.0;
+            }
+        }
+        self.next as usize >= self.route.len()
+    }
+
+    fn set_route(&mut self, from: Vec3, to: Vec3, nav: &NavGraph) {
+        nav.route(from, to, &mut self.route);
+        self.next = 0;
+    }
+
+    /// Off to a random wander point.
+    fn wander(&mut self, position: Vec3, s: &Surroundings<'_>, rng: &mut SimRng) {
+        self.phase = SkeletonPhase::Wandering;
+        let Some(&point) = pick(s.wander, rng) else {
+            self.route.clear();
+            return;
+        };
+        self.set_route(position, s.nav.position(point), s.nav);
+    }
+
+    /// Off to a random intact crate; wanders instead if there are none.
+    fn go_for_cargo(&mut self, position: Vec3, s: &Surroundings<'_>, rng: &mut SimRng) {
+        let intact = s.crates.iter().filter(|c| c.intact).count();
+        if intact == 0 {
+            self.target = None;
+            self.wander(position, s, rng);
+            return;
+        }
+        let k = (rng.next_u64() % intact as u64) as usize;
+        let spot = *s
+            .crates
+            .iter()
+            .filter(|c| c.intact)
+            .nth(k)
+            .expect("k < intact");
+        self.target = Some(spot.entity);
+        self.phase = SkeletonPhase::Going;
+        self.set_route(position, approach(&spot, s), s.nav);
+    }
+}
+
+/// Where a skeleton stands to hit `spot`: beside it, on the aisle side.
+fn approach(spot: &CrateSpot, s: &Surroundings<'_>) -> Vec3 {
+    let inward = -spot.position.x.signum();
+    spot.position + Vec3::X * inward * (s.crate_half_width + s.config.smash_gap)
+}
+
+fn pick<'a, T>(items: &'a [T], rng: &mut SimRng) -> Option<&'a T> {
+    if items.is_empty() {
+        None
+    } else {
+        items.get((rng.next_u64() % items.len() as u64) as usize)
+    }
+}
+
+fn range_u32(rng: &mut SimRng, (lo, hi): (u32, u32)) -> u32 {
+    lo + (rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32
+}
+
+/// Moves one skeleton through `dt` seconds of its night. Returns the crate
+/// it broke this tick, if any.
+pub fn step(
+    sk: &mut Skeleton,
+    position: &mut Vec3,
+    s: &Surroundings<'_>,
+    rng: &mut SimRng,
+    dt: f32,
+) -> Option<Entity> {
+    let config = s.config;
+    match sk.phase {
+        SkeletonPhase::Climbing => {
+            sk.timer -= dt;
+            let t = 1.0 - (sk.timer / config.climb_seconds.max(0.01)).clamp(0.0, 1.0);
+            let before = *position;
+            *position = sk.from.lerp(sk.to, t);
+            sk.walked += position.distance(before);
+            if sk.timer <= 0.0 {
+                let side = sk.to.x.signum();
+                sk.phase = SkeletonPhase::Boarding;
+                sk.timer = config.board_seconds;
+                sk.from = sk.to;
+                sk.to = Vec3::new(side * config.deck_x, config.deck_y, sk.to.z);
+            }
+        }
+        SkeletonPhase::Boarding => {
+            sk.timer -= dt;
+            let t = 1.0 - (sk.timer / config.board_seconds.max(0.01)).clamp(0.0, 1.0);
+            // An arc over the rail.
+            *position = sk.from.lerp(sk.to, t) + Vec3::Y * (t * std::f32::consts::PI).sin() * 0.6;
+            if sk.timer <= 0.0 {
+                *position = sk.to;
+                sk.wanders_left = range_u32(rng, config.wanders);
+                sk.wander(*position, s, rng);
+            }
+        }
+        SkeletonPhase::Wandering => {
+            if sk.walk(position, config, dt) {
+                sk.phase = SkeletonPhase::Pausing;
+                let (lo, hi) = config.pause_seconds;
+                sk.timer = rng.range(lo, hi.max(lo));
+            }
+        }
+        SkeletonPhase::Pausing => {
+            sk.timer -= dt;
+            if sk.timer <= 0.0 {
+                if sk.wanders_left > 0 {
+                    sk.wanders_left -= 1;
+                    sk.wander(*position, s, rng);
+                } else {
+                    sk.go_for_cargo(*position, s, rng);
+                }
+            }
+        }
+        SkeletonPhase::Going => {
+            let target = s.crates.iter().find(|c| Some(c.entity) == sk.target);
+            if !target.is_some_and(|c| c.intact) {
+                // Someone (or the sea) got there first.
+                sk.go_for_cargo(*position, s, rng);
+            } else if sk.walk(position, config, dt) {
+                sk.phase = SkeletonPhase::Smashing;
+                sk.timer = config.smash_seconds;
+                if let Some(c) = target {
+                    sk.yaw = yaw_toward(c.position - *position);
+                }
+            }
+        }
+        SkeletonPhase::Smashing => {
+            let target = s.crates.iter().find(|c| Some(c.entity) == sk.target);
+            if !target.is_some_and(|c| c.intact) {
+                sk.go_for_cargo(*position, s, rng);
+                return None;
+            }
+            sk.timer -= dt;
+            if sk.timer <= 0.0 {
+                let broken = sk.target;
+                sk.go_for_cargo(*position, s, rng);
+                return broken;
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::voyage::VoyageConfig;
+
+    #[test]
+    fn each_phase_gets_its_skeletons_seeded_and_in_order() {
+        let voyage = VoyageConfig::default();
+        let config = SkeletonConfig::default();
+        for seed in 0..100 {
+            let a = schedule(
+                &config,
+                &voyage.phases,
+                voyage.night_hours,
+                &mut SimRng::new(seed),
+            );
+            let b = schedule(
+                &config,
+                &voyage.phases,
+                voyage.night_hours,
+                &mut SimRng::new(seed),
+            );
+            assert_eq!(a, b);
+            let (lo, hi): (u32, u32) = config
+                .per_phase
+                .iter()
+                .fold((0, 0), |(l, h), &(a, b)| (l + a, h + b));
+            assert!((lo as usize..=hi as usize).contains(&a.len()));
+            assert!(a.windows(2).all(|w| w[0] <= w[1]));
+            assert!(a.iter().all(|&t| (0.0..0.97).contains(&t)));
+            // Dusk (the first 2 of 10 hours) gets its own one or two.
+            let dusk = a.iter().filter(|&&t| t < 0.2).count();
+            assert!((1..=2).contains(&dusk), "{dusk} at dusk");
+        }
+    }
+}

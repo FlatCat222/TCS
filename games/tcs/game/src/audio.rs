@@ -166,6 +166,14 @@ pub struct VoyageSoundsConfig {
     pub working_valve: Cue,
     pub working_tighten: Cue,
     pub working_every_seconds: f32,
+    /// Skeletons (D-079): a splash as one comes up out of the sea, drips
+    /// every `drip_every_seconds` while any is climbing the hull, and a
+    /// knock every `knock_every_seconds` while any is hitting a crate.
+    pub skeleton_splash: Cue,
+    pub skeleton_drip: Cue,
+    pub drip_every_seconds: f32,
+    pub skeleton_knock: Cue,
+    pub knock_every_seconds: f32,
 }
 
 /// The loaded sound for each voyage cue.
@@ -181,6 +189,9 @@ struct VoyageCues {
     working_calibrate: Option<Handle<Sound>>,
     working_valve: Option<Handle<Sound>>,
     working_tighten: Option<Handle<Sound>>,
+    skeleton_splash: Option<Handle<Sound>>,
+    skeleton_drip: Option<Handle<Sound>>,
+    skeleton_knock: Option<Handle<Sound>>,
 }
 
 /// What the ship sounds react to after one sim tick.
@@ -225,6 +236,9 @@ pub struct ShipAudio {
     warning_in: f32,
     /// Seconds until the next working sound.
     working_in: f32,
+    /// Seconds until the next skeleton drip and knock.
+    drip_in: f32,
+    knock_in: f32,
     /// Sounds started so far, for the inspector.
     played: u64,
     /// Sounds started since the last frame.
@@ -272,6 +286,9 @@ impl ShipAudio {
             working_calibrate: one(&v.working_calibrate),
             working_valve: one(&v.working_valve),
             working_tighten: one(&v.working_tighten),
+            skeleton_splash: one(&v.skeleton_splash),
+            skeleton_drip: one(&v.skeleton_drip),
+            skeleton_knock: one(&v.skeleton_knock),
         };
         if assets_dir.is_none() {
             tracing::warn!("no assets folder found: the ship is silent");
@@ -300,6 +317,8 @@ impl ShipAudio {
             previous: None,
             warning_in: 0.0,
             working_in: 0.0,
+            drip_in: 0.0,
+            knock_in: 0.0,
             pending: Vec::new(),
         }
     }
@@ -369,6 +388,38 @@ impl ShipAudio {
         }
         if v.crates_intact < before.crates_intact {
             self.cue(self.cues.crate_break, &c.crate_break, c.crate_break.volume);
+        }
+        // Skeletons: up out of the sea, dripping up the hull, hitting crates.
+        if v.skeletons_spawned > before.skeletons_spawned {
+            self.cue(
+                self.cues.skeleton_splash,
+                &c.skeleton_splash,
+                c.skeleton_splash.volume,
+            );
+        }
+        if repeating(
+            &mut self.drip_in,
+            v.skeletons_climbing > 0 && !v.arrived,
+            c.drip_every_seconds,
+            dt,
+        ) {
+            self.cue(
+                self.cues.skeleton_drip,
+                &c.skeleton_drip,
+                c.skeleton_drip.volume,
+            );
+        }
+        if repeating(
+            &mut self.knock_in,
+            v.skeletons_smashing > 0 && !v.arrived,
+            c.knock_every_seconds,
+            dt,
+        ) {
+            self.cue(
+                self.cues.skeleton_knock,
+                &c.skeleton_knock,
+                c.skeleton_knock.volume,
+            );
         }
     }
 
@@ -537,6 +588,22 @@ impl ClientRng {
     }
 }
 
+/// A sound repeating every `every` seconds while `on` (the first one right
+/// away): true when it is due this tick.
+fn repeating(left: &mut f32, on: bool, every: f32, dt: f32) -> bool {
+    if !on {
+        *left = 0.0;
+        return false;
+    }
+    *left -= dt;
+    if *left <= 0.0 {
+        *left = every.max(0.1);
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -689,6 +756,40 @@ mod tests {
             ..VoyageStatus::default()
         };
         a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 0);
+    }
+
+    #[test]
+    fn skeletons_splash_drip_and_knock() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        a.tick(&now, 0.1);
+        // One comes up out of the sea and climbs for 8 s: a splash, then
+        // drips every 1.3 s (the first right away).
+        now.voyage.skeletons_spawned = 1;
+        now.voyage.skeletons_climbing = 1;
+        let mut sounds = 0;
+        for _ in 0..80 {
+            a.tick(&now, 0.1);
+            sounds += count(&mut a);
+        }
+        assert_eq!(sounds, 1 + 7, "a splash and seven drips");
+        // Aboard and hitting a crate: a knock every 1.1 s.
+        now.voyage.skeletons_climbing = 0;
+        now.voyage.skeletons_aboard = 1;
+        now.voyage.skeletons_smashing = 1;
+        let mut knocks = 0;
+        for _ in 0..50 {
+            a.tick(&now, 0.1);
+            knocks += count(&mut a);
+        }
+        assert_eq!(knocks, 5);
+        // In port, silence.
+        now.voyage.arrived = true;
+        for _ in 0..50 {
+            a.tick(&now, 0.1);
+        }
         assert_eq!(count(&mut a), 0);
     }
 

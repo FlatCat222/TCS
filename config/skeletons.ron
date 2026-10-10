@@ -1,0 +1,37 @@
+// Skeletons (GDD 8, D-079): they climb the hull, dawdle on the main deck,
+// then go down to the hold and smash crates. Times are real seconds, speeds
+// meters per second, positions ship space (meters; +X starboard, -Z bow).
+(
+    // How many come in each phase of the night (voyage.ron's phases, in
+    // order: dusk, early night, witching hours, before dawn), as a range.
+    per_phase: [(1, 2), (2, 3), (3, 4), (1, 2)],
+    // At most this many at once; the next waits until one is gone.
+    max_aboard: 3,
+    // Where they climb: anywhere along the open main deck, either side.
+    board_z: (-16.0, 6.0),
+    // The climb: just outside the hull, from under the water to the rail.
+    hull_x: 5.25,
+    climb_from_y: -1.2,
+    rail_y: 3.1,
+    climb_seconds: 8.0,
+    // Over the rail onto the deck, landing this far from the centerline.
+    deck_x: 3.9,
+    deck_y: 2.0,
+    board_seconds: 1.2,
+    // Chunky and deliberate: slower than the player's 3 m/s walk.
+    walk_speed: 1.1,
+    ladder_speed: 0.7,
+    // Dawdling: how many places they wander to before going for the
+    // cargo, how long they stand about at each, and where (ship.ron nav
+    // points on the main deck).
+    wanders: (1, 3),
+    pause_seconds: (1.0, 4.0),
+    wander_points: [
+        "deck_port_fore", "deck_stbd_fore", "deck_port_fwd", "deck_stbd_fwd",
+        "deck_port_mid", "deck_stbd_mid", "deck_port_aft", "deck_stbd_aft",
+        "deck_port_stern", "deck_stbd_stern",
+    ],
+    // Hitting a crate this long breaks it; they stand this far from it.
+    smash_seconds: 6.0,
+    smash_gap: 0.45,
+)

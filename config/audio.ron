@@ -67,5 +67,13 @@
         working_valve: (file: "sounds/valve.ogg", volume: 0.3, rate: (1.4, 1.6)),
         working_tighten: (file: "sounds/tighten.ogg", volume: 0.25, rate: (1.5, 1.7)),
         working_every_seconds: 0.35,
+        // Skeletons (D-079), placeholders from the sounds already here: a
+        // splash as one comes up out of the sea, quick high drips while one
+        // climbs the hull, and a heavy knock while one hits a crate.
+        skeleton_splash: (file: "sounds/wave_02.flac", volume: 0.7, rate: (1.3, 1.45)),
+        skeleton_drip: (file: "sounds/wave_04.flac", volume: 0.2, rate: (2.6, 3.0)),
+        drip_every_seconds: 1.3,
+        skeleton_knock: (file: "sounds/break.ogg", volume: 0.45, rate: (0.55, 0.65)),
+        knock_every_seconds: 1.1,
     ),
 )

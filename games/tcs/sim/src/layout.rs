@@ -24,6 +24,8 @@ pub struct ShipLayout {
     /// The inside of the hull, where no sea is drawn (otherwise the waves
     /// show through the lower deck). Presentation only; the sim ignores it.
     pub dry_area: Option<DryAreaConfig>,
+    /// Where creatures can walk (`nav`, D-079).
+    pub nav: crate::nav::NavConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

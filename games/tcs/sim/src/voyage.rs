@@ -113,6 +113,14 @@ pub struct Voyage {
     pub next_fault: u32,
     /// The ship's roll rate last tick (crates shift when a roll turns).
     pub last_roll_rate: f32,
+    /// When skeletons come, as points in the night (progress, 0 to 1),
+    /// chosen at the start (D-079).
+    pub skeleton_times: Vec<f64>,
+    /// The next entry of `skeleton_times` still to come.
+    pub next_skeleton: u32,
+    /// Skeletons that have started climbing this voyage (including any
+    /// from the developer key).
+    pub skeletons_spawned: u32,
     /// Intact crates when the ship arrived (the delivery report counts
     /// these, not whatever happens after).
     pub crates_delivered: u32,

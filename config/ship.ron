@@ -105,5 +105,48 @@
             (name: "boiler_room", position: (2.6, -1.8, 8.0)),
             (name: "cargo_hold", position: (0.0, -1.8, -14.0)),
         ],
+        // Where creatures walk (D-079): floor points, and links between
+        // them that are straight and clear (or ladders, where the height
+        // changes). Two lanes along the main deck, clear of the hatches and
+        // the mast; down either hatch; along the lower deck through the
+        // bulkhead door.
+        nav: (
+            points: [
+                (name: "deck_port_fore", position: (-2.0, 2.0, -14.0)),
+                (name: "deck_stbd_fore", position: (2.0, 2.0, -14.0)),
+                (name: "deck_port_fwd", position: (-2.0, 2.0, -9.0)),
+                (name: "deck_stbd_fwd", position: (2.0, 2.0, -9.0)),
+                (name: "deck_port_mid", position: (-2.0, 2.0, -3.0)),
+                (name: "deck_stbd_mid", position: (2.0, 2.0, -3.0)),
+                (name: "deck_port_aft", position: (-2.0, 2.0, 2.0)),
+                (name: "deck_stbd_aft", position: (2.0, 2.0, 2.0)),
+                (name: "deck_port_stern", position: (-2.0, 2.0, 7.0)),
+                (name: "deck_stbd_stern", position: (2.0, 2.0, 7.0)),
+                (name: "fwd_hatch_top", position: (0.0, 2.0, -12.6)),
+                (name: "aft_hatch_top", position: (0.0, 2.0, 3.6)),
+                (name: "fwd_hatch_bottom", position: (0.0, -1.8, -11.2)),
+                (name: "aft_hatch_bottom", position: (0.0, -1.8, 4.8)),
+                (name: "hold_fore", position: (0.0, -1.8, -15.5)),
+                (name: "hold_aft", position: (0.0, -1.8, -7.0)),
+                (name: "hold_door", position: (0.0, -1.8, -2.0)),
+                (name: "boiler_door", position: (0.0, -1.8, 0.2)),
+            ],
+            links: [
+                ("deck_port_fore", "deck_port_fwd"), ("deck_port_fwd", "deck_port_mid"),
+                ("deck_port_mid", "deck_port_aft"), ("deck_port_aft", "deck_port_stern"),
+                ("deck_stbd_fore", "deck_stbd_fwd"), ("deck_stbd_fwd", "deck_stbd_mid"),
+                ("deck_stbd_mid", "deck_stbd_aft"), ("deck_stbd_aft", "deck_stbd_stern"),
+                ("deck_port_fore", "deck_stbd_fore"), ("deck_port_mid", "deck_stbd_mid"),
+                ("deck_port_stern", "deck_stbd_stern"),
+                ("deck_port_fore", "fwd_hatch_top"), ("deck_stbd_fore", "fwd_hatch_top"),
+                ("deck_port_aft", "aft_hatch_top"), ("deck_stbd_aft", "aft_hatch_top"),
+                // Ladders.
+                ("fwd_hatch_top", "fwd_hatch_bottom"), ("aft_hatch_top", "aft_hatch_bottom"),
+                // The lower deck.
+                ("fwd_hatch_bottom", "hold_fore"), ("fwd_hatch_bottom", "hold_aft"),
+                ("hold_aft", "hold_door"), ("hold_door", "boiler_door"),
+                ("boiler_door", "aft_hatch_bottom"),
+            ],
+        ),
     ),
 )

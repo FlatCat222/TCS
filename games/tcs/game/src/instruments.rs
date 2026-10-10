@@ -370,6 +370,7 @@ mod tests {
             ship: ship.clone(),
             player: load("player.ron"),
             voyage: load("voyage.ron"),
+            skeletons: load("skeletons.ron"),
             seed: 5,
         })
         .unwrap();
@@ -400,9 +401,57 @@ mod tests {
                 }
             }
         }
+        // Three skeletons: one climbing the starboard hull, one walking aft
+        // along the main deck, one hitting a crate in the hold.
+        for _ in 0..3 {
+            sim.push_command(tcs_sim::Command::SpawnSkeleton);
+        }
+        sim.tick(1.0 / 60.0);
+        {
+            use tcs_sim::skeleton::{Skeleton, SkeletonPhase};
+            let poses = [
+                (
+                    SkeletonPhase::Climbing,
+                    Vec3::new(5.25, 1.2, -5.0),
+                    std::f32::consts::FRAC_PI_2,
+                    0.6,
+                    0.0,
+                ),
+                (
+                    SkeletonPhase::Wandering,
+                    Vec3::new(2.0, 2.0, -2.0),
+                    std::f32::consts::PI,
+                    0.3,
+                    0.0,
+                ),
+                (
+                    SkeletonPhase::Smashing,
+                    Vec3::new(-2.35, -1.8, -14.5),
+                    std::f32::consts::FRAC_PI_2,
+                    0.0,
+                    0.3,
+                ),
+            ];
+            let world = sim.world_mut();
+            let mut skeletons = world.query::<(&mut Skeleton, &mut engine_scene::Transform)>();
+            for ((_, (sk, t)), (phase, at, yaw, walked, timer)) in skeletons.iter().zip(poses) {
+                sk.phase = phase;
+                sk.yaw = yaw;
+                sk.walked = walked;
+                sk.timer = timer;
+                t.translation = at.as_dvec3();
+            }
+        }
+        let mut figures = crate::skeletons::Skeletons::new(
+            load("figures.ron"),
+            &mut scene,
+            &look,
+            sim.skeleton_config().max_aboard,
+        );
         for _ in 0..2 {
             let status = sim.voyage_status();
             instruments.tick(&mut scene, &status, &sim);
+            figures.tick(&mut scene, &sim);
             scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
         }
         eprintln!("{:?}", sim.voyage_status());
@@ -423,6 +472,12 @@ mod tests {
                 "hold",
                 Vec3::new(0.0, 0.6, -10.5),
                 Vec3::new(0.0, -1.4, -15.0),
+            ),
+            ("deck", Vec3::new(-1.0, 6.6, 9.0), Vec3::new(2.5, 2.4, -4.0)),
+            (
+                "hull",
+                Vec3::new(9.0, 3.0, -1.5),
+                Vec3::new(5.25, 2.0, -5.0),
             ),
         ];
         let mut renderer = SoftRenderer::new(&look, (320, 180));

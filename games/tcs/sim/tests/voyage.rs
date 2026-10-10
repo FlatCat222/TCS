@@ -8,6 +8,7 @@ use engine_core::math::{DVec3, Vec2};
 use engine_scene::Transform;
 use tcs_sim::player::PlayerCommand;
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
+use tcs_sim::skeleton::Skeleton;
 use tcs_sim::systems::{Boiler, Compass, Crate};
 use tcs_sim::voyage::{Delivery, Voyage, VoyageConfig};
 use tcs_sim::{Command, Sim, SimConfig};
@@ -28,12 +29,14 @@ fn sim(seed: u64) -> Sim {
         ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
         player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
         voyage: voyage_config(),
+        skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
         seed,
     })
     .unwrap()
 }
 
-/// A crew that does every job the moment it comes up (written straight into
+/// A crew that does every job the moment it comes up and sees off every
+/// skeleton (written straight into
 /// the sim state, as a test stand-in for players).
 fn perfect_crew(sim: &mut Sim) {
     let world = sim.world_mut();
@@ -45,6 +48,11 @@ fn perfect_crew(sim: &mut Sim) {
     }
     for (_, c) in world.query::<&mut Crate>().iter() {
         c.lashing = 1.0;
+    }
+    // And sees off every skeleton the moment it climbs aboard.
+    let skeletons: Vec<_> = world.query::<&Skeleton>().iter().map(|(e, _)| e).collect();
+    for e in skeletons {
+        engine_scene::despawn_recursive(world, e);
     }
 }
 
@@ -324,4 +332,102 @@ fn a_passed_delivery_moves_on_and_a_failed_one_sails_the_same_night_again() {
     assert_eq!(sim.voyage_status().crates_intact, report.crates_total);
     let feet = sim.world().get::<Transform>(player).unwrap().translation;
     assert!((feet - spawn).length() < 0.5, "back at the spawn point");
+}
+
+/// Ticks `sim` at `hz` until `done` or `seconds` pass; returns the seconds
+/// taken (None if never).
+fn until(sim: &mut Sim, hz: f64, seconds: f64, done: impl Fn(&Sim) -> bool) -> Option<f64> {
+    for i in 0..(seconds * hz) as usize {
+        sim.tick(1.0 / hz);
+        if done(sim) {
+            return Some((i + 1) as f64 / hz);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_skeleton_climbs_aboard_goes_below_and_smashes_a_crate() {
+    let mut times = Vec::new();
+    for hz in [30.0, 60.0] {
+        let mut sim = sim(8);
+        sim.push_command(Command::SpawnSkeleton);
+        sim.tick(1.0 / hz);
+        let s = sim.voyage_status();
+        assert_eq!((s.skeletons_climbing, s.skeletons_spawned), (1, 1));
+        let config: tcs_sim::skeleton::SkeletonConfig =
+            engine_core::config::load_ron(&config_dir().join("skeletons.ron")).unwrap();
+        let aboard = until(&mut sim, hz, 30.0, |s| {
+            s.voyage_status().skeletons_aboard == 1
+        })
+        .expect("over the rail");
+        assert!(
+            (aboard - f64::from(config.climb_seconds)).abs() < 0.1,
+            "{aboard}"
+        );
+        // It dawdles, then heads below and breaks a crate.
+        let smash = until(&mut sim, hz, 240.0, |s| {
+            s.voyage_status().crates_intact < s.voyage_status().crates_total
+        })
+        .expect("a crate broke");
+        let mut view = Vec::new();
+        sim.skeletons(&mut view);
+        assert!(
+            view[0].position.y < 0.0,
+            "below decks: {:?}",
+            view[0].position
+        );
+        times.push(aboard + smash);
+    }
+    eprintln!("first crate broken after {times:.1?} s (30, 60 Hz)");
+    assert!((times[0] - times[1]).abs() < 0.5, "{times:?}");
+}
+
+#[test]
+fn the_director_sends_skeletons_through_the_night_three_at_most() {
+    let mut sim = sim(9);
+    let mut most = 0;
+    for _ in 0..(voyage_config().length_seconds * 30.0) as usize {
+        sim.tick(1.0 / 30.0);
+        let s = sim.voyage_status();
+        most = most.max(s.skeletons_climbing + s.skeletons_aboard);
+        if s.arrived {
+            break;
+        }
+    }
+    let s = sim.voyage_status();
+    eprintln!(
+        "{} skeletons came; {} of {} crates left undefended",
+        s.skeletons_spawned, s.crates_intact, s.crates_total
+    );
+    // Until they can be stopped (the weapons), the first ones stay aboard,
+    // so no more than the most allowed come.
+    assert!(s.skeletons_spawned >= 3, "{} came", s.skeletons_spawned);
+    assert!(most <= 3, "{most} at once");
+    assert!(
+        s.crates_intact < s.crates_required,
+        "nobody defended the cargo"
+    );
+}
+
+#[test]
+fn skeletons_stay_behind_when_sailing_again() {
+    let mut sim = sim(10);
+    sim.push_command(Command::SpawnSkeleton);
+    sim.tick(1.0 / 60.0);
+    arrive(&mut sim, |_| {});
+    let mut before = Vec::new();
+    sim.skeletons(&mut before);
+    assert!(!before.is_empty());
+    for _ in 0..60 {
+        sim.tick(1.0 / 60.0);
+    }
+    let mut view = Vec::new();
+    sim.skeletons(&mut view);
+    assert_eq!(view, before, "frozen in port");
+    sim.push_command(Command::SailAgain);
+    sim.tick(1.0 / 60.0);
+    sim.skeletons(&mut view);
+    assert!(view.is_empty());
+    assert_eq!(sim.voyage_status().skeletons_spawned, 0);
 }

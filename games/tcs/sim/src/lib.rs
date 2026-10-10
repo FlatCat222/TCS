@@ -14,10 +14,12 @@
 
 pub mod interact;
 pub mod layout;
+pub mod nav;
 pub mod player;
 pub mod rng;
 pub mod sea;
 pub mod ship;
+pub mod skeleton;
 pub mod systems;
 pub mod traversal;
 pub mod voyage;
@@ -34,10 +36,12 @@ use engine_core::math::Vec3;
 
 use crate::interact::{Job, PlayerAction, PlayerWork, Workable};
 use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
+use crate::nav::{NavError, NavGraph};
 use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerState, ShipFrame};
 use crate::rng::SimRng;
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
+use crate::skeleton::{CrateSpot, Skeleton, SkeletonConfig, SkeletonPhase, Surroundings};
 use crate::systems::{Boiler, Compass, Crate};
 use crate::traversal::TraversalTimer;
 use crate::voyage::{Delivery, DeliveryReport, Voyage, VoyageConfig};
@@ -50,6 +54,8 @@ pub struct SimConfig {
     pub player: PlayerConfig,
     /// The night, its pacing, and the ship's systems (`config/voyage.ron`).
     pub voyage: VoyageConfig,
+    /// The skeletons (`config/skeletons.ron`).
+    pub skeletons: SkeletonConfig,
     /// Seeds all sim randomness. The host picks it.
     pub seed: u64,
 }
@@ -58,8 +64,12 @@ pub struct SimConfig {
 pub enum SimError {
     #[error("invalid ship layout: {0}")]
     Layout(#[from] LayoutError),
+    #[error("invalid ship nav graph: {0}")]
+    Nav(#[from] NavError),
     #[error("player spawn marker {0:?} is not in the ship layout")]
     UnknownSpawnMarker(String),
+    #[error("skeleton wander point {0:?} is not in the ship's nav graph")]
+    UnknownWanderPoint(String),
 }
 
 /// A request for the sim, as plain data. Applied at the start of the next
@@ -82,6 +92,9 @@ pub enum Command {
     /// Developer tool: start a boiler problem now (if the boiler is free),
     /// to test without waiting for the director. Not part of the schedule.
     StartBoilerProblem,
+    /// Developer tool: a skeleton starts climbing now (if fewer than the
+    /// most allowed are aboard), on top of the director's schedule.
+    SpawnSkeleton,
     /// After arrival, set off again from dusk: the next delivery if this
     /// one passed, the same delivery (same seed) if it failed (GDD 5.2,
     /// D-078). Ignored before arrival.
@@ -106,9 +119,15 @@ pub struct Sim {
     spawn: Vec3,
     player_config: PlayerConfig,
     voyage_config: VoyageConfig,
+    skeleton_config: SkeletonConfig,
+    /// Where creatures walk, and the points skeletons wander between.
+    nav: NavGraph,
+    wander_points: Vec<usize>,
     /// Reused each tick (no allocation per tick).
     workables: Vec<Workable>,
     jobs_done: Vec<Entity>,
+    crate_spots: Vec<CrateSpot>,
+    smashed: Vec<Entity>,
 }
 
 impl Sim {
@@ -126,6 +145,16 @@ impl Sim {
                 .solids
                 .push(Box3::new(floor - half, floor + half + Vec3::Y * size.y));
         }
+        let nav = NavGraph::new(&config.ship.layout.nav)?;
+        let wander_points = config
+            .skeletons
+            .wander_points
+            .iter()
+            .map(|n| {
+                nav.index(n)
+                    .ok_or_else(|| SimError::UnknownWanderPoint(n.clone()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut rng = SimRng::new(config.seed);
         let spawn = config
             .ship
@@ -169,7 +198,7 @@ impl Sim {
             number: 1,
             seed: rng.next_u64(),
         };
-        let (night_voyage, night_compass) = night(&config.voyage, delivery.seed);
+        let (night_voyage, night_compass) = night(&config.voyage, &config.skeletons, delivery.seed);
         world.insert(voyage, delivery);
         world.insert(voyage, night_voyage);
         let mut part = |name: String, position: (f32, f32, f32)| {
@@ -214,8 +243,13 @@ impl Sim {
             spawn,
             player_config: config.player,
             voyage_config: config.voyage,
+            skeleton_config: config.skeletons,
+            nav,
+            wander_points,
             workables: Vec::new(),
             jobs_done: Vec::new(),
+            crate_spots: Vec::new(),
+            smashed: Vec::new(),
             marker_names: config
                 .ship
                 .layout
@@ -247,6 +281,7 @@ impl Sim {
         self.move_ship(dt);
         self.move_players(dt);
         self.work(dt as f32);
+        self.run_skeletons(dt as f32);
         self.run_voyage(dt);
         self.time_trips();
         self.propagation.run(&self.world);
@@ -278,6 +313,11 @@ impl Sim {
                         let config = self.player_config.clone();
                         spawn_player(&mut self.world, self.ship, player, self.spawn, &config);
                         tracing::info!(player, "player joined");
+                    }
+                }
+                Command::SpawnSkeleton => {
+                    if !self.arrived() {
+                        self.spawn_skeleton();
                     }
                 }
                 Command::StartBoilerProblem => {
@@ -456,6 +496,102 @@ impl Sim {
         self.jobs_done = done;
     }
 
+    /// Skeletons (D-079): the director sends the next one when it is due
+    /// (and there is room), and each one goes about its night; crates they
+    /// finish smashing break.
+    fn run_skeletons(&mut self, dt: f32) {
+        if self.arrived() {
+            return;
+        }
+        let due = self
+            .world
+            .query::<&Voyage>()
+            .iter()
+            .next()
+            .is_some_and(|(_, v)| {
+                v.skeleton_times
+                    .get(v.next_skeleton as usize)
+                    .is_some_and(|&t| v.progress >= t)
+            });
+        if due && self.spawn_skeleton() {
+            for (_, v) in self.world.query::<&mut Voyage>().iter() {
+                v.next_skeleton += 1;
+            }
+        }
+
+        let world = &self.world;
+        let config = &self.voyage_config;
+        let mut spots = std::mem::take(&mut self.crate_spots);
+        spots.clear();
+        for (e, (c, t)) in world.query::<(&Crate, &Transform)>().iter() {
+            spots.push(CrateSpot {
+                entity: e,
+                position: t.translation.as_vec3(),
+                intact: c.intact,
+            });
+        }
+        let surroundings = Surroundings {
+            config: &self.skeleton_config,
+            nav: &self.nav,
+            wander: &self.wander_points,
+            crates: &spots,
+            crate_half_width: config.cargo.crate_size.0 * 0.5,
+        };
+        let mut smashed = std::mem::take(&mut self.smashed);
+        smashed.clear();
+        for (_, (sk, t)) in world.query::<(&mut Skeleton, &mut Transform)>().iter() {
+            let mut feet = t.translation.as_vec3();
+            if let Some(e) = skeleton::step(sk, &mut feet, &surroundings, &mut self.rng, dt) {
+                smashed.push(e);
+            }
+            t.translation = feet.as_dvec3();
+            t.rotation = engine_core::math::Quat::from_rotation_y(sk.yaw);
+        }
+        self.crate_spots = spots;
+        for &e in &smashed {
+            if let Some(c) = self.world.get_mut::<Crate>(e) {
+                c.intact = false;
+                tracing::info!("a skeleton smashed a crate");
+            }
+        }
+        self.smashed = smashed;
+    }
+
+    /// A skeleton starts climbing the hull at a random place, if fewer than
+    /// the most allowed are about. True if one came.
+    fn spawn_skeleton(&mut self) -> bool {
+        let config = &self.skeleton_config;
+        let count = self.world.query::<&Skeleton>().iter().count() as u32;
+        if count >= config.max_aboard {
+            return false;
+        }
+        let side = if self.rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+        let (lo, hi) = config.board_z;
+        let z = self.rng.range(lo, hi.max(lo));
+        let (skeleton, start) = Skeleton::climbing(config, side, z);
+        let mut number = 0;
+        for (_, v) in self.world.query::<&mut Voyage>().iter() {
+            v.skeletons_spawned += 1;
+            number = v.skeletons_spawned;
+        }
+        let e = self.world.spawn();
+        self.world
+            .insert(e, Name::new(format!("skeleton {number}")));
+        let local = Transform::from_translation(start.as_dvec3())
+            .with_rotation(engine_core::math::Quat::from_rotation_y(skeleton.yaw));
+        insert_transform(&mut self.world, e, local);
+        self.world
+            .insert(e, PreviousGlobalTransform(GlobalTransform(local)));
+        self.world.insert(e, skeleton);
+        set_parent(&mut self.world, e, self.ship).expect("the ship and a fresh entity");
+        tracing::info!(
+            side = if side > 0.0 { "starboard" } else { "port" },
+            z = format_args!("{z:.1}"),
+            "a skeleton is climbing the hull"
+        );
+        true
+    }
+
     /// The night: the clock, the director, the ship's systems, and progress
     /// toward arrival (GDD 5.3, 5.4).
     fn run_voyage(&mut self, dt: f64) {
@@ -504,6 +640,8 @@ impl Sim {
             speed = boiler.speed_factor(&config.boiler);
             busy |= boiler.needs_attention();
         }
+        // A skeleton anywhere on (or climbing) the ship needs the player.
+        busy |= world.query::<&Skeleton>().iter().next().is_some();
 
         // Lashings loosen with the sea; a roll turning around steeply makes
         // loose crates shift.
@@ -581,7 +719,7 @@ impl Sim {
                 delivery.number += 1;
                 delivery.seed = self.rng.next_u64();
             }
-            let (v, c) = night(config, delivery.seed);
+            let (v, c) = night(config, &self.skeleton_config, delivery.seed);
             *voyage = v;
             compass_start = Some(c);
         }
@@ -596,6 +734,12 @@ impl Sim {
         for (_, c) in world.query::<&mut Crate>().iter() {
             *c = Crate::default();
         }
+        // Skeletons still aboard stay behind in port.
+        let skeletons: Vec<Entity> = world.query::<&Skeleton>().iter().map(|(e, _)| e).collect();
+        for e in skeletons {
+            despawn_recursive(&mut self.world, e);
+        }
+        let world = &self.world;
         let spawn = self.spawn.as_dvec3();
         let mut players = world.query::<(
             &mut Transform,
@@ -665,7 +809,38 @@ impl Sim {
                 s.lashing_total += c.lashing;
             }
         }
+        if let Some((_, v)) = world.query::<&Voyage>().iter().next() {
+            s.skeletons_spawned = v.skeletons_spawned;
+        }
+        for (_, sk) in world.query::<&Skeleton>().iter() {
+            match sk.phase {
+                SkeletonPhase::Climbing => s.skeletons_climbing += 1,
+                SkeletonPhase::Smashing => s.skeletons_smashing += 1,
+                _ => {}
+            }
+            s.skeletons_aboard += u32::from(sk.aboard());
+        }
         s
+    }
+
+    /// The skeletons tunables in use.
+    pub fn skeleton_config(&self) -> &SkeletonConfig {
+        &self.skeleton_config
+    }
+
+    /// Every skeleton, for drawing (`out` is cleared first and reused).
+    pub fn skeletons(&self, out: &mut Vec<SkeletonView>) {
+        out.clear();
+        out.extend(self.world.query::<(&Skeleton, &Transform)>().iter().map(
+            |(entity, (sk, t))| SkeletonView {
+                entity,
+                position: t.translation.as_vec3(),
+                yaw: sk.yaw,
+                phase: sk.phase,
+                walked: sk.walked,
+                timer: sk.timer,
+            },
+        ));
     }
 
     /// Every crate's state, in the order of the voyage config's `crates`
@@ -831,6 +1006,26 @@ pub struct VoyageStatus {
     /// is tightened.
     pub lashing_total: f32,
     pub crates_required: u32,
+    /// Skeletons on the hull or aboard: climbing, aboard (over the rail),
+    /// and hitting a crate right now; and how many have come this voyage.
+    pub skeletons_climbing: u32,
+    pub skeletons_aboard: u32,
+    pub skeletons_smashing: u32,
+    pub skeletons_spawned: u32,
+}
+
+/// A skeleton as the client draws it (`Sim::skeletons`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkeletonView {
+    pub entity: Entity,
+    /// Feet, ship space.
+    pub position: Vec3,
+    pub yaw: f32,
+    pub phase: SkeletonPhase,
+    /// Meters walked or climbed so far (for the stride).
+    pub walked: f32,
+    /// Seconds left in a timed phase.
+    pub timer: f32,
 }
 
 /// The whole sim state as plain data (`Sim::snapshot`): save files,
@@ -877,17 +1072,20 @@ fn register_components(world: &mut World) {
     world.register_component::<PlayerAction>();
     world.register_component::<Voyage>();
     world.register_component::<Delivery>();
+    world.register_component::<Skeleton>();
     world.register_component::<Compass>();
     world.register_component::<Boiler>();
     world.register_component::<Crate>();
 }
 
-/// A delivery's night from its seed: the voyage (the director's schedule)
-/// and the COMPASS™ (which way it drifts). The same seed gives the same
+/// A delivery's night from its seed: the voyage (the director's schedule
+/// for the boiler and the skeletons) and the COMPASS™ (which way it drifts). The same seed gives the same
 /// night (D-078).
-fn night(config: &VoyageConfig, seed: u64) -> (Voyage, Compass) {
+fn night(config: &VoyageConfig, skeletons: &SkeletonConfig, seed: u64) -> (Voyage, Compass) {
     let mut rng = SimRng::new(seed);
-    let voyage = Voyage::new(config, &mut rng);
+    let mut voyage = Voyage::new(config, &mut rng);
+    voyage.skeleton_times =
+        skeleton::schedule(skeletons, &config.phases, config.night_hours, &mut rng);
     (voyage, Compass::new(&mut rng))
 }
 
@@ -928,6 +1126,7 @@ mod tests {
             ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
+            skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             seed: 1,
         })
         .unwrap()
@@ -1155,6 +1354,7 @@ mod tests {
                 ..PlayerConfig::default()
             },
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
+            skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             seed: 1,
         });
         assert_eq!(
@@ -1235,6 +1435,7 @@ mod tests {
             ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
+            skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             seed,
         })
         .unwrap()
