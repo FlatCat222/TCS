@@ -3,6 +3,7 @@
 mod audio;
 mod controls;
 mod held;
+mod hurt;
 mod instruments;
 mod look_test;
 mod prompt;
@@ -30,6 +31,7 @@ use tcs_sim::{Command, Sim, SimConfig};
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
 use crate::controls::{Bob, Look, ViewConfig};
 use crate::held::{Aim, Held, HeldConfig};
+use crate::hurt::Hurt;
 use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
 use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig, WeaponBindings};
@@ -82,6 +84,8 @@ struct Tcs {
     weapons: WeaponBindings,
     /// The weapon in hand, the crosshair, and the readout.
     held: Held,
+    /// Hits, the warning border, and the blackout card.
+    hurt: Hurt,
     /// The delivery report on arrival.
     report: Report,
     /// The device the player used last (the prompt names its button).
@@ -163,6 +167,7 @@ impl Tcs {
             audio,
             instruments,
             skeletons,
+            hurt: Hurt::new(ui.clone(), ctx.look()),
             report: Report::new(ui.clone(), ctx.look()),
             prompt: Prompt::new(ui, ctx.look()),
             interact: InteractBinding::new(&controls),
@@ -290,6 +295,7 @@ impl Tcs {
             normal_pressure: sim.voyage_config().boiler.normal_pressure,
             work: sim.player_work(0),
             arms: sim.arms(0),
+            health: sim.health(0),
         };
         self.audio.tick(&now, dt);
     }
@@ -352,6 +358,7 @@ impl Game for Tcs {
         self.sim.push_command(Command::Player(command));
         self.sim.tick(dt);
         self.held.tick(self.sim.arms(0), dt as f32);
+        self.hurt.tick(self.sim.health(0), dt as f32);
         let status = self.sim.voyage_status();
         self.instruments.tick(&mut self.scene, &status, &self.sim);
         self.skeletons.tick(&mut self.scene, &self.sim);
@@ -417,6 +424,15 @@ impl Game for Tcs {
             match self.sim.delivery_report() {
                 Some(report) => self.report.draw(Some(report), button, snapshot),
                 None => {
+                    let health = self.sim.health(0);
+                    let player = self
+                        .sim
+                        .player(0)
+                        .and_then(|p| self.sim.world().get::<PlayerConfig>(p).map(|c| c.clone()))
+                        .unwrap_or_default();
+                    if self.hurt.draw(health, &player, snapshot) {
+                        return; // blacked out: just the card
+                    }
                     self.prompt.draw(self.sim.player_work(0), button, snapshot);
                     if let Some(camera) = camera {
                         let aim = self.aim(alpha, t);

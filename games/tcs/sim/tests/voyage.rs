@@ -552,3 +552,83 @@ fn the_locker_refills_the_pouch_and_sailing_again_restocks_it() {
         tcs_sim::weapons::Arms::at_dusk(&weapons)
     );
 }
+
+fn skeleton_feet(sim: &Sim) -> DVec3 {
+    let mut view = Vec::new();
+    sim.skeletons(&mut view);
+    view[0].position.as_dvec3()
+}
+
+#[test]
+fn stepping_back_during_the_wind_up_dodges_the_swing() {
+    let mut sim = sim(14);
+    idle_skeleton(&mut sim, (2.0, 2.0, -3.0));
+    stand(&mut sim, (2.0, 2.0, -2.0));
+    until(&mut sim, 60.0, 2.0, |s| {
+        s.voyage_status().skeletons_swinging == 1
+    })
+    .expect("a swing");
+    stand(&mut sim, (2.0, 2.0, 1.0)); // 4 m away
+    for _ in 0..90 {
+        sim.tick(1.0 / 60.0);
+    }
+    assert_eq!(sim.health(0).unwrap().hits_taken, 0);
+}
+
+#[test]
+fn three_hits_black_the_player_out_until_they_wake_on_the_bridge() {
+    let mut sim = sim(15);
+    let player_config: tcs_sim::player::PlayerConfig =
+        engine_core::config::load_ron(&config_dir().join("player.ron")).unwrap();
+    idle_skeleton(&mut sim, (2.0, 2.0, -3.0));
+    // Standing a meter in front of it, wherever it goes.
+    let mut first_hit = None;
+    for i in 0..60 * 30 {
+        let feet = skeleton_feet(&sim);
+        stand(&mut sim, (feet.x, feet.y, feet.z + 1.0));
+        sim.tick(1.0 / 60.0);
+        let h = sim.health(0).unwrap();
+        if h.hits_taken == 1 && first_hit.is_none() {
+            first_hit = Some(i);
+        }
+        if h.blacked_out() {
+            break;
+        }
+    }
+    let h = sim.health(0).unwrap();
+    assert!(h.blacked_out(), "{h:?}");
+    assert_eq!(h.hits_taken, player_config.hits_to_black_out);
+    eprintln!("first hit after {:.2} s", first_hit.unwrap() as f64 / 60.0);
+    // Out cold: no more hits, and no moving.
+    let p = sim.player(0).unwrap();
+    let before = sim.world().get::<Transform>(p).unwrap().translation;
+    for _ in 0..60 * 5 {
+        sim.push_command(Command::Player(PlayerCommand {
+            player: 0,
+            tick: sim.ticks() + 1,
+            movement: Vec2::new(0.0, 1.0),
+            run: true,
+            ..Default::default()
+        }));
+        sim.tick(1.0 / 60.0);
+    }
+    let h = sim.health(0).unwrap();
+    assert_eq!(h.hits_taken, player_config.hits_to_black_out);
+    let moved = (sim.world().get::<Transform>(p).unwrap().translation - before).length();
+    assert!(moved < 1.0, "walked {moved} m while out cold");
+    // Then awake on the bridge, healed.
+    let woke = until(
+        &mut sim,
+        60.0,
+        f64::from(player_config.blackout_seconds),
+        |s| !s.health(0).unwrap().blacked_out(),
+    )
+    .expect("woke up");
+    assert!(woke > f64::from(player_config.blackout_seconds) - 6.0);
+    let feet = sim.world().get::<Transform>(p).unwrap().translation;
+    assert!(
+        (feet - DVec3::new(0.0, 5.0, 14.6)).length() < 0.5,
+        "on the bridge: {feet}"
+    );
+    assert_eq!(sim.health(0).unwrap().hits, 0);
+}

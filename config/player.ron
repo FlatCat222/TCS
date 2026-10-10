@@ -34,4 +34,11 @@
     stumble_control: 0.2,
     stumble_secs: 0.5,
     stumble_cooldown_secs: 2.0,
+    // Health (D-079): skeleton hits before blacking out; seconds without a
+    // hit to heal one; seconds blacked out (the night goes on without you);
+    // where you wake up (a layout marker).
+    hits_to_black_out: 3,
+    heal_seconds: 25.0,
+    blackout_seconds: 30.0,
+    wake_marker: "bridge",
 )

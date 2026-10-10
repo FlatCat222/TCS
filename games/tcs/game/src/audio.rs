@@ -14,6 +14,7 @@ use engine_core::Handle;
 use engine_core::math::Vec3;
 use serde::{Deserialize, Serialize};
 use tcs_sim::VoyageStatus;
+use tcs_sim::health::Health;
 use tcs_sim::interact::{Job, PlayerWork};
 use tcs_sim::ship::ShipMotion;
 use tcs_sim::weapons::{Arms, WeaponKind};
@@ -188,6 +189,10 @@ pub struct VoyageSoundsConfig {
     pub drip_every_seconds: f32,
     pub skeleton_knock: Cue,
     pub knock_every_seconds: f32,
+    /// A skeleton winding up a swing (warning: step back), and a hit
+    /// landing on the player.
+    pub skeleton_swing: Cue,
+    pub player_hit: Cue,
 }
 
 /// The loaded sound for each voyage cue.
@@ -206,6 +211,8 @@ struct VoyageCues {
     skeleton_splash: Option<Handle<Sound>>,
     skeleton_drip: Option<Handle<Sound>>,
     skeleton_knock: Option<Handle<Sound>>,
+    skeleton_swing: Option<Handle<Sound>>,
+    player_hit: Option<Handle<Sound>>,
     flintlock_shot: Option<Handle<Sound>>,
     musket_shot: Option<Handle<Sound>>,
     hit: Option<Handle<Sound>>,
@@ -232,6 +239,8 @@ pub struct ShipSounds<'a> {
     pub work: Option<PlayerWork>,
     /// The player's weapons after this tick.
     pub arms: Option<Arms>,
+    /// The player's health after this tick.
+    pub health: Option<Health>,
 }
 
 pub struct ShipAudio {
@@ -255,6 +264,8 @@ pub struct ShipAudio {
     previous: Option<VoyageStatus>,
     /// The player's weapons last tick (shots, hits, reloads are changes).
     previous_arms: Option<Arms>,
+    /// Hits the player had taken as of last tick.
+    previous_hits: Option<u32>,
     /// Seconds until the next boiler warning hiss.
     warning_in: f32,
     /// Seconds until the next working sound.
@@ -312,6 +323,8 @@ impl ShipAudio {
             skeleton_splash: one(&v.skeleton_splash),
             skeleton_drip: one(&v.skeleton_drip),
             skeleton_knock: one(&v.skeleton_knock),
+            skeleton_swing: one(&v.skeleton_swing),
+            player_hit: one(&v.player_hit),
             flintlock_shot: one(&config.weapons.flintlock_shot),
             musket_shot: one(&config.weapons.musket_shot),
             hit: one(&config.weapons.hit),
@@ -344,6 +357,7 @@ impl ShipAudio {
             cues,
             previous: None,
             previous_arms: None,
+            previous_hits: None,
             warning_in: 0.0,
             working_in: 0.0,
             drip_in: 0.0,
@@ -369,6 +383,13 @@ impl ShipAudio {
         self.voyage(now, dt);
         self.working(now.work, dt);
         self.weapons(now.arms);
+        let hits = now.health.map(|h| h.hits_taken);
+        if let (Some(now), Some(before)) = (hits, std::mem::replace(&mut self.previous_hits, hits))
+            && now > before
+        {
+            let c = self.config.voyage.player_hit.clone();
+            self.cue(self.cues.player_hit, &c, c.volume);
+        }
     }
 
     /// The weapons' sounds, from what changed since last tick.
@@ -445,6 +466,13 @@ impl ShipAudio {
             self.cue(self.cues.crate_break, &c.crate_break, c.crate_break.volume);
         }
         // Skeletons: up out of the sea, dripping up the hull, hitting crates.
+        if v.skeletons_swinging > before.skeletons_swinging {
+            self.cue(
+                self.cues.skeleton_swing,
+                &c.skeleton_swing,
+                c.skeleton_swing.volume,
+            );
+        }
         if v.skeletons_spawned > before.skeletons_spawned {
             self.cue(
                 self.cues.skeleton_splash,
@@ -688,6 +716,7 @@ mod tests {
             normal_pressure: 0.5,
             work: None,
             arms: None,
+            health: None,
         }
     }
 
@@ -876,6 +905,27 @@ mod tests {
         now.arms = Some(arms);
         a.tick(&now, 0.1);
         assert_eq!(count(&mut a), 1, "switched (the musket was already loaded)");
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 0);
+    }
+
+    #[test]
+    fn a_wind_up_rattles_and_a_hit_thuds() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        let mut health = Health::default();
+        now.health = Some(health);
+        a.tick(&now, 0.1);
+        now.voyage.skeletons_aboard = 1;
+        now.voyage.skeletons_swinging = 1;
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "the wind-up");
+        now.voyage.skeletons_swinging = 0;
+        health.hits_taken = 1;
+        now.health = Some(health);
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "the hit");
         a.tick(&now, 0.1);
         assert_eq!(count(&mut a), 0);
     }

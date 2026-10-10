@@ -39,4 +39,12 @@
     raising: "RAISING",
     shot: "SHOT",
     readout_offset: (4, -4),
+    // Health: a red border flashes this thick on a hit, for this long, and
+    // a thin one stays while one more hit would black you out. Blacked out,
+    // the screen goes dark with these words.
+    hurt_color: "b3262e",
+    hit_border: 6,
+    hit_flash_seconds: 0.35,
+    edge_border: 2,
+    blackout_text: "YOU BLACKED OUT",
 )

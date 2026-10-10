@@ -83,6 +83,13 @@ pub struct PlayerConfig {
     pub stumble_cooldown_secs: f32,
     /// Stumbles go roughly downhill, give or take this many degrees.
     pub stumble_spread_degrees: f32,
+    /// Health (D-079): skeleton hits before blacking out, seconds without
+    /// a hit to heal one, seconds blacked out, and the layout marker where
+    /// the player wakes up.
+    pub hits_to_black_out: u32,
+    pub heal_seconds: f32,
+    pub blackout_seconds: f32,
+    pub wake_marker: String,
 }
 
 impl Default for PlayerConfig {
@@ -106,6 +113,10 @@ impl Default for PlayerConfig {
             stumble_control: 0.2,
             stumble_cooldown_secs: 2.0,
             stumble_spread_degrees: 40.0,
+            hits_to_black_out: 3,
+            heal_seconds: 25.0,
+            blackout_seconds: 30.0,
+            wake_marker: "bridge".into(),
         }
     }
 }

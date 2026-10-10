@@ -12,6 +12,7 @@
 //! the night clock and progress, the director, and the ship's systems (the
 //! COMPASS™, the boiler, the cargo) that players work on (D-076).
 
+pub mod health;
 pub mod interact;
 pub mod layout;
 pub mod nav;
@@ -35,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use engine_core::math::Vec3;
 
+use crate::health::Health;
 use crate::interact::{Job, PlayerAction, PlayerWork, Workable};
 use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
 use crate::nav::{NavError, NavGraph};
@@ -42,7 +44,9 @@ use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerStat
 use crate::rng::SimRng;
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
-use crate::skeleton::{CrateSpot, Skeleton, SkeletonConfig, SkeletonPhase, Surroundings};
+use crate::skeleton::{
+    CrateSpot, Skeleton, SkeletonConfig, SkeletonEvent, SkeletonPhase, Surroundings,
+};
 use crate::systems::{Boiler, Compass, Crate};
 use crate::traversal::TraversalTimer;
 use crate::voyage::{Delivery, DeliveryReport, Voyage, VoyageConfig};
@@ -72,6 +76,8 @@ pub enum SimError {
     Nav(#[from] NavError),
     #[error("player spawn marker {0:?} is not in the ship layout")]
     UnknownSpawnMarker(String),
+    #[error("player wake marker {0:?} is not in the ship layout")]
+    UnknownWakeMarker(String),
     #[error("skeleton wander point {0:?} is not in the ship's nav graph")]
     UnknownWanderPoint(String),
 }
@@ -121,6 +127,8 @@ pub struct Sim {
     marker_positions: Vec<Vec3>,
     /// Where new players start (ship space) and their tunables.
     spawn: Vec3,
+    /// Where players wake up after blacking out (ship space).
+    wake: Vec3,
     player_config: PlayerConfig,
     voyage_config: VoyageConfig,
     skeleton_config: SkeletonConfig,
@@ -135,7 +143,9 @@ pub struct Sim {
     felled: Vec<(Entity, Entity)>,
     gone: Vec<Entity>,
     crate_spots: Vec<CrateSpot>,
-    smashed: Vec<Entity>,
+    events: Vec<SkeletonEvent>,
+    /// Players skeletons can hit this tick: entity and feet.
+    hittable: Vec<(Entity, Vec3)>,
 }
 
 impl Sim {
@@ -182,6 +192,15 @@ impl Sim {
             .find(|m| m.name == config.player.spawn_marker)
             .ok_or_else(|| SimError::UnknownSpawnMarker(config.player.spawn_marker.clone()))?
             .position;
+        let wake = config
+            .ship
+            .layout
+            .markers
+            .iter()
+            .find(|m| m.name == config.player.wake_marker)
+            .ok_or_else(|| SimError::UnknownWakeMarker(config.player.wake_marker.clone()))?
+            .position;
+        let wake = Vec3::from(wake);
         let sea = config.seas.initial().clone();
         let mut world = World::new();
 
@@ -266,6 +285,7 @@ impl Sim {
             commands: Vec::new(),
             rng,
             spawn,
+            wake,
             player_config: config.player,
             voyage_config: config.voyage,
             skeleton_config: config.skeletons,
@@ -278,7 +298,8 @@ impl Sim {
             felled: Vec::new(),
             gone: Vec::new(),
             crate_spots: Vec::new(),
-            smashed: Vec::new(),
+            events: Vec::new(),
+            hittable: Vec::new(),
             marker_names: config
                 .ship
                 .layout
@@ -312,6 +333,7 @@ impl Sim {
         self.work(dt as f32);
         self.run_arms(dt as f32);
         self.run_skeletons(dt as f32);
+        self.run_health(dt as f32);
         self.run_voyage(dt);
         self.time_trips();
         self.propagation.run(&self.world);
@@ -376,11 +398,12 @@ impl Sim {
                     // In port, players only look around until they sail
                     // again (the report is on screen).
                     let arrived = self.arrived();
-                    let mut players = self.world.query::<(&Player, &mut PlayerInput)>();
-                    for (_, (player, input)) in players.iter() {
+                    let mut players = self.world.query::<(&Player, &mut PlayerInput, &Health)>();
+                    for (_, (player, input, health)) in players.iter() {
                         if player.id == command.player {
                             *input = PlayerInput::from(&command);
-                            if arrived {
+                            // (Blacked out, they can't do anything at all.)
+                            if arrived || health.blacked_out() {
                                 *input = PlayerInput {
                                     yaw: input.yaw,
                                     pitch: input.pitch,
@@ -661,19 +684,28 @@ impl Sim {
                 intact: c.intact,
             });
         }
+        // Players skeletons can hit (not blacked out).
+        let mut hittable = std::mem::take(&mut self.hittable);
+        hittable.clear();
+        for (e, (t, health)) in world.query::<(&Transform, &Health)>().iter() {
+            if !health.blacked_out() {
+                hittable.push((e, t.translation.as_vec3()));
+            }
+        }
         let surroundings = Surroundings {
             config: &self.skeleton_config,
             nav: &self.nav,
             wander: &self.wander_points,
             crates: &spots,
             crate_half_width: config.cargo.crate_size.0 * 0.5,
+            players: &hittable,
         };
-        let mut smashed = std::mem::take(&mut self.smashed);
-        smashed.clear();
+        let mut events = std::mem::take(&mut self.events);
+        events.clear();
         for (_, (sk, t)) in world.query::<(&mut Skeleton, &mut Transform)>().iter() {
             let mut feet = t.translation.as_vec3();
-            if let Some(e) = skeleton::step(sk, &mut feet, &surroundings, &mut self.rng, dt) {
-                smashed.push(e);
+            if let Some(event) = skeleton::step(sk, &mut feet, &surroundings, &mut self.rng, dt) {
+                events.push(event);
             }
             t.translation = feet.as_dvec3();
             t.rotation = engine_core::math::Quat::from_rotation_y(sk.yaw);
@@ -689,17 +721,53 @@ impl Sim {
                 .map(|(e, _)| e),
         );
         self.crate_spots = spots;
+        self.hittable = hittable;
         for &e in &gone {
             despawn_recursive(&mut self.world, e);
         }
         self.gone = gone;
-        for &e in &smashed {
-            if let Some(c) = self.world.get_mut::<Crate>(e) {
-                c.intact = false;
-                tracing::info!("a skeleton smashed a crate");
+        for &event in &events {
+            match event {
+                SkeletonEvent::Smashed(e) => {
+                    if let Some(c) = self.world.get_mut::<Crate>(e) {
+                        c.intact = false;
+                        tracing::info!("a skeleton smashed a crate");
+                    }
+                }
+                SkeletonEvent::Hit(player) => {
+                    let config = self.world.get::<PlayerConfig>(player).map(|c| c.clone());
+                    if let (Some(config), Some(health)) =
+                        (config, self.world.get_mut::<Health>(player))
+                    {
+                        let out = health.hit(&config);
+                        tracing::info!(
+                            hits = health.hits,
+                            blacked_out = out,
+                            "a skeleton hit a player"
+                        );
+                    }
+                }
             }
         }
-        self.smashed = smashed;
+        self.events = events;
+    }
+
+    /// Players healing, and waking up from a blackout on the bridge.
+    fn run_health(&mut self, dt: f32) {
+        let wake = self.wake.as_dvec3();
+        let world = &self.world;
+        let mut players =
+            world.query::<(&mut Transform, &mut PlayerState, &mut Health, &PlayerConfig)>();
+        for (_, (t, state, health, config)) in players.iter() {
+            if health.step(config, dt) {
+                t.translation = wake;
+                *state = PlayerState {
+                    comfort: state.comfort,
+                    ..PlayerState::default()
+                };
+                tracing::info!("a player woke up on the bridge");
+            }
+        }
     }
 
     /// A skeleton starts climbing the hull at a random place, if fewer than
@@ -915,6 +983,9 @@ impl Sim {
         for (_, arms) in world.query::<&mut Arms>().iter() {
             *arms = Arms::at_dusk(&self.weapons_config);
         }
+        for (_, health) in world.query::<&mut Health>().iter() {
+            *health = Health::default();
+        }
         for (_, locker) in world.query::<&mut AmmoLocker>().iter() {
             locker.stock = self.weapons_config.locker.stock;
         }
@@ -970,6 +1041,7 @@ impl Sim {
             match sk.phase {
                 SkeletonPhase::Climbing => s.skeletons_climbing += 1,
                 SkeletonPhase::Smashing => s.skeletons_smashing += 1,
+                SkeletonPhase::Swinging => s.skeletons_swinging += 1,
                 _ => {}
             }
             s.skeletons_aboard += u32::from(sk.aboard());
@@ -991,6 +1063,12 @@ impl Sim {
     pub fn arms(&self, id: u8) -> Option<Arms> {
         let player = self.player(id)?;
         self.world.get::<Arms>(player).map(|a| *a)
+    }
+
+    /// Player `id`'s health.
+    pub fn health(&self, id: u8) -> Option<Health> {
+        let player = self.player(id)?;
+        self.world.get::<Health>(player).map(|h| *h)
     }
 
     /// Shots left in the ammunition locker.
@@ -1187,6 +1265,8 @@ pub struct VoyageStatus {
     pub skeletons_climbing: u32,
     pub skeletons_aboard: u32,
     pub skeletons_smashing: u32,
+    /// Skeletons winding up a swing at a player right now.
+    pub skeletons_swinging: u32,
     pub skeletons_spawned: u32,
 }
 
@@ -1250,6 +1330,7 @@ fn register_components(world: &mut World) {
     world.register_component::<Delivery>();
     world.register_component::<Skeleton>();
     world.register_component::<Arms>();
+    world.register_component::<Health>();
     world.register_component::<AmmoLocker>();
     world.register_component::<Compass>();
     world.register_component::<Boiler>();
@@ -1287,6 +1368,7 @@ fn spawn_player(
     world.insert(player, TraversalTimer::default());
     world.insert(player, PlayerAction::default());
     world.insert(player, Arms::at_dusk(weapons));
+    world.insert(player, Health::default());
     world.insert(player, config.clone());
     set_parent(world, player, ship).expect("the ship and a fresh entity");
     player

@@ -60,6 +60,14 @@ pub struct UiConfig {
     pub raising: String,
     pub shot: String,
     pub readout_offset: (i32, i32),
+    /// Health (`hurt.rs`): the red of the border, how thick it flashes on a
+    /// hit and for how long, how thick it stays while one more hit would
+    /// black the player out, and the blackout card's words.
+    pub hurt_color: String,
+    pub hit_border: u32,
+    pub hit_flash_seconds: f32,
+    pub edge_border: u32,
+    pub blackout_text: String,
 }
 
 impl Default for UiConfig {
@@ -93,6 +101,11 @@ impl Default for UiConfig {
             raising: "RAISING".into(),
             shot: "SHOT".into(),
             readout_offset: (4, -4),
+            hurt_color: "b3262e".into(),
+            hit_border: 6,
+            hit_flash_seconds: 0.35,
+            edge_border: 2,
+            blackout_text: "YOU BLACKED OUT".into(),
         }
     }
 }

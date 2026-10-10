@@ -622,6 +622,63 @@ mod tests {
             write_bmp(&path, renderer.frame().0, &look, 2);
             eprintln!("wrote {}", path.display());
         }
+        // A skeleton winding up at the camera on the deck, just after a hit
+        // (the red border); then blacked out.
+        {
+            let world = sim.world_mut();
+            let mut skeletons = world.query::<(
+                &mut tcs_sim::skeleton::Skeleton,
+                &mut engine_scene::Transform,
+            )>();
+            if let Some((_, (sk, t))) = skeletons
+                .iter()
+                .find(|(_, (sk, _))| sk.phase == tcs_sim::skeleton::SkeletonPhase::Felled)
+            {
+                sk.phase = tcs_sim::skeleton::SkeletonPhase::Swinging;
+                sk.timer = 0.15;
+                sk.yaw = std::f32::consts::PI;
+                t.translation = DVec3::new(2.0, 2.0, 1.6);
+            }
+        }
+        figures.tick(&mut scene, &sim);
+        scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        figures.tick(&mut scene, &sim);
+        scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        let player: tcs_sim::player::PlayerConfig = load("player.ron");
+        let mut hurt = crate::hurt::Hurt::new(load("ui.ron"), &look);
+        let mut health = tcs_sim::health::Health::default();
+        hurt.tick(Some(health), 0.1);
+        health.hit(&player);
+        hurt.tick(Some(health), 0.05);
+        for name in ["swing", "blackout"] {
+            if name == "blackout" {
+                while !health.blacked_out() {
+                    health.hit(&player);
+                }
+            }
+            snapshot.clear();
+            scene.extract(
+                1.0,
+                sim.elapsed_seconds(),
+                sim.sea(),
+                Some(camera),
+                &mut snapshot,
+            );
+            if !hurt.draw(Some(health), &player, &mut snapshot) {
+                held.draw(
+                    &camera,
+                    &aim,
+                    sim.weapons_config(),
+                    0.0,
+                    1.0 / 60.0,
+                    &mut snapshot,
+                );
+            }
+            renderer.render(&snapshot, scene.meshes()).unwrap();
+            let path = Path::new(&out).join(format!("{name}.bmp"));
+            write_bmp(&path, renderer.frame().0, &look, 2);
+            eprintln!("wrote {}", path.display());
+        }
         // The delivery report after a failed delivery, ready to sail again
         // (the card covers the last view).
         let mut card = crate::report::Report::new(ui.clone(), &look);

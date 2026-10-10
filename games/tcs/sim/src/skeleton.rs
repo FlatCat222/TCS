@@ -53,6 +53,15 @@ pub struct SkeletonConfig {
     pub smash_seconds: f32,
     /// How far from a crate's side they stand to hit it.
     pub smash_gap: f32,
+    /// A player closer than this (on the same deck) gets swung at: a
+    /// wind-up, then the swing lands if the player is still within
+    /// `hit_reach` and in front (within `hit_cone_degrees` either side).
+    /// Then a pause before getting back to it.
+    pub attack_reach: f32,
+    pub hit_reach: f32,
+    pub hit_cone_degrees: f32,
+    pub windup_seconds: f32,
+    pub recover_seconds: f32,
 }
 
 impl Default for SkeletonConfig {
@@ -75,6 +84,11 @@ impl Default for SkeletonConfig {
             wander_points: Vec::new(),
             smash_seconds: 6.0,
             smash_gap: 0.45,
+            attack_reach: 1.3,
+            hit_reach: 1.6,
+            hit_cone_degrees: 60.0,
+            windup_seconds: 0.6,
+            recover_seconds: 1.2,
         }
     }
 }
@@ -95,6 +109,10 @@ pub enum SkeletonPhase {
     Going,
     /// Hitting a crate.
     Smashing,
+    /// Winding up a swing at a player who came too close.
+    Swinging,
+    /// After the swing, before getting back to it.
+    Recovering,
     /// Shot: falling apart (its bones are gone when `timer` runs out).
     Felled,
 }
@@ -120,6 +138,19 @@ pub struct Skeleton {
     pub yaw: f32,
     /// Meters walked or climbed (the client swings its legs by this).
     pub walked: f32,
+    /// The player it is swinging at, and whether to go back to the cargo
+    /// afterwards (or wander).
+    pub swing_at: Option<Entity>,
+    pub back_to_cargo: bool,
+}
+
+/// What a skeleton did this tick that the sim must act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkeletonEvent {
+    /// Broke this crate.
+    Smashed(Entity),
+    /// Hit this player.
+    Hit(Entity),
 }
 
 /// A crate as skeletons see it.
@@ -140,6 +171,8 @@ pub struct Surroundings<'a> {
     pub crates: &'a [CrateSpot],
     /// Half the crate width (x), meters.
     pub crate_half_width: f32,
+    /// Players who can be hit (not blacked out): entity and feet.
+    pub players: &'a [(Entity, Vec3)],
 }
 
 /// When skeletons come (points in the night, progress 0 to 1, sorted): a
@@ -207,7 +240,20 @@ impl Skeleton {
         self.phase = SkeletonPhase::Felled;
         self.timer = seconds;
         self.target = None;
+        self.swing_at = None;
         self.route.clear();
+    }
+
+    /// Going about its business on deck or below (it can stop to swing at
+    /// someone).
+    fn busy_aboard(&self) -> bool {
+        matches!(
+            self.phase,
+            SkeletonPhase::Wandering
+                | SkeletonPhase::Pausing
+                | SkeletonPhase::Going
+                | SkeletonPhase::Smashing
+        )
     }
 
     /// Walks the route for `dt` seconds; true once at its end.
@@ -298,16 +344,46 @@ fn range_u32(rng: &mut SimRng, (lo, hi): (u32, u32)) -> u32 {
     lo + (rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32
 }
 
-/// Moves one skeleton through `dt` seconds of its night. Returns the crate
-/// it broke this tick, if any.
+/// The nearest player within `reach` of `position` on the same deck.
+fn nearest_player(
+    position: Vec3,
+    reach: f32,
+    players: &[(Entity, Vec3)],
+) -> Option<(Entity, Vec3)> {
+    players
+        .iter()
+        .filter(|(_, feet)| (feet.y - position.y).abs() < 1.0)
+        .map(|&(e, feet)| (e, feet, flat(feet - position).length()))
+        .filter(|&(_, _, d)| d <= reach)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(e, feet, _)| (e, feet))
+}
+
+fn flat(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, 0.0, v.z)
+}
+
+/// Moves one skeleton through `dt` seconds of its night. Returns what it
+/// did that the sim must act on (a crate broken, a player hit).
 pub fn step(
     sk: &mut Skeleton,
     position: &mut Vec3,
     s: &Surroundings<'_>,
     rng: &mut SimRng,
     dt: f32,
-) -> Option<Entity> {
+) -> Option<SkeletonEvent> {
     let config = s.config;
+    // Someone came too close: it stops what it is doing to swing at them.
+    if sk.busy_aboard()
+        && let Some((player, feet)) = nearest_player(*position, config.attack_reach, s.players)
+    {
+        sk.back_to_cargo = matches!(sk.phase, SkeletonPhase::Going | SkeletonPhase::Smashing);
+        sk.phase = SkeletonPhase::Swinging;
+        sk.timer = config.windup_seconds;
+        sk.swing_at = Some(player);
+        sk.yaw = yaw_toward(flat(feet - *position));
+        return None;
+    }
     match sk.phase {
         SkeletonPhase::Climbing => {
             sk.timer -= dt;
@@ -368,6 +444,43 @@ pub fn step(
         SkeletonPhase::Felled => {
             sk.timer -= dt;
         }
+        SkeletonPhase::Swinging => {
+            let target = s.players.iter().find(|(e, _)| Some(*e) == sk.swing_at);
+            sk.timer -= dt;
+            if sk.timer > 0.0 {
+                // Turning to follow them during the wind-up.
+                if let Some(&(_, feet)) = target
+                    && flat(feet - *position).length() > 1e-3
+                {
+                    sk.yaw = yaw_toward(flat(feet - *position));
+                }
+                return None;
+            }
+            sk.phase = SkeletonPhase::Recovering;
+            sk.timer = config.recover_seconds;
+            let player = sk.swing_at.take();
+            // It lands only if they are still close and in front.
+            let (&(e, feet), Some(_)) = (target?, player) else {
+                return None;
+            };
+            let to = flat(feet - *position);
+            let ahead = crate::weapons::direction(sk.yaw, 0.0);
+            let in_front = to.length() < 1e-3
+                || ahead.angle_between(to.normalize()) <= config.hit_cone_degrees.to_radians();
+            if to.length() <= config.hit_reach && (feet.y - position.y).abs() < 1.0 && in_front {
+                return Some(SkeletonEvent::Hit(e));
+            }
+        }
+        SkeletonPhase::Recovering => {
+            sk.timer -= dt;
+            if sk.timer <= 0.0 {
+                if sk.back_to_cargo {
+                    sk.go_for_cargo(*position, s, rng);
+                } else {
+                    sk.wander(*position, s, rng);
+                }
+            }
+        }
         SkeletonPhase::Smashing => {
             let target = s.crates.iter().find(|c| Some(c.entity) == sk.target);
             if !target.is_some_and(|c| c.intact) {
@@ -378,7 +491,7 @@ pub fn step(
             if sk.timer <= 0.0 {
                 let broken = sk.target;
                 sk.go_for_cargo(*position, s, rng);
-                return broken;
+                return broken.map(SkeletonEvent::Smashed);
             }
         }
     }
