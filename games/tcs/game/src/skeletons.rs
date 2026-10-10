@@ -34,6 +34,9 @@ pub struct FiguresConfig {
     pub chop_seconds: f32,
     /// The head turns this far each way while standing about.
     pub look_around_degrees: f32,
+    /// Shot farther out than this from the centerline (on the hull), it
+    /// drops into the sea.
+    pub hull_x: f32,
 }
 
 impl Default for FiguresConfig {
@@ -46,6 +49,7 @@ impl Default for FiguresConfig {
             climb_reach_degrees: 150.0,
             chop_seconds: 1.1,
             look_around_degrees: 35.0,
+            hull_x: 4.8,
         }
     }
 }
@@ -160,6 +164,7 @@ impl Skeletons {
     /// Poses the figures from the sim after a tick.
     pub fn tick(&mut self, scene: &mut LookTest, sim: &tcs_sim::Sim) {
         sim.skeletons(&mut self.views);
+        let felled_seconds = sim.weapons_config().felled_seconds;
         let world = scene.world_mut();
         // Free the figures of skeletons that are gone.
         for f in &mut self.figures {
@@ -191,7 +196,7 @@ impl Skeletons {
                     i
                 }
             };
-            pose(&self.figures[index], v, &self.config, world);
+            pose(&self.figures[index], v, &self.config, felled_seconds, world);
         }
     }
 }
@@ -203,10 +208,23 @@ fn set(world: &mut World, e: Entity, f: impl FnOnce(&mut Transform)) {
 }
 
 /// Puts one figure where its skeleton is, in the pose for what it is doing.
-fn pose(f: &Figure, v: &SkeletonView, c: &FiguresConfig, world: &mut World) {
+fn pose(f: &Figure, v: &SkeletonView, c: &FiguresConfig, felled_seconds: f32, world: &mut World) {
     let tau = std::f32::consts::TAU;
+    // Shot: how far it has fallen apart, 0 to 1.
+    let fallen = if v.phase == SkeletonPhase::Felled {
+        1.0 - (v.timer / felled_seconds.max(0.01)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    // Shot on the hull, it drops back into the sea.
+    let overboard = v.position.x.abs() > c.hull_x;
+    let drop = if overboard {
+        fallen * fallen * 4.0
+    } else {
+        0.0
+    };
     set(world, f.root, |t| {
-        t.translation = v.position.as_dvec3();
+        t.translation = (v.position - Vec3::Y * drop).as_dvec3();
         t.rotation = Quat::from_rotation_y(v.yaw);
     });
     let stride = v.walked / c.stride_meters.max(0.1) * tau;
@@ -239,10 +257,21 @@ fn pose(f: &Figure, v: &SkeletonView, c: &FiguresConfig, world: &mut World) {
             legs = [0.0, 0.0];
             bob = 0.0;
         }
-        SkeletonPhase::Wandering | SkeletonPhase::Going => {}
+        SkeletonPhase::Wandering | SkeletonPhase::Going | SkeletonPhase::Felled => {}
+    }
+    // Falling apart: it tips over backward, limbs flung out.
+    let mut tip = 0.0;
+    if v.phase == SkeletonPhase::Felled {
+        let p = fallen.min(0.6) / 0.6;
+        tip = -p * 1.45;
+        legs = [0.5 * p, -0.2 * p];
+        arms = [2.4 * p, 1.1 * p];
+        look = 0.6 * p;
+        bob = 0.0;
     }
     set(world, f.body, |t| {
-        t.translation = DVec3::new(0.0, f64::from(bob), 0.0)
+        t.translation = DVec3::new(0.0, f64::from(bob), 0.0);
+        t.rotation = Quat::from_rotation_x(tip);
     });
     set(world, f.head, |t| t.rotation = Quat::from_rotation_y(look));
     // A positive turn about +X swings the limb forward (toward -Z).

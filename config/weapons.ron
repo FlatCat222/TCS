@@ -1,0 +1,42 @@
+// The player's weapons and ammunition (GDD 7, D-079). Distances are meters,
+// times real seconds, positions ship space.
+(
+    // Short range, quick to raise and reload, wild at a distance.
+    flintlock: (
+        range: 12.0,
+        spread_degrees: 2.5,
+        reload_seconds: 3.0,
+        raise_seconds: 0.4,
+        // Aim drift: this much of the deck's tilt, plus a slow wobble of the
+        // hands (scaled by the comfort setting; the gun and crosshair show it).
+        deck_sway: 0.4,
+        hand_sway_degrees: 0.5,
+        hand_sway_hz: 0.45,
+    ),
+    // Long range and accurate, but slow to raise and slow to reload.
+    musket: (
+        range: 40.0,
+        spread_degrees: 0.6,
+        reload_seconds: 6.0,
+        raise_seconds: 0.9,
+        deck_sway: 0.6,
+        hand_sway_degrees: 0.8,
+        hand_sway_hz: 0.3,
+    ),
+    // The pouch: shots carried for reloading (the loaded ones don't count).
+    pouch_size: 6,
+    pouch_at_dusk: 6,
+    // The ammunition locker on the bridge, against the starboard wall:
+    // hold interact to fill the pouch from its stock for the night.
+    locker: (
+        position: (2.45, 5.0, 15.7),
+        size: (0.6, 1.2, 1.2),
+        stock: 18,
+        take_seconds: 1.5,
+    ),
+    // A skeleton as a target: an upright capsule this tall and this wide.
+    skeleton_height: 1.85,
+    skeleton_radius: 0.3,
+    // One hit fells a skeleton; it falls apart for this long, then is gone.
+    felled_seconds: 2.0,
+)

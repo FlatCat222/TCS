@@ -131,6 +131,11 @@ pub struct PlayerCommand {
     pub pitch: f32,
     /// Holding the interact input: work on what the player faces.
     pub interact: bool,
+    /// Holding the trigger, the reload button, and the switch-weapon
+    /// button (the sim acts on presses).
+    pub fire: bool,
+    pub reload: bool,
+    pub switch: bool,
 }
 
 /// The input a player is currently acting on (sim state).
@@ -142,6 +147,9 @@ pub struct PlayerInput {
     pub pitch: f32,
     /// Holding the interact input (calibrate, fix, tighten).
     pub interact: bool,
+    pub fire: bool,
+    pub reload: bool,
+    pub switch: bool,
 }
 
 impl From<&PlayerCommand> for PlayerInput {
@@ -152,6 +160,9 @@ impl From<&PlayerCommand> for PlayerInput {
             yaw: c.yaw,
             pitch: c.pitch.clamp(-1.55, 1.55),
             interact: c.interact,
+            fire: c.fire,
+            reload: c.reload,
+            switch: c.switch,
         }
     }
 }

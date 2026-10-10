@@ -2,6 +2,7 @@
 
 mod audio;
 mod controls;
+mod held;
 mod instruments;
 mod look_test;
 mod prompt;
@@ -23,13 +24,15 @@ use tcs_sim::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use tcs_sim::skeleton::SkeletonConfig;
 use tcs_sim::traversal::TraversalTimer;
 use tcs_sim::voyage::VoyageConfig;
+use tcs_sim::weapons::WeaponsConfig;
 use tcs_sim::{Command, Sim, SimConfig};
 
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
 use crate::controls::{Bob, Look, ViewConfig};
+use crate::held::{Aim, Held, HeldConfig};
 use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
-use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig};
+use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig, WeaponBindings};
 use crate::report::Report;
 use crate::skeletons::{FiguresConfig, Skeletons};
 
@@ -76,6 +79,9 @@ struct Tcs {
     /// The interact prompt and progress bar, and the binding it names.
     prompt: Prompt,
     interact: InteractBinding,
+    weapons: WeaponBindings,
+    /// The weapon in hand, the crosshair, and the readout.
+    held: Held,
     /// The delivery report on arrival.
     report: Report,
     /// The device the player used last (the prompt names its button).
@@ -96,11 +102,13 @@ impl Tcs {
         let player: PlayerConfig = ctx.load_config("player.ron")?;
         let voyage: VoyageConfig = ctx.load_config("voyage.ron")?;
         let skeletons: SkeletonConfig = ctx.load_config("skeletons.ron")?;
+        let weapons: WeaponsConfig = ctx.load_config("weapons.ron")?;
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
         let instruments: InstrumentsConfig = ctx.load_config("instruments.ron")?;
         let figures: FiguresConfig = ctx.load_config("figures.ron")?;
+        let held: HeldConfig = ctx.load_config("held.ron")?;
         let ui: UiConfig = ctx.load_config("ui.ron")?;
         let controls: ControlsConfig = ctx.load_config("controls.ron")?;
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
@@ -114,10 +122,17 @@ impl Tcs {
             player,
             voyage,
             skeletons,
+            weapons,
             seed,
         })?;
-        let instruments =
-            Instruments::new(instruments, &mut scene, ctx.look(), sim.voyage_config());
+        let instruments = Instruments::new(
+            instruments,
+            &mut scene,
+            ctx.look(),
+            sim.voyage_config(),
+            sim.weapons_config(),
+        );
+        let held = Held::new(held, ui.clone(), &mut scene, ctx.look());
         let skeletons = Skeletons::new(
             figures,
             &mut scene,
@@ -151,6 +166,8 @@ impl Tcs {
             report: Report::new(ui.clone(), ctx.look()),
             prompt: Prompt::new(ui, ctx.look()),
             interact: InteractBinding::new(&controls),
+            weapons: WeaponBindings::new(&controls),
+            held,
             device: Default::default(),
         })
     }
@@ -204,6 +221,26 @@ impl Tcs {
         })
     }
 
+    /// The player's aim `alpha` of the way into the tick (at sim time `t`), as
+    /// the sim works it out (for the weapon and crosshair).
+    fn aim(&self, alpha: f32, t: f64) -> Aim {
+        let world = self.sim.world();
+        let ship =
+            interpolated(world, self.sim.ship(), alpha).map_or(Quat::IDENTITY, |g| g.rotation());
+        let (deck_roll, deck_pitch) = world
+            .get::<ShipMotion>(self.sim.ship())
+            .map_or((0.0, 0.0), |m| (m.roll, m.pitch));
+        Aim {
+            ship,
+            deck_roll,
+            deck_pitch,
+            yaw: self.look.yaw,
+            pitch: self.look.pitch,
+            time: t,
+            comfort: self.view().comfort,
+        }
+    }
+
     /// Advances the head bob from the player's movement this tick.
     fn update_bob(&mut self, view: &ViewConfig, dt: f32) {
         let world = self.sim.world();
@@ -252,6 +289,7 @@ impl Tcs {
             voyage: sim.voyage_status(),
             normal_pressure: sim.voyage_config().boiler.normal_pressure,
             work: sim.player_work(0),
+            arms: sim.arms(0),
         };
         self.audio.tick(&now, dt);
     }
@@ -308,9 +346,12 @@ impl Game for Tcs {
             &view,
             self.sim.ticks() + 1,
             &self.interact,
+            &self.weapons,
+            self.mouse_look,
         );
         self.sim.push_command(Command::Player(command));
         self.sim.tick(dt);
+        self.held.tick(self.sim.arms(0), dt as f32);
         let status = self.sim.voyage_status();
         self.instruments.tick(&mut self.scene, &status, &self.sim);
         self.skeletons.tick(&mut self.scene, &self.sim);
@@ -375,7 +416,16 @@ impl Game for Tcs {
             let button = self.interact.label(self.device);
             match self.sim.delivery_report() {
                 Some(report) => self.report.draw(Some(report), button, snapshot),
-                None => self.prompt.draw(self.sim.player_work(0), button, snapshot),
+                None => {
+                    self.prompt.draw(self.sim.player_work(0), button, snapshot);
+                    if let Some(camera) = camera {
+                        let aim = self.aim(alpha, t);
+                        let weapons = self.sim.weapons_config();
+                        let tick = self.last_dt as f32;
+                        self.held
+                            .draw(&camera, &aim, weapons, alpha, tick, snapshot);
+                    }
+                }
             }
         }
     }

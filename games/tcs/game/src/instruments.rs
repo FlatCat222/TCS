@@ -87,6 +87,7 @@ impl Instruments {
         scene: &mut LookTest,
         look: &Look,
         voyage: &VoyageConfig,
+        weapons: &tcs_sim::weapons::WeaponsConfig,
     ) -> Self {
         let ramp = |name: &str| look.ramp_id(name).unwrap_or(0);
         let ship = scene.ship_root();
@@ -200,6 +201,30 @@ impl Instruments {
             Transform::from_translation(DVec3::new(0.04, 0.0, 0.0)),
             Some(gauge_needle_mesh),
         );
+
+        // The ammunition locker on the bridge: a wooden chest with iron
+        // bands (D-079).
+        {
+            let l = &weapons.locker;
+            let size = Vec3::from(l.size);
+            let (x, y, z) = l.position;
+            let mut b = MeshBuilder::new();
+            b.add_box(Vec3::ZERO, size, ramp("wood"));
+            for band in [-0.3, 0.3] {
+                b.add_box(
+                    Vec3::new(0.0, size.y * band, 0.0),
+                    Vec3::new(size.x + 0.02, 0.05, size.z + 0.02),
+                    ramp("iron"),
+                );
+            }
+            let mesh = scene.add_mesh(b.build().expect("boxes"));
+            scene.add_part(
+                "ammunition locker",
+                ship,
+                at((x, y + size.y * 0.5, z)),
+                Some(mesh),
+            );
+        }
 
         // The crates and their straps.
         let size = Vec3::from(voyage.cargo.crate_size);
@@ -371,6 +396,7 @@ mod tests {
             player: load("player.ron"),
             voyage: load("voyage.ron"),
             skeletons: load("skeletons.ron"),
+            weapons: load("weapons.ron"),
             seed: 5,
         })
         .unwrap();
@@ -380,6 +406,7 @@ mod tests {
             &mut scene,
             &look,
             sim.voyage_config(),
+            sim.weapons_config(),
         );
         // Two and a half minutes in: the COMPASS(TM) has drifted, the clock
         // reads about 9:30 PM.
@@ -523,9 +550,80 @@ mod tests {
             write_bmp(&path, renderer.frame().0, &look, 2);
             eprintln!("wrote {}", path.display());
         }
+        // Over the shoulder: the flintlock just fired at the skeleton on the
+        // deck (recoil, flash, crosshair, readout); then the same view with
+        // that skeleton half fallen apart.
+        let ui: crate::prompt::UiConfig = load("ui.ron");
+        let mut held = crate::held::Held::new(load("held.ron"), ui.clone(), &mut scene, &look);
+        let mut arms = tcs_sim::weapons::Arms::at_dusk(sim.weapons_config());
+        held.tick(Some(arms), 1.0 / 60.0);
+        arms.flintlock_loaded = false;
+        arms.shots = 1;
+        arms.pouch = 5;
+        held.tick(Some(arms), 0.0);
+        let eye = Vec3::new(2.0, 3.6, 3.0);
+        let pitch = ((3.0f32 - 3.6) / 5.0).atan();
+        let rotation = ship_pose.rotation() * Quat::from_rotation_x(pitch);
+        let camera = Camera {
+            world_position: ship_pose.transform_point(eye.as_dvec3()),
+            rotation,
+            fov_y: 70f32.to_radians(),
+            near: 0.05,
+            far: 800.0,
+        };
+        let (deck_roll, deck_pitch) = sim
+            .world()
+            .get::<tcs_sim::ship::ShipMotion>(sim.ship())
+            .map_or((0.0, 0.0), |m| (m.roll, m.pitch));
+        let aim = crate::held::Aim {
+            ship: ship_pose.rotation(),
+            deck_roll,
+            deck_pitch,
+            yaw: 0.0,
+            pitch,
+            time: sim.elapsed_seconds(),
+            comfort: 1.0,
+        };
+        for name in ["aim", "felled"] {
+            if name == "felled" {
+                let world = sim.world_mut();
+                let mut skeletons = world.query::<&mut tcs_sim::skeleton::Skeleton>();
+                if let Some((_, sk)) = skeletons
+                    .iter()
+                    .find(|(_, sk)| sk.phase == tcs_sim::skeleton::SkeletonPhase::Wandering)
+                {
+                    sk.fell(1.0);
+                }
+                drop(skeletons);
+                figures.tick(&mut scene, &sim);
+                scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+                figures.tick(&mut scene, &sim);
+                scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+                held.tick(Some(arms), 1.0);
+            }
+            snapshot.clear();
+            scene.extract(
+                1.0,
+                sim.elapsed_seconds(),
+                sim.sea(),
+                Some(camera),
+                &mut snapshot,
+            );
+            held.draw(
+                &camera,
+                &aim,
+                sim.weapons_config(),
+                0.0,
+                1.0 / 60.0,
+                &mut snapshot,
+            );
+            renderer.render(&snapshot, scene.meshes()).unwrap();
+            let path = Path::new(&out).join(format!("{name}.bmp"));
+            write_bmp(&path, renderer.frame().0, &look, 2);
+            eprintln!("wrote {}", path.display());
+        }
         // The delivery report after a failed delivery, ready to sail again
         // (the card covers the last view).
-        let ui: crate::prompt::UiConfig = load("ui.ron");
         let mut card = crate::report::Report::new(ui.clone(), &look);
         let report = tcs_sim::voyage::DeliveryReport {
             delivery: 2,

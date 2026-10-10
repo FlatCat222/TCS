@@ -8,7 +8,7 @@
 
 use bevy_reflect::Reflect;
 use engine_core::math::Vec2;
-use engine_platform::{GamepadAxis, GamepadButton, InputState, KeyCode};
+use engine_platform::{GamepadAxis, GamepadButton, InputState, KeyCode, MouseButton};
 use serde::{Deserialize, Serialize};
 use tcs_sim::player::PlayerCommand;
 
@@ -163,13 +163,17 @@ fn deadzone(stick: Vec2, zone: f32) -> Vec2 {
 
 /// The command for the next tick: WASD or the left stick, Shift or the left
 /// stick click to run, the interact binding (`config/controls.ron`) held to work
-/// on what the player faces, and the current look.
+/// on what the player faces, the current look, and the weapon buttons (the
+/// left mouse button fires only while the mouse is `captured`, so the click
+/// that captures it doesn't shoot).
 pub fn player_command(
     input: &InputState,
     look: Look,
     config: &ViewConfig,
     tick: u64,
     interact: &crate::prompt::InteractBinding,
+    weapons: &crate::prompt::WeaponBindings,
+    captured: bool,
 ) -> PlayerCommand {
     let key = |k: KeyCode| if input.key_down(k) { 1.0 } else { 0.0 };
     let keys = Vec2::new(
@@ -193,6 +197,10 @@ pub fn player_command(
         yaw: look.yaw,
         pitch: look.pitch,
         interact: input.key_down(interact.key) || input.gamepad_down(interact.button),
+        fire: (captured && input.mouse_down(MouseButton::Left))
+            || input.gamepad_down(weapons.fire_button),
+        reload: input.key_down(weapons.reload_key) || input.gamepad_down(weapons.reload_button),
+        switch: input.key_down(weapons.switch_key) || input.gamepad_down(weapons.switch_button),
     }
 }
 

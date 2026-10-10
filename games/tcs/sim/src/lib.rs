@@ -23,6 +23,7 @@ pub mod skeleton;
 pub mod systems;
 pub mod traversal;
 pub mod voyage;
+pub mod weapons;
 
 use engine_ecs::{Entity, SnapshotError, World, WorldSnapshot};
 use engine_scene::{
@@ -45,6 +46,7 @@ use crate::skeleton::{CrateSpot, Skeleton, SkeletonConfig, SkeletonPhase, Surrou
 use crate::systems::{Boiler, Compass, Crate};
 use crate::traversal::TraversalTimer;
 use crate::voyage::{Delivery, DeliveryReport, Voyage, VoyageConfig};
+use crate::weapons::{AmmoLocker, Arms, ArmsInput, Target, WeaponsConfig};
 
 /// Everything the sim needs to start.
 #[derive(Debug, Clone)]
@@ -56,6 +58,8 @@ pub struct SimConfig {
     pub voyage: VoyageConfig,
     /// The skeletons (`config/skeletons.ron`).
     pub skeletons: SkeletonConfig,
+    /// The weapons and ammunition (`config/weapons.ron`).
+    pub weapons: WeaponsConfig,
     /// Seeds all sim randomness. The host picks it.
     pub seed: u64,
 }
@@ -120,12 +124,16 @@ pub struct Sim {
     player_config: PlayerConfig,
     voyage_config: VoyageConfig,
     skeleton_config: SkeletonConfig,
+    weapons_config: WeaponsConfig,
     /// Where creatures walk, and the points skeletons wander between.
     nav: NavGraph,
     wander_points: Vec<usize>,
     /// Reused each tick (no allocation per tick).
     workables: Vec<Workable>,
-    jobs_done: Vec<Entity>,
+    jobs_done: Vec<(Entity, Entity)>,
+    targets: Vec<Target>,
+    felled: Vec<(Entity, Entity)>,
+    gone: Vec<Entity>,
     crate_spots: Vec<CrateSpot>,
     smashed: Vec<Entity>,
 }
@@ -140,6 +148,16 @@ impl Sim {
         let size = Vec3::from(cargo.crate_size);
         for &position in &cargo.crates {
             let floor = Vec3::from(position);
+            let half = Vec3::new(size.x * 0.5, 0.0, size.z * 0.5);
+            geometry
+                .solids
+                .push(Box3::new(floor - half, floor + half + Vec3::Y * size.y));
+        }
+        // So is the ammunition locker.
+        let locker = &config.weapons.locker;
+        {
+            let floor = Vec3::from(locker.position);
+            let size = Vec3::from(locker.size);
             let half = Vec3::new(size.x * 0.5, 0.0, size.z * 0.5);
             geometry
                 .solids
@@ -211,6 +229,7 @@ impl Sim {
         };
         let compass = part("compass".into(), config.voyage.compass.position);
         let boiler = part("boiler".into(), config.voyage.boiler.position);
+        let locker_entity = part("ammunition locker".into(), locker.position);
         let crates: Vec<Entity> = cargo
             .crates
             .iter()
@@ -219,13 +238,19 @@ impl Sim {
             .collect();
         world.insert(compass, night_compass);
         world.insert(boiler, Boiler::new(&config.voyage.boiler));
+        world.insert(
+            locker_entity,
+            AmmoLocker {
+                stock: locker.stock,
+            },
+        );
         for e in crates {
             world.insert(e, Crate::default());
         }
 
         register_components(&mut world);
         let spawn = Vec3::from(spawn);
-        spawn_player(&mut world, ship, 0, spawn, &config.player);
+        spawn_player(&mut world, ship, 0, spawn, &config.player, &config.weapons);
 
         let mut propagation = TransformPropagation::new();
         propagation.run(&world);
@@ -244,10 +269,14 @@ impl Sim {
             player_config: config.player,
             voyage_config: config.voyage,
             skeleton_config: config.skeletons,
+            weapons_config: config.weapons,
             nav,
             wander_points,
             workables: Vec::new(),
             jobs_done: Vec::new(),
+            targets: Vec::new(),
+            felled: Vec::new(),
+            gone: Vec::new(),
             crate_spots: Vec::new(),
             smashed: Vec::new(),
             marker_names: config
@@ -281,6 +310,7 @@ impl Sim {
         self.move_ship(dt);
         self.move_players(dt);
         self.work(dt as f32);
+        self.run_arms(dt as f32);
         self.run_skeletons(dt as f32);
         self.run_voyage(dt);
         self.time_trips();
@@ -311,7 +341,14 @@ impl Sim {
                 Command::AddPlayer { player } => {
                     if self.player(player).is_none() {
                         let config = self.player_config.clone();
-                        spawn_player(&mut self.world, self.ship, player, self.spawn, &config);
+                        spawn_player(
+                            &mut self.world,
+                            self.ship,
+                            player,
+                            self.spawn,
+                            &config,
+                            &self.weapons_config,
+                        );
                         tracing::info!(player, "player joined");
                     }
                 }
@@ -463,26 +500,53 @@ impl Sim {
                 });
             }
         }
+        let weapons = &self.weapons_config;
+        let locker_middle = Vec3::Y * weapons.locker.size.1 * 0.5;
+        for (e, (locker, t)) in world.query::<(&AmmoLocker, &Transform)>().iter() {
+            if locker.stock > 0 {
+                workables.push(Workable {
+                    entity: e,
+                    position: t.translation.as_vec3() + locker_middle,
+                    hold_seconds: weapons.locker.take_seconds,
+                });
+            }
+        }
 
         let mut done = std::mem::take(&mut self.jobs_done);
         done.clear();
-        let mut players = world.query::<(&Transform, &PlayerInput, &mut PlayerAction)>();
-        for (_, (t, input, action)) in players.iter() {
+        let mut players = world.query::<(&Transform, &PlayerInput, &mut PlayerAction, &Arms)>();
+        for (player, (t, input, action, arms)) in players.iter() {
             let target = interact::facing(
                 t.translation.as_vec3(),
                 input.yaw,
                 input.pitch,
                 &config.interact,
                 &workables,
-            );
+            )
+            // A full pouch has no use for the locker.
+            .filter(|w| {
+                arms.pouch < weapons.pouch_size || world.get::<AmmoLocker>(w.entity).is_none()
+            });
             action.facing = target.map(|w| w.entity);
             if let Some(e) = action.step(input.interact, target, dt) {
-                done.push(e);
+                done.push((e, player));
             }
         }
         drop(players);
-        for &e in &done {
-            if let Some(compass) = self.world.get_mut::<Compass>(e) {
+        for &(e, player) in &done {
+            if let Some(mut stock) = self.world.get::<AmmoLocker>(e).map(|l| l.stock) {
+                if let Some(arms) = self.world.get_mut::<Arms>(player) {
+                    arms.refill(&mut stock, &self.weapons_config);
+                    tracing::info!(
+                        pouch = arms.pouch,
+                        left = stock,
+                        "shot taken from the locker"
+                    );
+                }
+                if let Some(locker) = self.world.get_mut::<AmmoLocker>(e) {
+                    locker.stock = stock;
+                }
+            } else if let Some(compass) = self.world.get_mut::<Compass>(e) {
                 compass.calibrate(&mut self.rng);
                 tracing::info!("COMPASS calibrated");
             } else if let Some(boiler) = self.world.get_mut::<Boiler>(e) {
@@ -494,6 +558,73 @@ impl Sim {
         }
         self.workables = workables;
         self.jobs_done = done;
+    }
+
+    /// Players' weapons (D-079): presses of fire, reload, and switch; a shot
+    /// fells the first standing skeleton it meets before the ship's boxes.
+    fn run_arms(&mut self, dt: f32) {
+        let world = &self.world;
+        let weapons = &self.weapons_config;
+        let eye_height = self.voyage_config.interact.eye_height;
+        let (roll, pitch) = world
+            .get::<ShipMotion>(self.ship)
+            .map_or((0.0, 0.0), |m| (m.roll, m.pitch));
+        let Some(geometry) = world.get::<ShipGeometry>(self.ship) else {
+            return;
+        };
+        let mut targets = std::mem::take(&mut self.targets);
+        targets.clear();
+        for (e, (sk, t)) in world.query::<(&Skeleton, &Transform)>().iter() {
+            if sk.standing() {
+                targets.push(Target {
+                    entity: e,
+                    feet: t.translation.as_vec3(),
+                });
+            }
+        }
+        let mut felled = std::mem::take(&mut self.felled);
+        felled.clear();
+        let time = self.elapsed_seconds;
+        let mut players = world.query::<(&Transform, &PlayerInput, &PlayerState, &mut Arms)>();
+        for (player, (t, input, state, arms)) in players.iter() {
+            let buttons = ArmsInput {
+                fire: input.fire,
+                reload: input.reload,
+                switch: input.switch,
+            };
+            if !arms.step(buttons, weapons, dt) {
+                continue;
+            }
+            let weapon = weapons.weapon(arms.held);
+            let (drift_yaw, drift_pitch) =
+                weapons::aim_drift(weapon, roll, pitch, time, state.comfort);
+            let eye = t.translation.as_vec3() + Vec3::Y * eye_height;
+            let hit = weapons::shoot(
+                weapon,
+                weapons,
+                eye,
+                (input.yaw + drift_yaw, input.pitch + drift_pitch),
+                &geometry.solids,
+                &targets,
+                &mut self.rng,
+            );
+            tracing::info!(weapon = ?arms.held, hit = hit.is_some(), "shot");
+            if let Some(e) = hit {
+                arms.hits += 1;
+                felled.push((e, player));
+                targets.retain(|t| t.entity != e);
+            }
+        }
+        drop(players);
+        drop(geometry);
+        let seconds = self.weapons_config.felled_seconds;
+        for &(e, _) in &felled {
+            if let Some(sk) = self.world.get_mut::<Skeleton>(e) {
+                sk.fell(seconds);
+            }
+        }
+        self.targets = targets;
+        self.felled = felled;
     }
 
     /// Skeletons (D-079): the director sends the next one when it is due
@@ -547,7 +678,21 @@ impl Sim {
             t.translation = feet.as_dvec3();
             t.rotation = engine_core::math::Quat::from_rotation_y(sk.yaw);
         }
+        // Shot skeletons are gone once they have fallen apart.
+        let mut gone = std::mem::take(&mut self.gone);
+        gone.clear();
+        gone.extend(
+            world
+                .query::<&Skeleton>()
+                .iter()
+                .filter(|(_, sk)| !sk.standing() && sk.timer <= 0.0)
+                .map(|(e, _)| e),
+        );
         self.crate_spots = spots;
+        for &e in &gone {
+            despawn_recursive(&mut self.world, e);
+        }
+        self.gone = gone;
         for &e in &smashed {
             if let Some(c) = self.world.get_mut::<Crate>(e) {
                 c.intact = false;
@@ -641,7 +786,10 @@ impl Sim {
             busy |= boiler.needs_attention();
         }
         // A skeleton anywhere on (or climbing) the ship needs the player.
-        busy |= world.query::<&Skeleton>().iter().next().is_some();
+        busy |= world
+            .query::<&Skeleton>()
+            .iter()
+            .any(|(_, sk)| sk.standing());
 
         // Lashings loosen with the sea; a roll turning around steeply makes
         // loose crates shift.
@@ -764,6 +912,12 @@ impl Sim {
         for (_, timer) in world.query::<&mut TraversalTimer>().iter() {
             *timer = TraversalTimer::default();
         }
+        for (_, arms) in world.query::<&mut Arms>().iter() {
+            *arms = Arms::at_dusk(&self.weapons_config);
+        }
+        for (_, locker) in world.query::<&mut AmmoLocker>().iter() {
+            locker.stock = self.weapons_config.locker.stock;
+        }
         // So players don't slide from where they stood to the spawn point.
         self.propagation.run(&self.world);
         tracing::info!(
@@ -828,6 +982,26 @@ impl Sim {
         &self.skeleton_config
     }
 
+    /// The weapons tunables in use.
+    pub fn weapons_config(&self) -> &WeaponsConfig {
+        &self.weapons_config
+    }
+
+    /// Player `id`'s weapons and ammunition.
+    pub fn arms(&self, id: u8) -> Option<Arms> {
+        let player = self.player(id)?;
+        self.world.get::<Arms>(player).map(|a| *a)
+    }
+
+    /// Shots left in the ammunition locker.
+    pub fn locker_stock(&self) -> u32 {
+        self.world
+            .query::<&AmmoLocker>()
+            .iter()
+            .next()
+            .map_or(0, |(_, l)| l.stock)
+    }
+
     /// Every skeleton, for drawing (`out` is cleared first and reused).
     pub fn skeletons(&self, out: &mut Vec<SkeletonView>) {
         out.clear();
@@ -881,6 +1055,8 @@ impl Sim {
             Some((Job::TurnValve, config.boiler.fix_seconds))
         } else if world.get::<Crate>(entity).is_some() {
             Some((Job::Tighten, config.cargo.tighten_seconds))
+        } else if world.get::<AmmoLocker>(entity).is_some() {
+            Some((Job::TakeShot, self.weapons_config.locker.take_seconds))
         } else {
             None
         }
@@ -1073,6 +1249,8 @@ fn register_components(world: &mut World) {
     world.register_component::<Voyage>();
     world.register_component::<Delivery>();
     world.register_component::<Skeleton>();
+    world.register_component::<Arms>();
+    world.register_component::<AmmoLocker>();
     world.register_component::<Compass>();
     world.register_component::<Boiler>();
     world.register_component::<Crate>();
@@ -1096,6 +1274,7 @@ fn spawn_player(
     id: u8,
     spawn: Vec3,
     config: &PlayerConfig,
+    weapons: &WeaponsConfig,
 ) -> Entity {
     let player = world.spawn();
     world.insert(player, Name::new(format!("player {id}")));
@@ -1107,6 +1286,7 @@ fn spawn_player(
     world.insert(player, PlayerState::default());
     world.insert(player, TraversalTimer::default());
     world.insert(player, PlayerAction::default());
+    world.insert(player, Arms::at_dusk(weapons));
     world.insert(player, config.clone());
     set_parent(world, player, ship).expect("the ship and a fresh entity");
     player
@@ -1127,6 +1307,7 @@ mod tests {
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
+            weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
             seed: 1,
         })
         .unwrap()
@@ -1265,6 +1446,7 @@ mod tests {
                 yaw,
                 pitch,
                 interact: false,
+                ..Default::default()
             }));
             sim.tick(1.0 / 60.0);
         }
@@ -1332,6 +1514,7 @@ mod tests {
                     yaw: 0.0,
                     pitch: 0.0,
                     interact: false,
+                    ..Default::default()
                 }));
                 sim.tick(dt);
             }
@@ -1355,6 +1538,7 @@ mod tests {
             },
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
+            weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
             seed: 1,
         });
         assert_eq!(
@@ -1436,6 +1620,7 @@ mod tests {
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
+            weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
             seed,
         })
         .unwrap()
@@ -1452,6 +1637,7 @@ mod tests {
                 yaw: i as f32 * 0.01,
                 pitch: 0.0,
                 interact: false,
+                ..Default::default()
             }));
             sim.tick(1.0 / 60.0);
         }

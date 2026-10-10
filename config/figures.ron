@@ -13,4 +13,7 @@
     chop_seconds: 1.1,
     // Standing about, the head turns this far each way.
     look_around_degrees: 35.0,
+    // A skeleton shot farther out than this from the centerline (on the
+    // hull) drops into the sea as it falls apart.
+    hull_x: 4.8,
 )

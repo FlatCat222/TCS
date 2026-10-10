@@ -31,6 +31,8 @@ pub enum Job {
     TurnValve,
     /// A crate: tighten its lashings.
     Tighten,
+    /// The ammunition locker: fill the pouch.
+    TakeShot,
 }
 
 /// The job a player faces, for the client: what it is and, while they hold

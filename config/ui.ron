@@ -6,6 +6,7 @@
     calibrate: "CALIBRATE THE COMPASS",
     turn_valve: "TURN THE VALVE",
     tighten: "TIGHTEN THE LASHINGS",
+    take_shot: "TAKE SHOT",
     text_color: "e8e0cc",
     shadow_color: "0b0c10",
     // The progress bar while holding: size in low-res pixels, and its
@@ -28,4 +29,14 @@
     report_back_color: "0b0c10",
     report_line_spacing: 12,
     report_min_seconds: 2.0,
+    // The weapon readout, bottom left: "FLINTLOCK - LOADED" over "SHOT 5"
+    // (shots in the pouch), this many low-res pixels from the corner.
+    flintlock: "FLINTLOCK",
+    musket: "MUSKET",
+    loaded: "LOADED",
+    empty: "EMPTY",
+    reloading: "RELOADING",
+    raising: "RAISING",
+    shot: "SHOT",
+    readout_offset: (4, -4),
 )

@@ -1,0 +1,20 @@
+// The weapon in the player's hands (D-079), presentation only. Camera
+// space: +X right, +Y up, -Z ahead; meters, degrees, seconds.
+(
+    // Where each weapon sits in view.
+    flintlock_offset: (0.17, -0.17, -0.3),
+    musket_offset: (0.15, -0.16, -0.22),
+    // How far it drops while reloading or raising.
+    lowered: 0.18,
+    // After a shot: kick up and back, settling over recoil_seconds; the
+    // muzzle flash lasts flash_seconds.
+    recoil_degrees: 14.0,
+    recoil_back: 0.06,
+    recoil_seconds: 0.25,
+    flash_seconds: 0.06,
+    // A small cross drawn in the scene along the aim (where the shot goes,
+    // drift and all), this far ahead and this big.
+    crosshair: true,
+    crosshair_distance: 2.0,
+    crosshair_size: 0.05,
+)

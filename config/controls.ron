@@ -8,4 +8,12 @@
     // A gamepad face button by position: South, East, West, or North.
     // West is X on Xbox, □ on PlayStation, Y on Nintendo.
     interact_button: "West",
+    // Weapons: fire with the left mouse button or this pad button (pad
+    // names also include LeftBumper, RightBumper, LeftTrigger,
+    // RightTrigger); reload and switch weapons by key or pad button.
+    fire_button: "RightTrigger",
+    reload_key: "R",
+    reload_button: "East",
+    switch_key: "Q",
+    switch_button: "North",
 )

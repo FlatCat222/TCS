@@ -95,6 +95,8 @@ pub enum SkeletonPhase {
     Going,
     /// Hitting a crate.
     Smashing,
+    /// Shot: falling apart (its bones are gone when `timer` runs out).
+    Felled,
 }
 
 /// A skeleton (sim state). Its `Transform` (ship space, feet) is its
@@ -189,9 +191,23 @@ impl Skeleton {
         )
     }
 
-    /// Aboard (not still climbing the outside of the hull).
+    /// Aboard (over the rail, and not shot).
     pub fn aboard(&self) -> bool {
-        self.phase != SkeletonPhase::Climbing
+        !matches!(self.phase, SkeletonPhase::Climbing | SkeletonPhase::Felled)
+    }
+
+    /// Still a threat (not shot).
+    pub fn standing(&self) -> bool {
+        self.phase != SkeletonPhase::Felled
+    }
+
+    /// Shot: it falls apart for `seconds`, wherever it was (off the hull
+    /// into the sea, or onto the deck).
+    pub fn fell(&mut self, seconds: f32) {
+        self.phase = SkeletonPhase::Felled;
+        self.timer = seconds;
+        self.target = None;
+        self.route.clear();
     }
 
     /// Walks the route for `dt` seconds; true once at its end.
@@ -348,6 +364,9 @@ pub fn step(
                     sk.yaw = yaw_toward(c.position - *position);
                 }
             }
+        }
+        SkeletonPhase::Felled => {
+            sk.timer -= dt;
         }
         SkeletonPhase::Smashing => {
             let target = s.crates.iter().find(|c| Some(c.entity) == sk.target);

@@ -416,6 +416,7 @@ mod tests {
             player: tcs_sim::player::PlayerConfig::default(),
             voyage: tcs_sim::voyage::VoyageConfig::default(),
             skeletons: tcs_sim::skeleton::SkeletonConfig::default(),
+            weapons: tcs_sim::weapons::WeaponsConfig::default(),
             seed: 1,
         })
         .unwrap()

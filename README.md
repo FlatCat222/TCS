@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo; the weapons to stop them come next.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo, and you can shoot them with a flintlock or a musket; health and blacking out come next.
 
 ---
 
@@ -143,13 +143,16 @@ cargo run -p testbed                     # the engine testbed (no TCS code)
 - **Working on things:** hold **E** while facing one. The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
 - **Arriving:** mistakes slow the ship, and the clock slows with it, so dawn always comes on arrival; the night just lasts longer.
 
-You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. Skeletons climb the hull during the night, wander the main deck, then go down to the hold and smash crates; there is no way to stop them yet (the weapons come next). At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
+You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. Skeletons climb the hull during the night, wander the main deck, then go down to the hold and smash crates; shoot them with the flintlock (short range, quick) or the musket (long range, slow to reload). Reloading takes shot from your pouch; refill it at the ammunition locker on the bridge. At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
 
 | Key | Action |
 |---|---|
 | **W A S D**, mouse | Walk and look (gamepad: left stick and right stick) |
 | **Shift** | Run (gamepad: left stick click) |
-| **E** (hold) | Work on what you face: calibrate the COMPASS™ on the bridge, fix the boiler valve, tighten a crate's lashings (gamepad: X / left face button) |
+| **Left mouse** | Fire (gamepad: right trigger). Pulling the trigger on an empty gun starts reloading |
+| **R** | Reload from your pouch (gamepad: B / right face button) |
+| **Q** | Switch between the flintlock and the musket (gamepad: Y / top face button) |
+| **E** (hold) | Work on what you face: calibrate the COMPASS™ on the bridge, fix the boiler valve, tighten a crate's lashings, take shot from the ammunition locker on the bridge (gamepad: X / left face button) |
 | Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
 | **Escape** | Release the mouse (click to capture it again) |
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
@@ -175,6 +178,8 @@ Settings live in `config/`:
 | `instruments.ron` | Where the bridge clock and boiler gauge are and how they look |
 | `skeletons.ron` | Skeletons: how many come each part of the night, how fast they climb and walk, how long they dawdle and take to smash a crate |
 | `figures.ron` | How the skeleton figures move (stride, swings, chopping) |
+| `weapons.ron` | The flintlock and musket (range, spread, reload and raise times, aim drift), the pouch, and the ammunition locker |
+| `held.ron` | How the weapon in your hands looks and moves (position, recoil, flash, crosshair) |
 | `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes |
 | `controls.ron` | The interact binding (a key and a gamepad button), until there is an options menu |
 | `ui.ron` | The on-screen prompt's wording and colors, the progress bar, and the delivery report |

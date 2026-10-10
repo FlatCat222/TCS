@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tcs_sim::VoyageStatus;
 use tcs_sim::interact::{Job, PlayerWork};
 use tcs_sim::ship::ShipMotion;
+use tcs_sim::weapons::{Arms, WeaponKind};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -24,6 +25,19 @@ pub struct AudioConfig {
     pub creaks: CreaksConfig,
     pub footsteps: FootstepsConfig,
     pub voyage: VoyageSoundsConfig,
+    pub weapons: WeaponSoundsConfig,
+}
+
+/// The player's weapons (D-079): shots, a skeleton hit, the reload done,
+/// and switching weapons.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WeaponSoundsConfig {
+    pub flintlock_shot: Cue,
+    pub musket_shot: Cue,
+    pub hit: Cue,
+    pub reloaded: Cue,
+    pub switch: Cue,
 }
 
 /// Waves breaking against the hull, more often and louder in rough seas.
@@ -192,6 +206,11 @@ struct VoyageCues {
     skeleton_splash: Option<Handle<Sound>>,
     skeleton_drip: Option<Handle<Sound>>,
     skeleton_knock: Option<Handle<Sound>>,
+    flintlock_shot: Option<Handle<Sound>>,
+    musket_shot: Option<Handle<Sound>>,
+    hit: Option<Handle<Sound>>,
+    reloaded: Option<Handle<Sound>>,
+    switch: Option<Handle<Sound>>,
 }
 
 /// What the ship sounds react to after one sim tick.
@@ -211,6 +230,8 @@ pub struct ShipSounds<'a> {
     pub normal_pressure: f32,
     /// The job the player faces, if any (working sounds while held).
     pub work: Option<PlayerWork>,
+    /// The player's weapons after this tick.
+    pub arms: Option<Arms>,
 }
 
 pub struct ShipAudio {
@@ -232,6 +253,8 @@ pub struct ShipAudio {
     cues: VoyageCues,
     /// The voyage last tick (bell, jobs done, breaks are changes).
     previous: Option<VoyageStatus>,
+    /// The player's weapons last tick (shots, hits, reloads are changes).
+    previous_arms: Option<Arms>,
     /// Seconds until the next boiler warning hiss.
     warning_in: f32,
     /// Seconds until the next working sound.
@@ -289,6 +312,11 @@ impl ShipAudio {
             skeleton_splash: one(&v.skeleton_splash),
             skeleton_drip: one(&v.skeleton_drip),
             skeleton_knock: one(&v.skeleton_knock),
+            flintlock_shot: one(&config.weapons.flintlock_shot),
+            musket_shot: one(&config.weapons.musket_shot),
+            hit: one(&config.weapons.hit),
+            reloaded: one(&config.weapons.reloaded),
+            switch: one(&config.weapons.switch),
         };
         if assets_dir.is_none() {
             tracing::warn!("no assets folder found: the ship is silent");
@@ -315,6 +343,7 @@ impl ShipAudio {
             played: 0,
             cues,
             previous: None,
+            previous_arms: None,
             warning_in: 0.0,
             working_in: 0.0,
             drip_in: 0.0,
@@ -339,6 +368,32 @@ impl ShipAudio {
         self.footsteps(now, dt);
         self.voyage(now, dt);
         self.working(now.work, dt);
+        self.weapons(now.arms);
+    }
+
+    /// The weapons' sounds, from what changed since last tick.
+    fn weapons(&mut self, arms: Option<Arms>) {
+        let (Some(now), Some(before)) = (arms, std::mem::replace(&mut self.previous_arms, arms))
+        else {
+            return;
+        };
+        let c = self.config.weapons.clone();
+        if now.shots > before.shots {
+            let (sound, cue) = match now.held {
+                WeaponKind::Flintlock => (self.cues.flintlock_shot, &c.flintlock_shot),
+                WeaponKind::Musket => (self.cues.musket_shot, &c.musket_shot),
+            };
+            self.cue(sound, cue, cue.volume);
+        }
+        if now.hits > before.hits {
+            self.cue(self.cues.hit, &c.hit, c.hit.volume);
+        }
+        if now.loaded() && !before.loaded() && now.held == before.held {
+            self.cue(self.cues.reloaded, &c.reloaded, c.reloaded.volume);
+        }
+        if now.held != before.held {
+            self.cue(self.cues.switch, &c.switch, c.switch.volume);
+        }
     }
 
     /// The voyage's sounds, from what changed since last tick: the bell on
@@ -440,6 +495,8 @@ impl ShipAudio {
             Job::Calibrate => (self.cues.working_calibrate, c.working_calibrate.clone()),
             Job::TurnValve => (self.cues.working_valve, c.working_valve.clone()),
             Job::Tighten => (self.cues.working_tighten, c.working_tighten.clone()),
+            // (The locker reuses the COMPASS click for now.)
+            Job::TakeShot => (self.cues.working_calibrate, c.working_calibrate.clone()),
         };
         self.cue(sound, &cue, cue.volume);
     }
@@ -607,6 +664,7 @@ fn repeating(left: &mut f32, on: bool, every: f32, dt: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tcs_sim::weapons::WeaponsConfig;
 
     fn audio() -> ShipAudio {
         let config: AudioConfig = engine_core::config::load_ron(
@@ -629,6 +687,7 @@ mod tests {
             voyage: VoyageStatus::default(),
             normal_pressure: 0.5,
             work: None,
+            arms: None,
         }
     }
 
@@ -790,6 +849,34 @@ mod tests {
         for _ in 0..50 {
             a.tick(&now, 0.1);
         }
+        assert_eq!(count(&mut a), 0);
+    }
+
+    #[test]
+    fn shots_hits_reloads_and_switches_are_heard() {
+        let config = WeaponsConfig::default();
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        let mut arms = Arms::at_dusk(&config);
+        now.arms = Some(arms);
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 0);
+        arms.flintlock_loaded = false;
+        arms.shots = 1;
+        arms.hits = 1;
+        now.arms = Some(arms);
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 2, "the shot and the hit");
+        arms.flintlock_loaded = true;
+        now.arms = Some(arms);
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "reloaded");
+        arms.held = WeaponKind::Musket;
+        now.arms = Some(arms);
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 1, "switched (the musket was already loaded)");
+        a.tick(&now, 0.1);
         assert_eq!(count(&mut a), 0);
     }
 

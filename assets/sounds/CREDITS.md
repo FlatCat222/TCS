@@ -9,5 +9,6 @@ Placeholder sounds for TCS (D-074). All are **CC0** (public domain); credit is n
 | `step_01.ogg` to `step_05.ogg` (originally `footstep_wood_000` to `004`) | [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney (www.kenney.nl) | CC0 1.0 |
 | `bell.ogg` (`impactBell_heavy_000`), `valve.ogg` (`impactMetal_heavy_000`), `calibrate.ogg` (`impactMetal_light_002`), `tighten.ogg` (`impactPlank_medium_000`), `break.ogg` (`impactWood_heavy_002`) | [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney (www.kenney.nl) | CC0 1.0 |
 | `steam.wav` (originally `steam hisses - Marker #1.wav`) | [Steam release sounds](https://opengameart.org/content/steam-release-sounds) | bart | CC0 1.0 |
+| `shot.wav` | Synthesized for this project (D-079): a noise crack, a 62 Hz thump, and a filtered rumble tail | TCS | CC0 1.0 |
 
 CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/

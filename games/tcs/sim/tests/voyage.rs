@@ -30,6 +30,7 @@ fn sim(seed: u64) -> Sim {
         player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
         voyage: voyage_config(),
         skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
+        weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
         seed,
     })
     .unwrap()
@@ -154,6 +155,7 @@ fn a_player_calibrates_the_compass_by_holding_interact() {
                 yaw: 0.0,
                 pitch: -0.4,
                 interact,
+                ..Default::default()
             }));
             sim.tick(1.0 / 60.0);
         }
@@ -284,6 +286,7 @@ fn players_stay_put_in_port() {
             yaw: 0.0,
             pitch: 0.0,
             interact: true,
+            ..Default::default()
         }));
         sim.tick(1.0 / 60.0);
         still.tick(1.0 / 60.0);
@@ -430,4 +433,122 @@ fn skeletons_stay_behind_when_sailing_again() {
     sim.skeletons(&mut view);
     assert!(view.is_empty());
     assert_eq!(sim.voyage_status().skeletons_spawned, 0);
+}
+
+/// Puts player 0 at `feet` (ship space).
+fn stand(sim: &mut Sim, feet: (f64, f64, f64)) {
+    let player = sim.player(0).unwrap();
+    sim.world_mut()
+        .get_mut::<Transform>(player)
+        .unwrap()
+        .translation = DVec3::new(feet.0, feet.1, feet.2);
+}
+
+/// One tick of player 0 looking at (yaw, pitch) with buttons.
+fn act(sim: &mut Sim, yaw: f32, pitch: f32, fire: bool, interact: bool) {
+    sim.push_command(Command::Player(PlayerCommand {
+        player: 0,
+        tick: sim.ticks() + 1,
+        yaw,
+        pitch,
+        fire,
+        interact,
+        ..Default::default()
+    }));
+    sim.tick(1.0 / 60.0);
+}
+
+/// A skeleton standing about at `feet` for a long while.
+fn idle_skeleton(sim: &mut Sim, feet: (f64, f64, f64)) {
+    sim.push_command(Command::SpawnSkeleton);
+    sim.tick(1.0 / 60.0);
+    let world = sim.world_mut();
+    for (_, (sk, t)) in world.query::<(&mut Skeleton, &mut Transform)>().iter() {
+        sk.phase = tcs_sim::skeleton::SkeletonPhase::Pausing;
+        sk.timer = 1000.0;
+        t.translation = DVec3::new(feet.0, feet.1, feet.2);
+    }
+}
+
+#[test]
+fn a_shot_fells_a_skeleton_on_deck() {
+    let mut sim = sim(11);
+    idle_skeleton(&mut sim, (2.0, 2.0, -3.0));
+    stand(&mut sim, (2.0, 2.0, 2.0));
+    // Facing the bow, looking slightly down at its chest 5 m away.
+    let pitch = ((3.0f32 - 3.6) / 5.0).atan();
+    for _ in 0..30 {
+        act(&mut sim, 0.0, pitch, false, false); // settle on the deck
+    }
+    act(&mut sim, 0.0, pitch, true, false);
+    let arms = sim.arms(0).unwrap();
+    assert_eq!((arms.shots, arms.hits), (1, 1));
+    assert!(!arms.flintlock_loaded);
+    let s = sim.voyage_status();
+    assert_eq!(s.skeletons_aboard, 0, "felled");
+    let felled = voyage_config_weapons().felled_seconds;
+    for _ in 0..((felled + 0.1) * 60.0) as usize {
+        act(&mut sim, 0.0, pitch, false, false);
+    }
+    let mut view = Vec::new();
+    sim.skeletons(&mut view);
+    assert!(view.is_empty(), "its bones are gone");
+}
+
+fn voyage_config_weapons() -> tcs_sim::weapons::WeaponsConfig {
+    engine_core::config::load_ron(&config_dir().join("weapons.ron")).unwrap()
+}
+
+#[test]
+fn the_bulkhead_stops_a_shot() {
+    let mut sim = sim(12);
+    // In the boiler room, starboard; the player in the hold behind the
+    // bulkhead, facing aft (+Z).
+    idle_skeleton(&mut sim, (2.5, -1.8, 3.0));
+    stand(&mut sim, (2.5, -1.8, -5.0));
+    for _ in 0..30 {
+        act(&mut sim, std::f32::consts::PI, 0.0, false, false);
+    }
+    act(&mut sim, std::f32::consts::PI, 0.0, true, false);
+    let arms = sim.arms(0).unwrap();
+    assert_eq!((arms.shots, arms.hits), (1, 0));
+    assert_eq!(sim.voyage_status().skeletons_aboard, 1);
+}
+
+#[test]
+fn the_locker_refills_the_pouch_and_sailing_again_restocks_it() {
+    let mut sim = sim(13);
+    let weapons = voyage_config_weapons();
+    for (_, arms) in sim
+        .world_mut()
+        .query::<&mut tcs_sim::weapons::Arms>()
+        .iter()
+    {
+        arms.pouch = 1;
+    }
+    // Beside the locker, facing it (starboard, +X), looking down a little.
+    stand(&mut sim, (1.4, 5.0, 15.7));
+    let yaw = -std::f32::consts::FRAC_PI_2;
+    act(&mut sim, yaw, -0.6, false, false);
+    let work = sim.player_work(0).expect("facing the locker");
+    assert_eq!(work.job, tcs_sim::interact::Job::TakeShot);
+    for _ in 0..((weapons.locker.take_seconds + 0.1) * 60.0) as usize {
+        stand(&mut sim, (1.4, 5.0, 15.7)); // (the rolling deck drifts players)
+        act(&mut sim, yaw, -0.6, false, true);
+    }
+    assert_eq!(sim.arms(0).unwrap().pouch, weapons.pouch_size);
+    let left = weapons.locker.stock - (weapons.pouch_size - 1);
+    assert_eq!(sim.locker_stock(), left);
+    // A full pouch has no use for the locker.
+    act(&mut sim, yaw, -0.6, false, false);
+    assert!(sim.player_work(0).is_none());
+
+    arrive(&mut sim, |_| {});
+    sim.push_command(Command::SailAgain);
+    sim.tick(1.0 / 60.0);
+    assert_eq!(sim.locker_stock(), weapons.locker.stock);
+    assert_eq!(
+        sim.arms(0).unwrap(),
+        tcs_sim::weapons::Arms::at_dusk(&weapons)
+    );
 }

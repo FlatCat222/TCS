@@ -25,6 +25,7 @@ pub struct UiConfig {
     pub calibrate: String,
     pub turn_valve: String,
     pub tighten: String,
+    pub take_shot: String,
     /// Colors as palette hex: text, its shadow, and the bar's back and fill.
     pub text_color: String,
     pub shadow_color: String,
@@ -48,6 +49,17 @@ pub struct UiConfig {
     pub report_back_color: String,
     pub report_line_spacing: u32,
     pub report_min_seconds: f32,
+    /// The weapon readout, bottom left (`held.rs`): the weapon's name and
+    /// state ("FLINTLOCK - LOADED"), then "SHOT 5" (shots in the pouch);
+    /// offset in low-res pixels from the bottom-left corner.
+    pub flintlock: String,
+    pub musket: String,
+    pub loaded: String,
+    pub empty: String,
+    pub reloading: String,
+    pub raising: String,
+    pub shot: String,
+    pub readout_offset: (i32, i32),
 }
 
 impl Default for UiConfig {
@@ -56,6 +68,7 @@ impl Default for UiConfig {
             calibrate: "CALIBRATE THE COMPASS".into(),
             turn_valve: "TURN THE VALVE".into(),
             tighten: "TIGHTEN THE LASHINGS".into(),
+            take_shot: "TAKE SHOT".into(),
             text_color: "e8e0cc".into(),
             shadow_color: "0b0c10".into(),
             bar_back_color: "0b0c10".into(),
@@ -72,6 +85,14 @@ impl Default for UiConfig {
             report_back_color: "0b0c10".into(),
             report_line_spacing: 12,
             report_min_seconds: 2.0,
+            flintlock: "FLINTLOCK".into(),
+            musket: "MUSKET".into(),
+            loaded: "LOADED".into(),
+            empty: "EMPTY".into(),
+            reloading: "RELOADING".into(),
+            raising: "RAISING".into(),
+            shot: "SHOT".into(),
+            readout_offset: (4, -4),
         }
     }
 }
@@ -85,6 +106,13 @@ pub struct ControlsConfig {
     /// A gamepad position: "South", "East", "West", or "North" (the left
     /// face button, "West", is X on Xbox and □ on PlayStation).
     pub interact_button: String,
+    /// Weapons: fire is the left mouse button or this pad button; reload
+    /// and switch weapons by key or pad button.
+    pub fire_button: String,
+    pub reload_key: String,
+    pub reload_button: String,
+    pub switch_key: String,
+    pub switch_button: String,
 }
 
 impl Default for ControlsConfig {
@@ -92,6 +120,11 @@ impl Default for ControlsConfig {
         Self {
             interact_key: "E".into(),
             interact_button: "West".into(),
+            fire_button: "RightTrigger".into(),
+            reload_key: "R".into(),
+            reload_button: "East".into(),
+            switch_key: "Q".into(),
+            switch_button: "North".into(),
         }
     }
 }
@@ -133,6 +166,49 @@ impl InteractBinding {
     }
 }
 
+/// The weapon bindings (`config/controls.ron`), resolved. Fire is also the
+/// left mouse button.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponBindings {
+    pub fire_button: GamepadButton,
+    pub reload_key: KeyCode,
+    pub reload_button: GamepadButton,
+    pub switch_key: KeyCode,
+    pub switch_button: GamepadButton,
+}
+
+impl Default for WeaponBindings {
+    fn default() -> Self {
+        Self::new(&ControlsConfig::default())
+    }
+}
+
+impl WeaponBindings {
+    /// From the config; unknown names fall back to the defaults, with a
+    /// warning.
+    pub fn new(config: &ControlsConfig) -> Self {
+        let key = |name: &str, fallback| {
+            key_from_name(name).unwrap_or_else(|| {
+                tracing::warn!(key = %name, "unknown key in controls.ron");
+                fallback
+            })
+        };
+        let button = |name: &str, fallback| {
+            button_from_name(name).unwrap_or_else(|| {
+                tracing::warn!(button = %name, "unknown pad button in controls.ron");
+                fallback
+            })
+        };
+        Self {
+            fire_button: button(&config.fire_button, GamepadButton::RightTrigger2),
+            reload_key: key(&config.reload_key, KeyCode::KeyR),
+            reload_button: button(&config.reload_button, GamepadButton::East),
+            switch_key: key(&config.switch_key, KeyCode::KeyQ),
+            switch_button: button(&config.switch_button, GamepadButton::North),
+        }
+    }
+}
+
 pub struct Prompt {
     config: UiConfig,
     text: u8,
@@ -163,6 +239,7 @@ impl Prompt {
             Job::Calibrate => &c.calibrate,
             Job::TurnValve => &c.turn_valve,
             Job::Tighten => &c.tighten,
+            Job::TakeShot => &c.take_shot,
         };
         let ui = &mut snapshot.ui;
         let (w, h) = c.bar_size;
@@ -207,6 +284,16 @@ mod tests {
     }
 
     #[test]
+    fn weapon_bindings_come_from_controls_ron() {
+        let b = WeaponBindings::new(&load("controls.ron"));
+        assert_eq!(b.reload_key, KeyCode::KeyR);
+        assert_eq!(b.switch_key, KeyCode::KeyQ);
+        assert_eq!(b.fire_button, GamepadButton::RightTrigger2);
+        assert_eq!(b.reload_button, GamepadButton::East);
+        assert_eq!(b.switch_button, GamepadButton::North);
+    }
+
+    #[test]
     fn the_prompt_names_the_binding_on_the_device_in_use() {
         let binding = InteractBinding::new(&load("controls.ron"));
         assert_eq!(binding.label(InputDevice::KeyboardMouse), "E");
@@ -221,7 +308,12 @@ mod tests {
     fn prompt_and_bar_appear_only_when_they_should() {
         let look = Look::new(&engine_render_api::LookConfig::fallback()).unwrap();
         let config: UiConfig = load("ui.ron");
-        for words in [&config.calibrate, &config.turn_valve, &config.tighten] {
+        for words in [
+            &config.calibrate,
+            &config.turn_valve,
+            &config.tighten,
+            &config.take_shot,
+        ] {
             assert!(
                 words.chars().all(engine_render_api::font::has_glyph),
                 "{words}"
