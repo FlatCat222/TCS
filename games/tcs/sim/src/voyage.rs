@@ -113,6 +113,39 @@ pub struct Voyage {
     pub next_fault: u32,
     /// The ship's roll rate last tick (crates shift when a roll turns).
     pub last_roll_rate: f32,
+    /// Intact crates when the ship arrived (the delivery report counts
+    /// these, not whatever happens after).
+    pub crates_delivered: u32,
+}
+
+/// Which delivery this is (sim state, on the voyage entity; GDD 5.2). It
+/// outlives each voyage: passing moves on to the next delivery with a new
+/// seed, failing retries the same delivery with the same seed, so the same
+/// night comes again (D-078).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Reflect)]
+pub struct Delivery {
+    /// 1 for the first delivery.
+    pub number: u32,
+    /// Seeds this delivery's voyage: the director's schedule and the
+    /// COMPASS™'s drift.
+    pub seed: u64,
+}
+
+/// What arrived, against what was needed (`Sim::delivery_report`): plain
+/// data for the client and the voyage runner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeliveryReport {
+    pub delivery: u32,
+    pub crates_intact: u32,
+    pub crates_total: u32,
+    pub crates_required: u32,
+}
+
+impl DeliveryReport {
+    /// Enough crates arrived intact to move on (GDD 5.2).
+    pub fn passed(&self) -> bool {
+        self.crates_intact >= self.crates_required
+    }
 }
 
 impl Voyage {

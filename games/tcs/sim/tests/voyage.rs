@@ -9,7 +9,7 @@ use engine_scene::Transform;
 use tcs_sim::player::PlayerCommand;
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::systems::{Boiler, Compass, Crate};
-use tcs_sim::voyage::VoyageConfig;
+use tcs_sim::voyage::{Delivery, Voyage, VoyageConfig};
 use tcs_sim::{Command, Sim, SimConfig};
 
 fn config_dir() -> std::path::PathBuf {
@@ -189,4 +189,139 @@ fn a_snapshot_mid_voyage_continues_exactly() {
         b.tick(1.0 / 60.0);
     }
     assert_eq!(a.voyage_status(), b.voyage_status());
+}
+
+/// Skips to just short of arrival and sails in (with `crew` each tick).
+fn arrive(sim: &mut Sim, crew: fn(&mut Sim)) {
+    for (_, v) in sim.world_mut().query::<&mut Voyage>().iter() {
+        v.progress = 0.9999;
+    }
+    for _ in 0..60 * 10 {
+        crew(sim);
+        sim.tick(1.0 / 60.0);
+        if sim.voyage_status().arrived {
+            return;
+        }
+    }
+    panic!("never arrived");
+}
+
+/// The voyage's seeded night: the delivery, its seed, the boiler schedule,
+/// and which way the COMPASS(TM) drifts.
+fn night(sim: &Sim) -> (Delivery, Vec<f64>, f32) {
+    let world = sim.world();
+    let (_, (voyage, delivery)) = world
+        .query::<(&Voyage, &Delivery)>()
+        .iter()
+        .next()
+        .map(|(e, (v, d))| (e, (v.clone(), *d)))
+        .unwrap();
+    let (_, drift) = world
+        .query::<&Compass>()
+        .iter()
+        .next()
+        .map(|(e, c)| (e, c.drift_sign))
+        .unwrap();
+    (delivery, voyage.boiler_faults, drift)
+}
+
+/// Breaks the first three crates (a crew that loses cargo).
+fn lose_three_crates(sim: &mut Sim) {
+    perfect_crew(sim);
+    let world = sim.world_mut();
+    let mut crates = world.query::<&mut Crate>();
+    for (_, c) in crates.iter().take(3) {
+        c.intact = false;
+    }
+}
+
+#[test]
+fn the_delivery_report_comes_on_arrival() {
+    let mut sim = sim(3);
+    assert_eq!(sim.delivery_report(), None, "not before arrival");
+    sim.push_command(Command::SailAgain);
+    sim.tick(1.0 / 60.0);
+    assert_eq!(night(&sim).0.number, 1, "sailing again needs arrival");
+
+    arrive(&mut sim, perfect_crew);
+    let config = voyage_config();
+    let report = sim.delivery_report().expect("arrived");
+    assert_eq!(report.delivery, 1);
+    assert_eq!(report.crates_intact, config.cargo.crates.len() as u32);
+    assert_eq!(report.crates_total, config.cargo.crates.len() as u32);
+    assert_eq!(report.crates_required, config.cargo.required);
+    assert!(report.passed());
+
+    // In port nothing breaks, and the report keeps what arrived.
+    lose_three_crates(&mut sim);
+    sim.tick(1.0 / 60.0);
+    assert_eq!(sim.delivery_report(), Some(report));
+}
+
+#[test]
+fn players_stay_put_in_port() {
+    let mut sim = sim(3);
+    arrive(&mut sim, |_| {});
+    // A copy that sends no input at all: the sea moves both the same way.
+    let mut still = self::sim(3);
+    still.restore(&sim.snapshot().unwrap()).unwrap();
+    let player = sim.player(0).unwrap();
+    let feet = |sim: &Sim| sim.world().get::<Transform>(player).unwrap().translation;
+    for _ in 0..60 {
+        sim.push_command(Command::Player(PlayerCommand {
+            player: 0,
+            tick: sim.ticks() + 1,
+            movement: Vec2::new(0.0, 1.0),
+            run: true,
+            yaw: 0.0,
+            pitch: 0.0,
+            interact: true,
+        }));
+        sim.tick(1.0 / 60.0);
+        still.tick(1.0 / 60.0);
+    }
+    let moved = (feet(&sim) - feet(&still)).length();
+    assert!(moved < 0.01, "walked {moved} m in port");
+    assert!(sim.player_work(0).is_none_or(|w| !w.holding));
+}
+
+#[test]
+fn a_passed_delivery_moves_on_and_a_failed_one_sails_the_same_night_again() {
+    let mut sim = sim(5);
+    let first = night(&sim);
+    arrive(&mut sim, perfect_crew);
+
+    // Passed: the next delivery, a new night, everything starts over.
+    sim.push_command(Command::SailAgain);
+    sim.tick(1.0 / 60.0);
+    assert_eq!(sim.delivery_report(), None);
+    let second = night(&sim);
+    assert_eq!(second.0.number, 2);
+    assert_ne!(second.0.seed, first.0.seed);
+    let s = sim.voyage_status();
+    assert!(!s.arrived && s.progress < 0.001);
+    assert_eq!(s.crates_intact, s.crates_total);
+    assert_eq!(s.boiler_vents, 0);
+    assert!(!s.boiler_fault);
+    assert!(s.compass_error_degrees.abs() < 0.01);
+
+    // Failed: the same delivery again, with the same night.
+    arrive(&mut sim, lose_three_crates);
+    let report = sim.delivery_report().unwrap();
+    assert_eq!(report.crates_intact, report.crates_total - 3);
+    assert!(!report.passed());
+    // Wander off before sailing again: players start back at the spawn.
+    let player = sim.player(0).unwrap();
+    let spawn = sim.world().get::<Transform>(player).unwrap().translation;
+    sim.world_mut()
+        .get_mut::<Transform>(player)
+        .unwrap()
+        .translation += DVec3::new(0.0, 0.0, -3.0);
+    sim.push_command(Command::SailAgain);
+    sim.tick(1.0 / 60.0);
+    let retry = night(&sim);
+    assert_eq!(retry, second, "same delivery, seed, schedule, and drift");
+    assert_eq!(sim.voyage_status().crates_intact, report.crates_total);
+    let feet = sim.world().get::<Transform>(player).unwrap().translation;
+    assert!((feet - spawn).length() < 0.5, "back at the spawn point");
 }

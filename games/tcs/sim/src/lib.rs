@@ -40,7 +40,7 @@ use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use crate::systems::{Boiler, Compass, Crate};
 use crate::traversal::TraversalTimer;
-use crate::voyage::{Voyage, VoyageConfig};
+use crate::voyage::{Delivery, DeliveryReport, Voyage, VoyageConfig};
 
 /// Everything the sim needs to start.
 #[derive(Debug, Clone)]
@@ -82,6 +82,10 @@ pub enum Command {
     /// Developer tool: start a boiler problem now (if the boiler is free),
     /// to test without waiting for the director. Not part of the schedule.
     StartBoilerProblem,
+    /// After arrival, set off again from dusk: the next delivery if this
+    /// one passed, the same delivery (same seed) if it failed (GDD 5.2,
+    /// D-078). Ignored before arrival.
+    SailAgain,
 }
 
 /// The whole TCS simulation state.
@@ -159,7 +163,15 @@ impl Sim {
         // The voyage and the ship's systems.
         let voyage = world.spawn();
         world.insert(voyage, Name::new("voyage"));
-        world.insert(voyage, Voyage::new(&config.voyage, &mut rng));
+        // Each delivery's night comes from its own seed, so a retry can sail
+        // the same one again (D-078).
+        let delivery = Delivery {
+            number: 1,
+            seed: rng.next_u64(),
+        };
+        let (night_voyage, night_compass) = night(&config.voyage, delivery.seed);
+        world.insert(voyage, delivery);
+        world.insert(voyage, night_voyage);
         let mut part = |name: String, position: (f32, f32, f32)| {
             let e = world.spawn();
             world.insert(e, Name::new(name));
@@ -176,7 +188,7 @@ impl Sim {
             .enumerate()
             .map(|(i, &p)| part(format!("crate {}", i + 1), p))
             .collect();
-        world.insert(compass, Compass::new(&mut rng));
+        world.insert(compass, night_compass);
         world.insert(boiler, Boiler::new(&config.voyage.boiler));
         for e in crates {
             world.insert(e, Crate::default());
@@ -276,6 +288,7 @@ impl Sim {
                         }
                     }
                 }
+                Command::SailAgain => self.sail_again(),
                 Command::RemovePlayer { player } => {
                     if let Some(e) = self.player(player) {
                         despawn_recursive(&mut self.world, e);
@@ -283,10 +296,20 @@ impl Sim {
                     }
                 }
                 Command::Player(command) => {
+                    // In port, players only look around until they sail
+                    // again (the report is on screen).
+                    let arrived = self.arrived();
                     let mut players = self.world.query::<(&Player, &mut PlayerInput)>();
                     for (_, (player, input)) in players.iter() {
                         if player.id == command.player {
                             *input = PlayerInput::from(&command);
+                            if arrived {
+                                *input = PlayerInput {
+                                    yaw: input.yaw,
+                                    pitch: input.pitch,
+                                    ..PlayerInput::default()
+                                };
+                            }
                         }
                     }
                 }
@@ -446,6 +469,11 @@ impl Sim {
         let Some((_, voyage)) = voyages.iter().next() else {
             return;
         };
+        if voyage.arrived {
+            // The night is over: nothing wears, drifts, or breaks in port.
+            voyage.advance(config, 1.0, false, dt);
+            return;
+        }
         let mut busy = false;
 
         let mut course = 1.0;
@@ -483,6 +511,7 @@ impl Sim {
         let lurch = voyage.last_roll_rate * roll_rate < 0.0
             && roll.abs().to_degrees() >= config.cargo.shift_tilt_degrees;
         voyage.last_roll_rate = roll_rate;
+        let mut intact = 0;
         for (_, c) in world.query::<&mut Crate>().iter() {
             c.wear(wear, step);
             if lurch {
@@ -493,12 +522,15 @@ impl Sim {
                 }
             }
             busy |= c.is_loose(&config.cargo);
+            intact += u32::from(c.intact);
         }
 
-        let arrived = voyage.arrived;
         voyage.advance(config, course * speed, busy, dt);
-        if voyage.arrived && !arrived {
+        if voyage.arrived {
+            voyage.crates_delivered = intact;
             tracing::info!(
+                crates = intact,
+                required = config.cargo.required,
                 late_seconds = format_args!("{:.1}", voyage.late_seconds(config)),
                 quiet = format_args!("{:.0}%", voyage.quiet_fraction() * 100.0),
                 "arrived"
@@ -509,6 +541,92 @@ impl Sim {
     /// The voyage tunables in use.
     pub fn voyage_config(&self) -> &VoyageConfig {
         &self.voyage_config
+    }
+
+    /// The ship has arrived (the night is over).
+    fn arrived(&self) -> bool {
+        self.world
+            .query::<&Voyage>()
+            .iter()
+            .next()
+            .is_some_and(|(_, v)| v.arrived)
+    }
+
+    /// The delivery report, once the ship has arrived (GDD 5): the crates
+    /// that arrived intact against those required.
+    pub fn delivery_report(&self) -> Option<DeliveryReport> {
+        let mut voyages = self.world.query::<(&Voyage, &Delivery)>();
+        let (_, (voyage, delivery)) = voyages.iter().next()?;
+        voyage.arrived.then_some(DeliveryReport {
+            delivery: delivery.number,
+            crates_intact: voyage.crates_delivered,
+            crates_total: self.voyage_config.cargo.crates.len() as u32,
+            crates_required: self.voyage_config.cargo.required,
+        })
+    }
+
+    /// Sets off again from dusk after arrival (`Command::SailAgain`): the
+    /// next delivery after a pass, the same one after a failure. The ship's
+    /// systems, the cargo, and the players start over; the sea, the ship's
+    /// motion, and players' comfort carry on.
+    fn sail_again(&mut self) {
+        let Some(report) = self.delivery_report() else {
+            return;
+        };
+        let config = &self.voyage_config;
+        let world = &self.world;
+        let mut compass_start = None;
+        for (_, (voyage, delivery)) in world.query::<(&mut Voyage, &mut Delivery)>().iter() {
+            if report.passed() {
+                delivery.number += 1;
+                delivery.seed = self.rng.next_u64();
+            }
+            let (v, c) = night(config, delivery.seed);
+            *voyage = v;
+            compass_start = Some(c);
+        }
+        for (_, compass) in world.query::<&mut Compass>().iter() {
+            if let Some(c) = compass_start {
+                *compass = c;
+            }
+        }
+        for (_, boiler) in world.query::<&mut Boiler>().iter() {
+            *boiler = Boiler::new(&config.boiler);
+        }
+        for (_, c) in world.query::<&mut Crate>().iter() {
+            *c = Crate::default();
+        }
+        let spawn = self.spawn.as_dvec3();
+        let mut players = world.query::<(
+            &mut Transform,
+            &mut PlayerState,
+            &mut PlayerInput,
+            &mut PlayerAction,
+        )>();
+        for (_, (t, state, input, action)) in players.iter() {
+            t.translation = spawn;
+            *state = PlayerState {
+                comfort: state.comfort,
+                ..PlayerState::default()
+            };
+            *input = PlayerInput {
+                yaw: input.yaw,
+                pitch: input.pitch,
+                ..PlayerInput::default()
+            };
+            *action = PlayerAction::default();
+        }
+        drop(players);
+        for (_, timer) in world.query::<&mut TraversalTimer>().iter() {
+            *timer = TraversalTimer::default();
+        }
+        // So players don't slide from where they stood to the spawn point.
+        self.propagation.run(&self.world);
+        tracing::info!(
+            delivery = report.delivery + u32::from(report.passed()),
+            retry = !report.passed(),
+            "sailing again"
+        );
     }
 
     /// The voyage as the client shows it: clock, progress, and the ship's
@@ -758,9 +876,19 @@ fn register_components(world: &mut World) {
     world.register_component::<TraversalTimer>();
     world.register_component::<PlayerAction>();
     world.register_component::<Voyage>();
+    world.register_component::<Delivery>();
     world.register_component::<Compass>();
     world.register_component::<Boiler>();
     world.register_component::<Crate>();
+}
+
+/// A delivery's night from its seed: the voyage (the director's schedule)
+/// and the COMPASS™ (which way it drifts). The same seed gives the same
+/// night (D-078).
+fn night(config: &VoyageConfig, seed: u64) -> (Voyage, Compass) {
+    let mut rng = SimRng::new(seed);
+    let voyage = Voyage::new(config, &mut rng);
+    (voyage, Compass::new(&mut rng))
 }
 
 /// A player entity: a child of the ship, standing at `spawn` (ship space).
