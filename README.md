@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival); next is a headless voyage runner, then the first enemy.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo; the weapons to stop them come next.
 
 ---
 
@@ -143,7 +143,7 @@ cargo run -p testbed                     # the engine testbed (no TCS code)
 - **Working on things:** hold **E** while facing one. The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
 - **Arriving:** mistakes slow the ship, and the clock slows with it, so dawn always comes on arrival; the night just lasts longer.
 
-You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. There are no enemies yet. At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
+You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. Skeletons climb the hull during the night, wander the main deck, then go down to the hold and smash crates; there is no way to stop them yet (the weapons come next). At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
 
 | Key | Action |
 |---|---|
@@ -157,6 +157,7 @@ You also hear waves against the hull (more often and louder in rougher seas), ti
 | **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
 | **F3** | Overview camera (shows the player as a red box) |
 | **F4** | Start a boiler problem now, for testing (developer builds) |
+| **F5** | Send a skeleton up the hull now, for testing (developer builds) |
 | **[** / **]** | Motion comfort down / up by 25% (scales view tilt, head bob, and stumbles) |
 
 Settings live in `config/`:
@@ -172,6 +173,8 @@ Settings live in `config/`:
 | `look_test.ron` | The scene: overview camera, moonlight, sky gradient, stars |
 | `voyage.ron` | The night: voyage length, the clock, phases; the COMPASS™ drift, boiler problems, cargo lashings, how long each job takes |
 | `instruments.ron` | Where the bridge clock and boiler gauge are and how they look |
+| `skeletons.ron` | Skeletons: how many come each part of the night, how fast they climb and walk, how long they dawdle and take to smash a crate |
+| `figures.ron` | How the skeleton figures move (stride, swings, chopping) |
 | `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes |
 | `controls.ron` | The interact binding (a key and a gamepad button), until there is an options menu |
 | `ui.ron` | The on-screen prompt's wording and colors, the progress bar, and the delivery report |
