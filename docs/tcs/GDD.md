@@ -867,7 +867,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
 
-**Status (2026-10-10):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), and "HOLD E TO ..." prompts. Not yet: the delivery report, enemies, the camera, the weapon, storms beyond sea-state motion, and the intro and arrival videos.
+**Status (2026-10-10):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). Not yet: enemies, the camera, the weapon, storms beyond sea-state motion, and the intro and arrival videos.
 
 ### 22.4 Milestones After the Greybox
 

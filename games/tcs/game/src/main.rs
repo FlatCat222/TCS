@@ -5,6 +5,7 @@ mod controls;
 mod instruments;
 mod look_test;
 mod prompt;
+mod report;
 
 use engine_app::{AppContext, AppInfo, Game};
 use engine_assets::{Assets, Mesh};
@@ -27,6 +28,7 @@ use crate::controls::{Bob, Look, ViewConfig};
 use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
 use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig};
+use crate::report::Report;
 
 /// Developer keys that switch the sea state: the first, second, and third
 /// state in `config/sea_states.ron` (Calm, Moderate, Storm).
@@ -64,6 +66,8 @@ struct Tcs {
     /// The interact prompt and progress bar, and the binding it names.
     prompt: Prompt,
     interact: InteractBinding,
+    /// The delivery report on arrival.
+    report: Report,
     /// The device the player used last (the prompt names its button).
     device: engine_platform::labels::InputDevice,
     /// The ship's sounds (presentation only).
@@ -124,6 +128,7 @@ impl Tcs {
             overview: false,
             audio,
             instruments,
+            report: Report::new(ui.clone(), ctx.look()),
             prompt: Prompt::new(ui, ctx.look()),
             interact: InteractBinding::new(&controls),
             device: Default::default(),
@@ -267,6 +272,16 @@ impl Game for Tcs {
         }
         self.look.gamepad(input, &view, dt as f32);
         self.device = input.last_device();
+        // On arrival: a fresh press of interact, once the report has been
+        // up a moment, sails again.
+        let interact_down =
+            input.key_down(self.interact.key) || input.gamepad_down(self.interact.button);
+        if self
+            .report
+            .tick(self.sim.delivery_report(), interact_down, dt as f32)
+        {
+            self.sim.push_command(Command::SailAgain);
+        }
         let command = controls::player_command(
             input,
             self.look,
@@ -333,7 +348,10 @@ impl Game for Tcs {
             .extract(alpha, t, self.sim.sea(), camera, snapshot);
         if !self.overview {
             let button = self.interact.label(self.device);
-            self.prompt.draw(self.sim.player_work(0), button, snapshot);
+            match self.sim.delivery_report() {
+                Some(report) => self.report.draw(Some(report), button, snapshot),
+                None => self.prompt.draw(self.sim.player_work(0), button, snapshot),
+            }
         }
     }
 
@@ -376,6 +394,19 @@ impl Game for Tcs {
                 )
             },
         ));
+        if let Some(r) = sim.delivery_report() {
+            lines.push((
+                "delivery",
+                format!(
+                    "{}: {} of {} intact, need {} ({})",
+                    r.delivery,
+                    r.crates_intact,
+                    r.crates_total,
+                    r.crates_required,
+                    if r.passed() { "passed" } else { "failed" }
+                ),
+            ));
+        }
         lines.push(("quiet so far", format!("{:.0}%", v.quiet_fraction * 100.0)));
         lines.push((
             "COMPASS",

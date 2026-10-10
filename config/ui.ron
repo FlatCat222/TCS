@@ -15,4 +15,17 @@
     bar_size: (80, 4),
     bar_from_bottom: 12,
     prompt_gap: 4,
+    // The delivery report on arrival (D-078): a dark card, standing in for
+    // the arrival video. It reads "DELIVERY 2", "CRATES INTACT: 7 OF 8",
+    // "NEEDED: 6", the verdict, then "PRESS <button> TO SAIL AGAIN" once
+    // it has been up for report_min_seconds (a fresh press is needed).
+    report_title: "DELIVERY",
+    report_intact: "CRATES INTACT",
+    report_needed: "NEEDED",
+    report_passed: "DELIVERED",
+    report_failed: "NOT ENOUGH: TRY AGAIN",
+    report_sail: "SAIL AGAIN",
+    report_back_color: "0b0c10",
+    report_line_spacing: 12,
+    report_min_seconds: 2.0,
 )

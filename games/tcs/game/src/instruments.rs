@@ -468,6 +468,22 @@ mod tests {
             write_bmp(&path, renderer.frame().0, &look, 2);
             eprintln!("wrote {}", path.display());
         }
+        // The delivery report after a failed delivery, ready to sail again
+        // (the card covers the last view).
+        let ui: crate::prompt::UiConfig = load("ui.ron");
+        let mut card = crate::report::Report::new(ui.clone(), &look);
+        let report = tcs_sim::voyage::DeliveryReport {
+            delivery: 2,
+            crates_intact: 5,
+            crates_total: 8,
+            crates_required: 6,
+        };
+        card.tick(Some(report), false, ui.report_min_seconds);
+        card.draw(Some(report), "E", &mut snapshot);
+        renderer.render(&snapshot, scene.meshes()).unwrap();
+        let path = Path::new(&out).join("report.bmp");
+        write_bmp(&path, renderer.frame().0, &look, 2);
+        eprintln!("wrote {}", path.display());
         let _ = Assets::<engine_assets::Mesh>::new();
     }
 

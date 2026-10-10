@@ -35,6 +35,19 @@ pub struct UiConfig {
     pub bar_size: (u32, u32),
     pub bar_from_bottom: i32,
     pub prompt_gap: i32,
+    /// The delivery report on arrival (`report.rs`): its wording ("DELIVERY
+    /// 2", "CRATES INTACT: 7 OF 8", "NEEDED: 6", the verdict, and "PRESS E
+    /// TO SAIL AGAIN"), the card's color, the line spacing in low-res
+    /// pixels, and how long it shows before the player can sail again.
+    pub report_title: String,
+    pub report_intact: String,
+    pub report_needed: String,
+    pub report_passed: String,
+    pub report_failed: String,
+    pub report_sail: String,
+    pub report_back_color: String,
+    pub report_line_spacing: u32,
+    pub report_min_seconds: f32,
 }
 
 impl Default for UiConfig {
@@ -50,6 +63,15 @@ impl Default for UiConfig {
             bar_size: (80, 4),
             bar_from_bottom: 12,
             prompt_gap: 4,
+            report_title: "DELIVERY".into(),
+            report_intact: "CRATES INTACT".into(),
+            report_needed: "NEEDED".into(),
+            report_passed: "DELIVERED".into(),
+            report_failed: "NOT ENOUGH: TRY AGAIN".into(),
+            report_sail: "SAIL AGAIN".into(),
+            report_back_color: "0b0c10".into(),
+            report_line_spacing: 12,
+            report_min_seconds: 2.0,
         }
     }
 }

@@ -330,11 +330,17 @@ impl ShipAudio {
         let Some(before) = self.previous.replace(v) else {
             return;
         };
+        if v.progress < before.progress {
+            // Sailing again from dusk: everything was reset, nothing was
+            // fixed, tightened, or calibrated (D-078).
+            return;
+        }
         let c = self.config.voyage.clone();
         if v.hours_since_dusk.floor() > before.hours_since_dusk.floor() {
             self.cue(self.cues.bell, &c.bell, c.bell.volume);
         }
-        if v.boiler_fault {
+        // In port the boiler is no longer the player's problem.
+        if v.boiler_fault && !v.arrived {
             self.warning_in -= dt;
             if self.warning_in <= 0.0 {
                 self.warning_in = c.warning_every_seconds.max(0.5);
@@ -653,6 +659,37 @@ mod tests {
             a.tick(&now, 0.1);
         }
         assert_eq!(count(&mut a), 0, "quiet once fixed");
+    }
+
+    #[test]
+    fn port_is_quiet_and_sailing_again_plays_no_job_sounds() {
+        let mut a = audio();
+        let mut now = calm_deck();
+        now.sea_state = "none";
+        // Arrived with a boiler problem, a drifted COMPASS, and broken and
+        // loose crates.
+        now.voyage.arrived = true;
+        now.voyage.progress = 1.0;
+        now.voyage.hours_since_dusk = 10.0;
+        now.voyage.boiler_fault = true;
+        now.voyage.boiler_pressure = 0.9;
+        now.voyage.compass_error_degrees = 20.0;
+        now.voyage.crates_intact = 5;
+        now.voyage.lashing_total = 2.0;
+        a.tick(&now, 0.1);
+        for _ in 0..100 {
+            a.tick(&now, 0.1);
+        }
+        assert_eq!(count(&mut a), 0, "no boiler warning in port");
+        // Sailing again resets it all at dusk: no fix, calibrate, or
+        // tighten sounds.
+        now.voyage = VoyageStatus {
+            crates_intact: 8,
+            lashing_total: 8.0,
+            ..VoyageStatus::default()
+        };
+        a.tick(&now, 0.1);
+        assert_eq!(count(&mut a), 0);
     }
 
     #[test]
