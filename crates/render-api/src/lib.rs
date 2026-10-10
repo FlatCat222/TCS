@@ -3,12 +3,15 @@
 //!
 //! - [`look`]: the retro look as **data plus a specified algorithm**: palette,
 //!   material ramps, banded lighting and fog, ordered dithering. The CPU
-//!   functions here are the reference; GPU shaders must match them, and a
-//!   future software renderer can call them directly.
+//!   functions here are the reference: GPU shaders must match them, and the
+//!   software renderer (`engine-render-soft`) calls them directly.
 //! - [`upscale`]: integer nearest-neighbor scaling and letterboxing rules.
 //! - [`snapshot`]: [`RenderSnapshot`], what the game hands the renderer each
 //!   frame.
 //! - [`renderer`]: the [`Renderer`] trait every renderer implements.
+//! - [`font`] and [`ui`]: the built-in pixel font and the in-game UI layer
+//!   in the snapshot, with the one CPU rasterizer both retro renderers use
+//!   (D-077).
 
 pub mod extract;
 pub mod font;

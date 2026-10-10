@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 3 (TCS systems) has begun with the systems core (D-076). Phase 2 is **complete** (2026-10-08, D-075): the software renderer (D-073) and audio with placeholder ship sounds (D-074); the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
+**Current phase:** Phase 3 (TCS systems), milestone 1, the systems core (D-076, D-077): the night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings, interaction with prompts, and the engine's in-game UI are built; the delivery report and the headless voyage runner are next. Phase 2 is **complete** (2026-10-08, D-075): the software renderer (D-073) and audio with placeholder ship sounds (D-074); the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
 
 ---
 
@@ -13,20 +13,20 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | Folder | Package | Status | Purpose |
 |---|---|---|---|
 | `crates/core` | `engine-core` | Built | Math, handles, time and tick-rate fallback, config, logging, profiling, crash log, the wave function, the job interface |
-| `crates/platform` | `engine-platform` | Built | Window, input, gamepad, filesystem locations, event loop |
+| `crates/platform` | `engine-platform` | Built | Window, input, gamepad (with button labels per pad style), filesystem locations, event loop |
 | `crates/ecs` | `engine-ecs` | Built | Own ECS: sparse sets, tuple queries, resources, reflection |
 | `crates/scene` | `engine-scene` | Built | Transform hierarchy, propagation, spatial-index hook |
 | `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed asset store, compact meshes, procedural shapes, versioned format |
-| `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules |
+| `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules, the pixel font and in-game UI |
 | `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths | wgpu renderer |
 | `crates/render-soft` | `engine-render-soft` | Built: retro path (D-073) | CPU software renderer, no GPU types |
-| `crates/audio` | `engine-audio` | Built (D-074) | Sounds (decoded mono), Ogg and FLAC decoding, the audio snapshot, the output trait; no OS audio |
+| `crates/audio` | `engine-audio` | Built (D-074) | Sounds (decoded mono), Ogg, FLAC, and WAV decoding, the audio snapshot, the output trait; no OS audio |
 | `crates/audio-kira` | `engine-audio-kira` | Built (D-074) | The audio output on kira (cpal) |
 | `crates/presentation` | `engine-presentation` | Built | GPU setup with fallbacks, window surface, palette and color blits, CPU presentation without a GPU |
 | `crates/inspector` | `engine-inspector` | Built | egui explorer (developer builds only) |
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics with GPU or CPU display, render-mode switching, safe mode |
-| `games/tcs/sim` | `tcs-sim` | Clock, sea, ship motion and layout, player, trip timer | Headless TCS simulation |
-| `games/tcs/game` | `tcs-game` (bin `tcs`) | The greybox: walk the ship | TCS executable |
+| `games/tcs/sim` | `tcs-sim` | Clock, sea, ship motion and layout, player, trip timer, the voyage (clock, progress, director, COMPASS™, boiler, cargo, interacting) | Headless TCS simulation |
+| `games/tcs/game` | `tcs-game` (bin `tcs`) | The greybox ship with its instruments, sounds, and prompts | TCS executable |
 | `games/testbed` | `testbed` | Built | Second project, no TCS code (D-066) |
 | `tools/` | (scripts) | `check-deps.sh` | Dependency-rule check used by CI |
 
@@ -38,7 +38,8 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 testbed             ──► engine-app, engine-assets, engine-core, engine-ecs, engine-platform,
                         engine-render-api, engine-scene (+ bevy_reflect); never tcs-*
 tcs-game            ──► engine-app, engine-assets, engine-core, engine-ecs, engine-platform,
-                        engine-render-api, engine-scene, tcs-sim (+ bevy_reflect)
+                        engine-render-api, engine-scene, engine-audio, tcs-sim (+ bevy_reflect;
+                        engine-render-soft for a test only)
 engine-app          ──► engine-assets, engine-core, engine-ecs, engine-platform,
                         engine-presentation, engine-render-api, engine-render-wgpu,
                         engine-render-soft, engine-audio, engine-audio-kira
@@ -109,7 +110,7 @@ The only engine crate that uses `winit` (0.30) and `gilrs` directly.
 - `run(title, &WindowConfig, impl PlatformApp)` owns the event loop, translates OS events to `InputEvent`s, polls gamepads, and calls `PlatformApp::frame` per redraw (frame cap `frame_limit_hz`, D-021).
 - `Platform` gives callbacks the input state, window size, title, `exit()`, and `window_target()` (a `WindowTarget` for GPU or CPU surface creation; no `winit` types leak upward).
 - `InputState`: held keys, mouse and gamepad buttons, gamepad axes, per-frame mouse and wheel deltas (D-023). Focus loss releases all keys.
-- `paths::user_data_dir`, `paths::find_config_dir` (D-020).
+- `paths::user_data_dir`, `paths::find_config_dir`, and `paths::find_data_dir` (a game's assets folder, D-020, D-074).
 - `memory::process_memory`: working set and committed memory as the OS reports them (D-059).
 - `labels`: names for keys and pad buttons (for config bindings and prompts), `GamepadStyle` (Xbox, PlayStation, Nintendo, from the pad's USB vendor), and `InputDevice`; `InputState::last_device` follows the player's last deliberate input. `GamepadConnected` carries the pad's style; pads are announced once even if plugged in at startup (D-077).
 - `raw-events` feature (developer tools only): `PlatformApp::raw_window_event` sees every raw window event first and can consume it (consumed presses never become `InputEvent`s; releases always do), `Platform::raw_window`, and a `winit` re-export (D-058).
@@ -139,7 +140,7 @@ CPU-side data only.
 
 The render boundary. Plain data, no GPU types.
 - `look`: `LookConfig` (`config/look.ron`) validated into `Look` (palette, ramps up to 30 colors, Bayer table, dither strength, fog bands). The per-pixel algorithm (D-034) as CPU reference functions: `light_level`, `fog_factor`, `Look::lit_color`, `Look::shade`. GPU shaders must match them; the software renderer calls them directly. `LookConfig::fallback()` is a grey look used when the file is missing.
-- `snapshot`: `RenderSnapshot` (camera, camera-relative draws, lighting, fog, clear color, optional `Water`, optional `Sky`), reused per frame.
+- `snapshot`: `RenderSnapshot` (camera, camera-relative draws, lighting, fog, clear color, optional `Water`, optional `Sky`, and the `UiLayer`), reused per frame.
 - `water`: `Water` (center, waves, time, ramp, and an optional `DryBox` where no sea is drawn, such as inside a hull, D-069) and `WaterGrid` settings.
 - `sky`: `Sky`, `Stars`, `sky_light`, and the seeded `generate_stars` (D-053).
 - `upscale`: integer viewport and the 640x360 cap (D-035).
@@ -160,7 +161,7 @@ The render boundary. Plain data, no GPU types.
 
 `WgpuRenderer` implements `Renderer`. Only the active path exists; `set_path` builds the new one from CPU-side data and drops the old one. GPU mesh copies (`MeshCache`, uploaded on first use, freed when unloaded) are shared (D-054).
 
-**"retro"** (default, `retro.rs`): renders a palette-indexed frame at the internal resolution (320x180 default). Draw order: sky gradient, stars, meshes, water.
+**"retro"** (default, `retro.rs`): renders a palette-indexed frame at the internal resolution (320x180 default). Draw order: sky gradient, stars, meshes, water, then the UI.
 - Shaders: `look.wgsl` (frame data, Bayer, `shade_lit` = GPU twin of `Look::shade`, `shade`) is joined with `mesh.wgsl`, `waves.wgsl` + `water.wgsl`, or `sky.wgsl`.
 - Water (D-051): the grid displaced by the shared wave function, flat-shaded per facet, distant wave height faded. Pixels inside the snapshot's dry box are skipped (both paths, D-069).
 - Sky and stars (D-053): elevation drives the sky ramp; haze is banded dither; single-pixel stars twinkle by stepping along the `stars` ramp.
@@ -188,7 +189,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 ## engine-audio
 
 Plain data, no OS audio (D-074).
-- `Sound`: mono 16-bit samples and a sample rate. `Sound::load` decodes `.ogg` (`lewton`) or `.flac` (`claxon`), mixing stereo down to mono.
+- `Sound`: mono 16-bit samples and a sample rate. `Sound::load` decodes `.ogg` (`lewton`), `.flac` (`claxon`), or uncompressed `.wav` (read here), mixing stereo down to mono.
 - `AudioSnapshot`: the sounds a frame starts (`SoundEvent`: sound handle, volume as an amplitude factor, playback rate), reused per frame.
 - `AudioOutput`: the thin trait an output implements (`name`, `set_volume`, `play`). `SilentOutput` is the fallback; it counts what it was asked to play.
 
@@ -216,7 +217,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 
 ## TCS (current state)
 
-- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (now `SetSeaState`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065). Players join and leave with `Command::AddPlayer` and `RemovePlayer` (the host is player 0). `Sim::snapshot` / `restore` save the whole state (`SimSnapshot`: clock, sea state, RNG, world) and a restored sim continues exactly (D-067). **The voyage** (D-076, `config/voyage.ron`): a voyage entity (`Voyage`: the clock since dusk, progress, arrival, busy time, the director's boiler schedule), and children of the ship for the `Compass` (drifts off course), the `Boiler` (a problem drives pressure to the red line, then it vents and the ship slows), and each `Crate` (lashings loosen with the sea; loose crates can break when a roll turns; crates are solid). Progress per second is the course factor times the steam factor, never below `min_progress_rate`; the clock and phases follow progress, so dawn comes on arrival and a slow ship makes a longer night (D-077). `PlayerAction.facing` and `Sim::player_work` tell the client which job the player faces. Players hold `interact` (in `PlayerCommand`) while facing a job within reach; `PlayerAction` times it. `Sim::voyage_status` gives the client and tests a plain-data `VoyageStatus`.
+- `tcs-sim`: the sim clock, sea states (`config/sea_states.ron`: Calm, Moderate, Storm, with fog distances, sky haze, and star visibility), and the ship (`config/ship.ron`). The sim owns its state in an ECS `World` and is the only writer: input arrives as plain-data `Command`s (`SetSeaState`, `Player`, `AddPlayer`, `RemovePlayer`, `SetPlayerComfort`, and the developer-only `StartBoilerProblem`), applied at the start of the next tick. The ship entity carries `ShipMotion` (heave, pitch, roll and their rates) and its tunables `ShipMotionConfig`, eased each tick toward the sea sampled at bow, stern, port, and starboard (D-062), plus `ShipGeometry` (the layout's solids and ladders, for collision). Markers (bridge, boiler room, cargo hold) are named child entities of the ship (D-063). The player is a child of the ship (ship-space `Transform`) with `Player`, `PlayerInput`, `PlayerState`, and `PlayerConfig`; `Command::Player` carries each tick's input, and `tcs_sim::player::step` walks, climbs, collides (capsule vs. boxes), drifts on the tilted deck, and stumbles (seeded `SimRng`), scaled by the player's comfort (`Command::SetPlayerComfort`) (D-064). Each player's `TraversalTimer` times walks between markers in sim seconds (D-065). Players join and leave with `Command::AddPlayer` and `RemovePlayer` (the host is player 0). `Sim::snapshot` / `restore` save the whole state (`SimSnapshot`: clock, sea state, RNG, world) and a restored sim continues exactly (D-067). **The voyage** (D-076, `config/voyage.ron`): a voyage entity (`Voyage`: the clock since dusk, progress, arrival, busy time, the director's boiler schedule), and children of the ship for the `Compass` (drifts off course), the `Boiler` (a problem drives pressure to the red line, then it vents and the ship slows), and each `Crate` (lashings loosen with the sea; loose crates can break when a roll turns; crates are solid). Progress per second is the course factor times the steam factor, never below `min_progress_rate`; the clock and phases follow progress, so dawn comes on arrival and a slow ship makes a longer night (D-077). `PlayerAction.facing` and `Sim::player_work` tell the client which job the player faces. Players hold `interact` (in `PlayerCommand`) while facing a job within reach; `PlayerAction` times it. `Sim::voyage_status` gives the client and tests a plain-data `VoyageStatus`.
 - `tcs-game`: the client. The presentation scene (`look_test.rs`, `config/look_test.ron`; the name is historical) is its own `World` ("scene" in the inspector): the visual ship (a `MeshInstance` per layout solid and ladder, as children of a root that copies the sim ship's pose each tick; the hull's `dry_area` keeps the sea out of the ship, D-069), the player's body box (`Hidden` in first person), the overview camera (`Lens`), and the live `ViewConfig` ("view"). Meshes are drawn with the engine's `extract_meshes`, interpolated between ticks. `controls.rs` turns devices into look angles and `PlayerCommand`s (`config/view.ron`); the camera is the player's eyes, following `camera_tilt` × comfort of the ship's tilt, with head bob (`Bob`). Keys: **1**/**2**/**3** sea state, **[**/**]** comfort, **F3** overview camera; the mouse is captured while playing (Escape releases it, a click captures again) (D-064, D-065). `audio.rs` (`config/audio.ron`, D-074) derives sounds from sim state after each tick, with its own randomness: waves on the hull by sea state, creaks when roll or pitch turns around, footsteps per step length walked (blended between walk and run) and per ladder rung. Sounds load from `assets/sounds` (CC0 placeholders, `CREDITS.md`). `instruments.rs` (`config/instruments.ron`) draws the voyage in the world, with no HUD: the bridge clock's hands, the COMPASS™ binnacle and needle, the boiler's pressure gauge (glowing dials until the ship has lights), and the crates (straps gone when loose, collapsed when broken). The ship audio adds the hourly bell, a boiler warning hiss that grows with the pressure, the vent, job sounds, and crate breaks. The inspector's Game window shows the clock, progress, lateness, quiet time, and each system. **E** (held) works on things. `prompt.rs` (`config/ui.ron`, `config/controls.ron`, D-077) draws "HOLD <button> TO <action>" when the player faces a job, naming the interact binding on the device used last, and a progress bar while it is held; working sounds repeat meanwhile. **F4** (developer builds) starts a boiler problem.
 
 ## Config files
@@ -242,6 +243,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 - `cargo build --workspace`, `cargo test --workspace`; `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs GPU tests on OpenGL.
 - CI (`.github/workflows/ci.yml`) on every PR: fmt, clippy (also with all features, and the shipping build without developer tools), dependency rules, cargo-deny, build and test on Windows (GPU tests on WARP) and Linux (Mesa llvmpipe), Miri on the ECS and the counting allocator, and a `tcs-sim` build for the Raspberry Pi Zero (`arm-unknown-linux-gnueabihf`). macOS runs on `main` and manual dispatch (D-005).
 - Dev profile optimizes dependencies only (D-010).
+- Seeing the game without a window: `TCS_VIEWS_DIR=<folder> cargo test -p tcs-game render_views -- --ignored` renders the bridge, boiler, and hold (with prompts) on the software renderer to BMP files, for checking by eye (D-076, D-077).
 
 ## Measured so far (Intel UHD 630, 8 GB, release build)
 
@@ -251,9 +253,9 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | GPU time per frame (DX12, 1280x720) | retro about 1.9 ms (scene 0.6 to 0.7 ms, upscale blit about 1.2 ms); forward about 3.6 ms; budget 4 ms (D-071) |
 | Main-thread CPU time per frame | about 2.7 ms (DX12), 3.5 ms (OpenGL); budget 8 ms (D-071) |
 | Process working set | DX12 145 MB at startup, 164 MB after a render-path switch; OpenGL 83 MB, 93 MB after a switch (budget 250 MB, D-049, D-059) |
-| Game-owned memory | 1.2 MB (budget 64 MB; engine-alone target 16 MB) |
-| Sim tick cost | about 0.1 ms in a debug build with the ship, player, and collision (budget 1 ms) |
+| Game-owned memory | about 7.6 MB with the voyage and its 17 sounds (1.3 MB before sound; budget 64 MB; engine-alone target 16 MB) |
+| Sim tick cost | about 0.12 ms in a release build with the ship, player, collision, and the voyage (budget 1 ms) |
 | Per-frame allocations | sim and extraction: none (tested); renderer: about 170 per frame inside wgpu (D-059) |
 | Software renderer (i5-9400, 320x180, `soft_bench`) | about 2.4 ms on 6 threads, 5.0 ms on 2, 9.0 ms on 1; budget 10 ms on an older dual-core (D-073) |
 | Software renderer in the game | 60 fps; working set 27 MB at 320x180, 25 MB in safe mode (budget 100 MB); game-owned 3.6 MB (D-073) |
-| Audio | 10 placeholder sounds decode to 1.5 MB; game-owned memory 7.2 MB in total with kira's copies (audio budget 24 MB); 60 fps (D-074) |
+| Audio | 17 placeholder sounds decode to 2.0 MB; kira keeps its own stereo float copy of each sound played (audio budget 24 MB); 60 fps (D-074, D-076) |

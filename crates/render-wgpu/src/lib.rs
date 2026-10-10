@@ -4,7 +4,10 @@
 //!   palette-indexed frame at the internal resolution, matching the CPU
 //!   reference in `engine-render-api::look`; presentation upscales it.
 //! - **"forward"** (`forward.rs`): a plain full-resolution path with smooth
-//!   lighting and fog, which proves live switching (D-054).
+//!   lighting and fog, which proves live switching (D-054). It draws no
+//!   in-game UI (it is for developer comparison).
+//!
+//! The retro path lays the snapshot's UI over its frame (`ui.rs`, D-077).
 //!
 //! Only the active path exists. Switching builds the new path from CPU-side
 //! data (look, water settings, sizes) and drops the old one; GPU copies of

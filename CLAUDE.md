@@ -13,7 +13,7 @@ If the GDD and the handoff disagree about game design, the GDD wins. About techn
 
 ## Current Phase
 
-**Phase 3: TCS systems milestones** (in progress; update this line as milestones complete). Now: milestone 1, the systems core (GDD 22.4, D-076): the night clock and bell, arrival by voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings and tracking, and the headless voyage runner. Then the skeleton and weapon, the VHS camera, and Jerry. Phase 0 completed 2026-10-05. Phase 1 completed 2026-10-07 (D-071). Phase 2 completed 2026-10-08 (D-075): `render-soft` (D-073) and audio (D-074); `rapier` deferred until a system needs it.
+**Phase 3: TCS systems milestones** (in progress; update this line as milestones complete). Now: milestone 1, the systems core (GDD 22.4, D-076, D-077). Built: the night clock and bell (the clock follows the ship's progress), the director, boiler problems, COMPASS™ calibration, cargo lashings, working on things with "HOLD E TO ..." prompts and a progress bar, and the engine's in-game UI (pixel font in the render snapshot). Next: the delivery report on arrival, then the headless voyage runner. Then the skeleton and weapon, the VHS camera, and Jerry. Phase 0 completed 2026-10-05. Phase 1 completed 2026-10-07 (D-071). Phase 2 completed 2026-10-08 (D-075): `render-soft` (D-073) and audio (D-074); `rapier` deferred until a system needs it.
 
 Phase 1 delivered: ECS and scene, assets, render boundary, presentation, retro path with water, sky, and stars, forward path with live switching, inspector with counting allocator and memory panel, the TCS greybox (sim ship motion, walkable 3-deck ship, first-person controller, comfort, trip timer, the sea kept out of the hull), the testbed, sim snapshots, and players joining by command. All acceptance criteria are met: feel test passed (D-070), and all budgets measured (retro GPU about 1.9 ms of 4, main-thread CPU about 3 ms of 8, D-071). `docs/ARCHITECTURE.md` describes what exists.
 
@@ -26,9 +26,9 @@ Do not build anything from a later phase. Build only what a client game needs no
 1. **No existing game engine** as a dependency. Libraries for windowing, math, GPU, UI, audio, and physics are fine.
 2. **Native Rust app.** No browser, Electron, or webview.
 3. **Dependency direction is strictly downward:** games, then `app`, then subsystems, then `core`. The engine never depends on a game.
-4. **`core`, `ecs`, `scene`, `assets`, `render-api`, and `games/tcs/sim` must have no GPU, windowing, or platform dependencies.** `tcs/sim` must build and test headless (it may use `core`, `ecs`, and `scene`, D-062).
+4. **`core`, `ecs`, `scene`, `assets`, `render-api`, `render-soft`, `audio`, and `games/tcs/sim` must have no GPU, windowing, audio-device, or platform dependencies.** `tcs/sim` must build and test headless (it may use `core`, `ecs`, and `scene`, D-062).
 5. **The renderer never owns or mutates game state.** The game extracts a `RenderSnapshot` (plain data, no GPU types) and a `Renderer` consumes it. Presentation is a separate crate.
-6. **Licenses are permissive only** (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL. Ask before adding anything MPL-2.0. Check `deny.toml`.
+6. **Licenses are permissive only** (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL. Ask before adding anything MPL-2.0 (the one approved exception is kira's `triple_buffer`, D-074). Check `deny.toml`.
 7. **Every feel-related number is a config value** in `config/`, never a hard-coded constant.
 8. **The retro look is a deliberate choice.** One low internal resolution (default 320x180, capped at 640x360; 160x90 only as a last-resort low-detail fallback), one fixed palette, banded fog and lighting with ordered dithering, integer nearest-neighbor upscaling, one pixel density for art and in-game UI. No smooth gradients, no vertex wobble, no affine texture warping. Higher graphics settings must never break these rules.
 9. **Stay inside `wgpu` downlevel limits** for the default retro path (no compute shaders, no storage buffers) so it runs on the OpenGL backend.
@@ -77,7 +77,7 @@ In the game, **E** (held) works on what the player faces (calibrate, fix, tighte
 
 GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
 
-Look: `cargo run -p engine-render-api --example look_preview -- out.bmp` renders the palette, ramps, and fog bands without a GPU. Golden images: `UPDATE_GOLDEN=1 cargo test -p engine-render-wgpu` rewrites them after an intended visual change (look at the result before committing).
+Look: `cargo run -p engine-render-api --example look_preview -- out.bmp` renders the palette, ramps, and fog bands without a GPU.  Seeing the game without a window: `TCS_VIEWS_DIR=<folder> cargo test -p tcs-game render_views -- --ignored` renders the bridge, boiler, and hold to BMP files on the software renderer. Golden images: `UPDATE_GOLDEN=1 cargo test -p engine-render-wgpu` rewrites them after an intended visual change (look at the result before committing).
 
 Logs and crash logs: `%LOCALAPPDATA%\TCS\` on Windows (see DECISIONS.md D-020).
 

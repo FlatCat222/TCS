@@ -7,7 +7,7 @@
 //! derive audio from sim state on the presentation side.
 //!
 //! [`Sound`] is a decoded, CPU-side sound: mono 16-bit samples (handoff
-//! section 13: short sounds decoded in mono). Ogg Vorbis and FLAC files load
+//! section 13: short sounds decoded in mono). Ogg Vorbis, FLAC, and PCM WAV files load
 //! through pure-Rust decoders.
 
 mod output;

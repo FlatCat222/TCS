@@ -6,7 +6,7 @@
 
 You are a lone crew member on a night voyage. The ship looks like something out of an old pirate movie, but it has cameras, an autopilot, and a boiler that needs looking after. Your job is to get the cargo across. Every night is harder than the last: rougher routes, an older ship, and more things that want to climb aboard.
 
-Along the way you will keep the boiler healthy, watch the weather, keep the skeletons off the deck, and, if you see Jerry the fire dragon, turn the lights off.
+Along the way you will keep the boiler healthy, keep the ship on course (the COMPASS™ is not as reliable as its makers claim), keep the cargo lashed down, watch the weather, keep the skeletons off the deck, and, if you see Jerry the fire dragon, turn the lights off. The night lasts from dusk until the ship arrives at dawn; every mistake makes it a little longer.
 
 Some nights are clear, with stars to the horizon and, now and then, a meteor shower. Some are rough. Some are so foggy that you can barely see the bow.
 

@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): you can walk a greybox three-deck ship in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 has begun:** the game's systems, starting with the night clock, the boiler, the COMPASS™, and the cargo.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, and on-screen prompts); next are the delivery report and a headless voyage runner, then the first enemy.
 
 ---
 
@@ -49,12 +49,12 @@ If the design document and the engine handoff disagree about game design, the de
 - **Language:** Rust (stable)
 - **Windowing and input:** `winit`, `gilrs` for gamepads
 - **Graphics:** `wgpu` (Vulkan, Metal, DX12, OpenGL), shaders in WGSL; a CPU software renderer of our own
-- **Audio:** `kira` (output through `cpal`); sounds decoded by `lewton` (Ogg Vorbis) and `claxon` (FLAC)
+- **Audio:** `kira` (output through `cpal`); sounds decoded by `lewton` (Ogg Vorbis), `claxon` (FLAC), and our own WAV reader
 - **Math:** `glam`
 - **Reflection:** `bevy_reflect`, used standalone (powers the inspector and, later, scene files)
 - **Data:** `serde` with `ron` (config files and simulation snapshots) and `postcard` (binary assets)
 - **Developer tools:** `tracing` with Tracy for profiling; `egui` for the in-game inspector
-- **Own implementations:** the ECS, the render boundary, and the retro look
+- **Own implementations:** the ECS, the render boundary, the retro look, the CPU software renderer, and the in-game UI with its pixel font
 - **Planned:** `rapier` for physics, `steamworks` for Steam
 
 The full dependency list, the reasoning behind it, and the license policy are in [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md).
@@ -99,7 +99,7 @@ The full dependency list, the reasoning behind it, and the license policy are in
 
 - Dependencies flow strictly downward: games, then `app`, then subsystems, then `core`.
 - The engine never depends on any game, and the testbed never depends on TCS.
-- `core`, `ecs`, `scene`, `assets`, and `render-api` have no GPU, windowing, or platform dependencies.
+- `core`, `ecs`, `scene`, `assets`, `render-api`, `render-soft`, and `audio` have no GPU, windowing, audio-device, or platform dependencies.
 - `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (D-062), and must build and test headless.
 
 ---
@@ -111,7 +111,7 @@ The full dependency list, the reasoning behind it, and the license policy are in
 - A current stable Rust toolchain (install with [rustup](https://rustup.rs))
 - A graphics driver with DX12, Vulkan, Metal, or OpenGL 3.3 / OpenGL ES 3.0 support
 - On Windows, the Visual Studio C++ build tools (for the MSVC linker)
-- On Linux, the usual windowing development packages for your distribution (X11 or Wayland), plus `libudev-dev` for gamepads
+- On Linux, the usual windowing development packages for your distribution (X11 or Wayland), plus `libudev-dev` for gamepads and `libasound2-dev` for sound
 
 ### Build and test
 
@@ -134,9 +134,16 @@ cargo build -p tcs-game --release --no-default-features   # shipping build: no d
 cargo run -p testbed                     # the engine testbed (no TCS code)
 ```
 
-Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person while it rides the night sea. You start on the bridge. The inspector's Game window (F1) times your walks between the bridge, boiler room, and cargo hold, for tuning walking speed by feel. You hear waves against the hull (more often and louder in rougher seas), the timbers creaking as the ship rolls, and your footsteps on deck and ladders (placeholder sounds, credited in `assets/sounds/CREDITS.md`).
+**What you can do now:** sail one night on the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person, from 8 PM to dawn (about 16 minutes). You start at the wheel on the bridge.
 
-The voyage now runs from 8 PM to dawn (about 16 minutes): a clock on the bridge's back wall tells the time and the ship's bell rings every hour. Keep the ship on course and on time: calibrate the COMPASS™ in front of the wheel when its needle drifts off the forward mark, fix the boiler when you hear its warning hiss (the pressure gauge is beside the valve), and tighten the crates' lashings in the hold before rough seas break them. Hold **E** while facing each one (the screen says what it will do, and a bar fills while you hold; on a gamepad it names X or □). Mistakes slow the ship, and the clock slows with it: dawn always comes on arrival, the night just lasts longer; the inspector's Game window shows the voyage's progress and every system. There are no enemies yet, so the night is quiet for now.
+- **Keep the time:** a clock on the bridge's back wall shows the hour, and the ship's bell rings every in-game hour.
+- **Keep on course:** the COMPASS™ in front of the wheel drifts; when its needle swings off the forward mark, calibrate it.
+- **Keep the steam:** two or three times a night the boiler acts up. You hear a warning hiss anywhere on the ship, louder as the pressure climbs; turn the valve in the boiler room before the gauge reaches the red mark, or the safety valve vents and the ship crawls.
+- **Keep the cargo:** rough seas loosen the crates' lashings in the hold (the straps come off), and a loose crate can break as the ship rolls. You need 6 of the 8 crates intact.
+- **Working on things:** hold **E** while facing one. The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
+- **Arriving:** mistakes slow the ship, and the clock slows with it, so dawn always comes on arrival; the night just lasts longer.
+
+You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. There are no enemies yet, and nothing happens on arrival yet (the delivery report is next).
 
 | Key | Action |
 |---|---|
@@ -209,14 +216,14 @@ Phase 1 exists to answer four feel questions about the game before more is built
 
 ## Performance and Memory Targets
 
-These are the starting targets, all measured in Phase 1 (DECISIONS.md D-059, D-071).
+These are the starting targets, measured in Phases 1 and 2 and kept up to date since (DECISIONS.md D-059, D-071, D-073, D-076).
 
 | Target | Budget | Measured so far (UHD 630, greybox ship) |
 |---|---|---|
 | Frame rate, retro path | steady 60 fps | 60 fps on DX12 and OpenGL |
 | GPU time per frame, retro path on UHD 630 | 4 ms or less | about 1.9 ms at 1280x720 (scene 0.7 ms, upscale 1.2 ms; DX12) |
 | Main-thread CPU time per frame | 8 ms or less | about 2.7 ms (DX12), 3.5 ms (OpenGL) |
-| TCS game-owned memory (release build) | 64 MB or less | 1.2 MB (counting allocator, inspector Memory window) |
+| TCS game-owned memory | 64 MB or less | about 7.6 MB with the voyage and its sounds (counting allocator, inspector Memory window) |
 | Process total, GPU path | 250 MB or less | 145–164 MB (DX12), 83–93 MB (OpenGL) |
 | Process total, software renderer path | 100 MB or less | 27 MB (25 MB in safe mode) |
 | Software renderer frame time (320x180) | 10 ms or less on an older dual-core | 5.0 ms on 2 threads of an i5-9400 (approximation, D-073) |
@@ -233,7 +240,7 @@ Details and the full breakdown are in section 13 of [`ENGINE_HANDOFF.md`](ENGINE
 - **Simulation is separate from rendering.** Whole voyages can be tested without drawing a pixel.
 - **Every feel-related number is a config value,** not a hard-coded constant.
 - **Runs on anything.** Fall back rather than crash; developer tools cost nothing in normal play.
-- **Permissive licenses only** for dependencies (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL.
+- **Permissive licenses only** for dependencies (MIT, Apache-2.0, BSD, ISC, zlib, Unicode, CC0). No GPL, LGPL, or AGPL. One approved MPL-2.0 exception: `triple_buffer`, which the audio library needs (D-074). Placeholder sounds are CC0 (`assets/sounds/CREDITS.md`).
 
 ---
 

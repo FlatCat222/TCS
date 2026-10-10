@@ -1,6 +1,6 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through Phase 2)  
+> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems are playable on the greybox)  
 > **Version:** 0.7  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
@@ -866,6 +866,8 @@ Once the feel questions are answered, the first full voyage adds the original pr
 - The delivery report, with retry on failure
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
+
+**Status (2026-10-10):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), and "HOLD E TO ..." prompts. Not yet: the delivery report, enemies, the camera, the weapon, storms beyond sea-state motion, and the intro and arrival videos.
 
 ### 22.4 Milestones After the Greybox
 

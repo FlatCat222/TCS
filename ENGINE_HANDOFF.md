@@ -53,12 +53,13 @@ The developer (Wayne) works as a co-designer. Propose, explain tradeoffs briefly
 | Serialization | `serde` + `ron` (human-readable) and `postcard` or `bincode` (packed) | **Chosen:** `postcard` for the packed asset format (D-032) |
 | Logging and profiling | `tracing`, plus Tracy integration (`tracing-tracy`) | Hooks in Phase 0 |
 | Errors | `thiserror` for libraries, `anyhow` in binaries | |
-| Audio (later) | `kira`, behind a thin trait | |
-| Physics (later) | `rapier` | Not in Phase 1; Phase 1 uses simple capsule-vs-box |
+| Audio | `kira`, behind a thin trait | **Built in Phase 2** (D-074): only kira's `cpal` output; sounds are decoded by `lewton` (Ogg Vorbis), `claxon` (FLAC), and our own WAV reader. kira's `triple_buffer` is the one approved MPL-2.0 exception |
+| Physics (later) | `rapier` | Deferred until a system needs dynamic bodies or shapes other than boxes (D-072); capsule-vs-box collision in ship space covers everything so far |
 | Steam (much later) | `steamworks` | |
 | Reflection | **Decided in the Phase 0 spike:** `bevy_reflect` 0.19, used standalone (D-025, D-027; `docs/spikes/reflection.md`). `glam` is pinned to the version it supports. | Reflection powers the explorer, serialization, and later scripting |
 | Plain-data GPU uploads | `bytemuck` | Added in Phase 1 (D-033) |
 | Blocking on GPU setup | `pollster` | Added in Phase 1; wgpu device creation is async |
+| Showing frames without a GPU | `softbuffer` | Added in Phase 2 for the software renderer (D-072); X11 and Wayland loaded at runtime |
 
 **Own implementations (do not substitute a library):**
 - **ECS.** Small and focused. Must integrate with reflection and the scene hierarchy. Data-oriented storage (archetype or sparse-set, whichever is simpler to get correct first). Do not over-optimize in Phase 1. Keep the public API small and stable so storage can be improved later.
@@ -77,6 +78,7 @@ engine/                     (workspace root; rename later if desired)
 │   ├── ARCHITECTURE.md     (kept current as layers are built)
 │   └── tcs/GDD.md          (TCS design document)
 ├── config/                 (tunables, data files)
+├── assets/                 (game assets such as sounds, with their credits)
 ├── crates/                 (the engine)
 │   ├── core/               (math re-exports, ids, handles, time, config loading, logging, profiling, errors)
 │   ├── platform/           (window, input, gamepad, filesystem, event loop)
@@ -85,7 +87,10 @@ engine/                     (workspace root; rename later if desired)
 │   ├── assets/             (handles, loaders, async loading, versioned formats; CPU-side only)
 │   ├── render-api/         (RenderSnapshot, Renderer trait, palette and look definitions; NO GPU types)
 │   ├── render-wgpu/        (wgpu implementation of Renderer; render paths live here)
+│   ├── render-soft/        (CPU software renderer for the retro path; added in Phase 2)
 │   ├── presentation/       (gets a finished frame to the window; integer scaling; used by all renderers)
+│   ├── audio/              (sounds, audio snapshot, output trait; no OS audio; added in Phase 2)
+│   ├── audio-kira/         (the audio output on kira; added in Phase 2)
 │   ├── inspector/          (egui-based explorer and debug tools)
 │   └── app/                (main loop, fixed timestep, module registration, live renderer switching)
 ├── games/
@@ -99,10 +104,10 @@ engine/                     (workspace root; rename later if desired)
 **Dependency rules (enforce in code review and, where practical, with tooling):**
 - Dependencies flow strictly downward: `games` → `app` → subsystems → `core`.
 - The engine never depends on any game.
-- `render-api`, `ecs`, `scene`, `assets`, and `core` have **no GPU, windowing, or platform dependencies**.
+- `render-api`, `ecs`, `scene`, `assets`, `core`, `render-soft`, and `audio` have **no GPU, windowing, audio-device, or platform dependencies**.
 - `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (all headless; `scene` allowed by D-062). It must build and test headless.
 
-Later (not now): `audio`, `physics`, `ui` (in-game player-facing UI), `animation`, `scripting`, `render-soft`.
+Later (not now): `physics`, `animation`, `scripting`. Built in Phase 2: `render-soft` and `audio` (with `audio-kira`). In-game player-facing UI lives in `render-api` (`font`, `ui`) for now and can become its own crate when menus need more (D-077).
 
 ---
 
@@ -223,7 +228,7 @@ Deliver, in roughly this order:
 
 ### Later phases (context only; do not build yet)
 - **Phase 2:** `render-soft` (CPU software rasterizer for the retro path), audio, collision/physics upgrade (`rapier`) as TCS needs. **Status:** complete (2026-10-08, D-075). `render-soft` (D-073) and audio (D-074) are built; `rapier` is deferred until a system needs it.
-- **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds. **Status:** in progress, starting with the systems core (D-076; the night clock and pacing are designed in GDD 0.7, sections 5.3 and 5.4).
+- **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds. **Status:** in progress, on milestone M2, the systems core (the night clock and pacing are designed in GDD 0.7, sections 5.3 and 5.4). Built: the night clock and bell, voyage progress (the clock follows the ship), the director, boiler problems, COMPASS™ calibration, cargo lashings, working on things with interaction prompts, and the in-game UI with a pixel font (D-076, D-077). Still to do for M2: what happens on arrival (the delivery report) and the headless voyage runner.
 - **Later:** richer editor (beyond the inspector), scripting, asset pipeline tools, chunk streaming, Steam integration.
 
 ---
