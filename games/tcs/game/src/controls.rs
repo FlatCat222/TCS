@@ -201,6 +201,7 @@ pub fn player_command(
             || input.gamepad_down(weapons.fire_button),
         reload: input.key_down(weapons.reload_key) || input.gamepad_down(weapons.reload_button),
         switch: input.key_down(weapons.switch_key) || input.gamepad_down(weapons.switch_button),
+        holster: input.key_down(weapons.holster_key) || input.gamepad_down(weapons.holster_button),
     }
 }
 

@@ -74,8 +74,8 @@ impl Default for WeaponsConfig {
         Self {
             flintlock: WeaponConfig::default(),
             musket: WeaponConfig {
-                range: 40.0,
-                spread_degrees: 0.6,
+                range: 60.0,
+                spread_degrees: 0.4,
                 reload_seconds: 6.0,
                 raise_seconds: 0.9,
                 deck_sway: 0.6,
@@ -95,8 +95,8 @@ impl Default for WeaponsConfig {
 impl Default for WeaponConfig {
     fn default() -> Self {
         Self {
-            range: 12.0,
-            spread_degrees: 2.5,
+            range: 25.0,
+            spread_degrees: 1.2,
             reload_seconds: 3.0,
             raise_seconds: 0.4,
             deck_sway: 0.4,
@@ -146,6 +146,9 @@ impl WeaponsConfig {
 /// A player's weapons and ammunition (sim state, on the player).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Reflect)]
 pub struct Arms {
+    /// The weapon is out (false: hands free, for work; the night starts
+    /// that way).
+    pub drawn: bool,
     pub held: WeaponKind,
     pub flintlock_loaded: bool,
     pub musket_loaded: bool,
@@ -158,6 +161,7 @@ pub struct Arms {
     pub fire_was: bool,
     pub reload_was: bool,
     pub switch_was: bool,
+    pub holster_was: bool,
     /// Shots fired, and of those, hits (the client reacts to changes).
     pub shots: u32,
     pub hits: u32,
@@ -169,6 +173,8 @@ pub struct ArmsInput {
     pub fire: bool,
     pub reload: bool,
     pub switch: bool,
+    /// Put the weapon away, or draw it.
+    pub holster: bool,
 }
 
 impl Arms {
@@ -198,7 +204,20 @@ impl Arms {
 
     /// Ready to fire: in hand, raised, and loaded.
     pub fn ready(&self) -> bool {
-        self.busy <= 0.0 && self.loaded()
+        self.drawn && self.busy <= 0.0 && self.loaded()
+    }
+
+    /// Hands free for work (no weapon out).
+    pub fn hands_free(&self) -> bool {
+        !self.drawn
+    }
+
+    /// Brings `kind` out (it takes a moment to raise).
+    fn draw(&mut self, kind: WeaponKind, config: &WeaponsConfig) {
+        self.drawn = true;
+        self.held = kind;
+        self.reloading = false;
+        self.busy = config.weapon(kind).raise_seconds;
     }
 
     fn start_reload(&mut self, config: &WeaponsConfig) {
@@ -215,9 +234,11 @@ impl Arms {
         let fire = pressed(input.fire, self.fire_was);
         let reload = pressed(input.reload, self.reload_was);
         let switch = pressed(input.switch, self.switch_was);
+        let holster = pressed(input.holster, self.holster_was);
         self.fire_was = input.fire;
         self.reload_was = input.reload;
         self.switch_was = input.switch;
+        self.holster_was = input.holster;
 
         if self.busy > 0.0 {
             self.busy -= dt;
@@ -231,12 +252,29 @@ impl Arms {
                 }
             }
         }
+        if holster {
+            if self.drawn {
+                // Putting it away drops a reload half done (the shot stays in
+                // the pouch).
+                self.drawn = false;
+                self.reloading = false;
+                self.busy = 0.0;
+            } else {
+                self.draw(self.held, config);
+            }
+            return false;
+        }
         if switch {
-            // Switching drops a reload half done (the shot stays in the
-            // pouch).
-            self.held = self.held.other();
-            self.reloading = false;
-            self.busy = config.weapon(self.held).raise_seconds;
+            // The other weapon, out (from hands free too). Switching drops a
+            // reload half done (the shot stays in the pouch).
+            self.draw(self.held.other(), config);
+            return false;
+        }
+        if !self.drawn {
+            // Hands free: the trigger brings the weapon out.
+            if fire {
+                self.draw(self.held, config);
+            }
             return false;
         }
         if reload {
@@ -415,12 +453,18 @@ mod tests {
         fire: true,
         reload: false,
         switch: false,
+        holster: false,
     };
 
     #[test]
     fn fire_reload_and_switch() {
         let config = WeaponsConfig::default();
         let mut arms = Arms::at_dusk(&config);
+        // Hands free at dusk: the trigger brings the flintlock out.
+        assert!(arms.hands_free());
+        assert!(!press(&mut arms, &config, FIRE));
+        assert!(arms.drawn);
+        wait(&mut arms, &config, config.flintlock.raise_seconds);
         assert!(press(&mut arms, &config, FIRE), "loaded at dusk");
         // Holding the trigger fires once.
         assert!(!arms.step(FIRE, &config, 0.1) && !arms.step(FIRE, &config, 0.1));
@@ -453,6 +497,18 @@ mod tests {
         press(&mut arms, &config, switch);
         assert!(!arms.reloading && !arms.musket_loaded);
         assert_eq!(arms.pouch, config.pouch_at_dusk - 1);
+        // Putting it away frees the hands; drawing brings back the same one.
+        let holster = ArmsInput {
+            holster: true,
+            ..ArmsInput::default()
+        };
+        press(&mut arms, &config, holster);
+        assert!(arms.hands_free());
+        assert!(!press(&mut arms, &config, FIRE) || arms.drawn);
+        press(&mut arms, &config, holster);
+        press(&mut arms, &config, holster);
+        assert!(arms.drawn);
+        assert_eq!(arms.held, WeaponKind::Flintlock);
     }
 
     #[test]

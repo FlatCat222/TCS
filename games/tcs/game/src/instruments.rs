@@ -538,11 +538,22 @@ mod tests {
                 target: engine_ecs::Entity::from_raw(1, 0),
                 holding,
                 fraction,
+                hands_free: true,
             };
             use tcs_sim::interact::Job;
             match name {
-                "bridge" => prompt.draw(Some(job(Job::Calibrate, true, 0.6)), "E", &mut snapshot),
-                "boiler" => prompt.draw(Some(job(Job::TurnValve, false, 0.0)), "□", &mut snapshot),
+                "bridge" => prompt.draw(
+                    Some(job(Job::Calibrate, true, 0.6)),
+                    "E",
+                    "F",
+                    &mut snapshot,
+                ),
+                "boiler" => prompt.draw(
+                    Some(job(Job::TurnValve, false, 0.0)),
+                    "□",
+                    "LB",
+                    &mut snapshot,
+                ),
                 _ => {}
             }
             renderer.render(&snapshot, scene.meshes()).unwrap();
@@ -556,6 +567,7 @@ mod tests {
         let ui: crate::prompt::UiConfig = load("ui.ron");
         let mut held = crate::held::Held::new(load("held.ron"), ui.clone(), &mut scene, &look);
         let mut arms = tcs_sim::weapons::Arms::at_dusk(sim.weapons_config());
+        arms.drawn = true;
         held.tick(Some(arms), 1.0 / 60.0);
         arms.flintlock_loaded = false;
         arms.shots = 1;

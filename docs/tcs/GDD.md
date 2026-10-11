@@ -867,7 +867,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
 
-**Status (2026-10-10):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out until they wake on the bridge. Not yet: tuned pacing, the camera, storms beyond sea-state motion, and the intro and arrival videos.
+**Status (2026-10-10):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Not yet: tuned pacing, the camera, storms beyond sea-state motion, and the intro and arrival videos.
 
 ### 22.4 Milestones After the Greybox
 
@@ -919,6 +919,8 @@ These are intentionally undecided and should be resolved during development.
 - How navigation works beyond COMPASS™ calibration (charts, course changes)
 - Exact storm mechanics beyond sea-state-driven motion
 - Skeleton types and behaviors
+- Melee weapons (Wayne, 2026-10-10): each weapon with its own specialty; melee for close work, the flintlock for the middle distance, the musket for long shots
+- More enemy types beyond the skeletons and Jerry (Wayne, 2026-10-10), for example more durable skeletons, which would give the musket's power a reason to exist
 - Jerry's exact visual design and detection behavior
 - How many packages each delivery requires, and how that scales
 - How routes differ from one delivery to the next

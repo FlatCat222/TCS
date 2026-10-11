@@ -45,6 +45,8 @@ pub struct PlayerWork {
     pub holding: bool,
     /// 0 to 1.
     pub fraction: f32,
+    /// The player has no weapon out (work needs both hands).
+    pub hands_free: bool,
 }
 
 /// Something a player could work on right now.

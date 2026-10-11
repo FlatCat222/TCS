@@ -26,6 +26,8 @@ pub struct UiConfig {
     pub turn_valve: String,
     pub tighten: String,
     pub take_shot: String,
+    /// Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
+    pub free_hands: String,
     /// Colors as palette hex: text, its shadow, and the bar's back and fill.
     pub text_color: String,
     pub shadow_color: String,
@@ -68,6 +70,8 @@ pub struct UiConfig {
     pub hit_flash_seconds: f32,
     pub edge_border: u32,
     pub blackout_text: String,
+    /// Under it, the seconds until the player comes to ("30 S").
+    pub blackout_seconds: String,
 }
 
 impl Default for UiConfig {
@@ -77,12 +81,13 @@ impl Default for UiConfig {
             turn_valve: "TURN THE VALVE".into(),
             tighten: "TIGHTEN THE LASHINGS".into(),
             take_shot: "TAKE SHOT".into(),
+            free_hands: "FREE YOUR HANDS".into(),
             text_color: "e8e0cc".into(),
             shadow_color: "0b0c10".into(),
             bar_back_color: "0b0c10".into(),
             bar_color: "e8e0cc".into(),
             bar_size: (80, 4),
-            bar_from_bottom: 12,
+            bar_from_bottom: 30,
             prompt_gap: 4,
             report_title: "DELIVERY".into(),
             report_intact: "CRATES INTACT".into(),
@@ -106,6 +111,7 @@ impl Default for UiConfig {
             hit_flash_seconds: 0.35,
             edge_border: 2,
             blackout_text: "YOU BLACKED OUT".into(),
+            blackout_seconds: "S".into(),
         }
     }
 }
@@ -126,6 +132,9 @@ pub struct ControlsConfig {
     pub reload_button: String,
     pub switch_key: String,
     pub switch_button: String,
+    /// Put the weapon away (hands free for work) or draw it again.
+    pub holster_key: String,
+    pub holster_button: String,
 }
 
 impl Default for ControlsConfig {
@@ -138,6 +147,8 @@ impl Default for ControlsConfig {
             reload_button: "East".into(),
             switch_key: "Q".into(),
             switch_button: "North".into(),
+            holster_key: "F".into(),
+            holster_button: "LeftBumper".into(),
         }
     }
 }
@@ -188,6 +199,8 @@ pub struct WeaponBindings {
     pub reload_button: GamepadButton,
     pub switch_key: KeyCode,
     pub switch_button: GamepadButton,
+    pub holster_key: KeyCode,
+    pub holster_button: GamepadButton,
 }
 
 impl Default for WeaponBindings {
@@ -197,6 +210,14 @@ impl Default for WeaponBindings {
 }
 
 impl WeaponBindings {
+    /// What to print for the holster binding on `device`.
+    pub fn holster_label(&self, device: InputDevice) -> &'static str {
+        match device {
+            InputDevice::KeyboardMouse => key_label(self.holster_key),
+            InputDevice::Gamepad(style) => button_label(self.holster_button, style),
+        }
+    }
+
     /// From the config; unknown names fall back to the defaults, with a
     /// warning.
     pub fn new(config: &ControlsConfig) -> Self {
@@ -218,6 +239,8 @@ impl WeaponBindings {
             reload_button: button(&config.reload_button, GamepadButton::East),
             switch_key: key(&config.switch_key, KeyCode::KeyQ),
             switch_button: button(&config.switch_button, GamepadButton::North),
+            holster_key: key(&config.holster_key, KeyCode::KeyF),
+            holster_button: button(&config.holster_button, GamepadButton::LeftTrigger),
         }
     }
 }
@@ -243,11 +266,30 @@ impl Prompt {
 
     /// Adds the prompt (and the bar while holding) for `work` to the
     /// snapshot's UI. Nothing when the player faces nothing.
-    pub fn draw(&self, work: Option<PlayerWork>, button: &str, snapshot: &mut RenderSnapshot) {
+    /// `button` names the interact binding; `holster` the binding that puts
+    /// the weapon away (asked for when facing a job with a weapon out).
+    pub fn draw(
+        &self,
+        work: Option<PlayerWork>,
+        button: &str,
+        holster: &str,
+        snapshot: &mut RenderSnapshot,
+    ) {
         let Some(work) = work else {
             return;
         };
         let c = &self.config;
+        if !work.hands_free {
+            let (h, gap) = (c.bar_size.1 as i32, c.prompt_gap);
+            snapshot.ui.text(
+                Anchor::BottomCenter,
+                (0, -c.bar_from_bottom - h - gap),
+                self.text,
+                Some(self.shadow),
+                format_args!("PRESS {holster} TO {}", c.free_hands),
+            );
+            return;
+        }
         let action = match work.job {
             Job::Calibrate => &c.calibrate,
             Job::TurnValve => &c.turn_valve,
@@ -334,15 +376,16 @@ mod tests {
         }
         let prompt = Prompt::new(config, &look);
         let mut snapshot = RenderSnapshot::default();
-        prompt.draw(None, "E", &mut snapshot);
+        prompt.draw(None, "E", "F", &mut snapshot);
         assert!(snapshot.ui.is_empty());
         let mut work = PlayerWork {
             job: Job::TurnValve,
             target: engine_ecs::Entity::from_raw(1, 0),
             holding: false,
             fraction: 0.0,
+            hands_free: true,
         };
-        prompt.draw(Some(work), "E", &mut snapshot);
+        prompt.draw(Some(work), "E", "F", &mut snapshot);
         assert_eq!(snapshot.ui.items().len(), 1, "just the prompt");
         assert_eq!(
             snapshot.ui.text_of(&snapshot.ui.items()[0]),
@@ -351,7 +394,16 @@ mod tests {
         snapshot.ui.clear();
         work.holding = true;
         work.fraction = 0.5;
-        prompt.draw(Some(work), "□", &mut snapshot);
+        prompt.draw(Some(work), "□", "L1", &mut snapshot);
         assert_eq!(snapshot.ui.items().len(), 3, "prompt, bar back, bar");
+        // With a weapon out: put it away first (no bar, even holding).
+        snapshot.ui.clear();
+        work.hands_free = false;
+        prompt.draw(Some(work), "E", "F", &mut snapshot);
+        assert_eq!(snapshot.ui.items().len(), 1);
+        assert_eq!(
+            snapshot.ui.text_of(&snapshot.ui.items()[0]),
+            "PRESS F TO FREE YOUR HANDS"
+        );
     }
 }

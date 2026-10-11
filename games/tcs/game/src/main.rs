@@ -433,7 +433,9 @@ impl Game for Tcs {
                     if self.hurt.draw(health, &player, snapshot) {
                         return; // blacked out: just the card
                     }
-                    self.prompt.draw(self.sim.player_work(0), button, snapshot);
+                    let holster = self.weapons.holster_label(self.device);
+                    self.prompt
+                        .draw(self.sim.player_work(0), button, holster, snapshot);
                     if let Some(camera) = camera {
                         let aim = self.aim(alpha, t);
                         let weapons = self.sim.weapons_config();

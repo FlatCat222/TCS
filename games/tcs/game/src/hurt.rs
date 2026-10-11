@@ -74,6 +74,14 @@ impl Hurt {
                 Some(self.shadow),
                 format_args!("{}", c.blackout_text),
             );
+            // Counting down to coming to: "30 S", "29 S", ...
+            ui.text(
+                Anchor::Center,
+                (0, c.report_line_spacing as i32),
+                self.text,
+                Some(self.shadow),
+                format_args!("{} {}", health.blackout.ceil() as u32, c.blackout_seconds),
+            );
             return true;
         }
         let width = if self.since_hit < c.hit_flash_seconds {
@@ -152,5 +160,9 @@ mod tests {
         assert!(hurt.draw(Some(health), &player, &mut snapshot));
         let ui_layer = &snapshot.ui;
         assert_eq!(ui_layer.text_of(&ui_layer.items()[1]), ui.blackout_text);
+        assert_eq!(
+            ui_layer.text_of(&ui_layer.items()[2]),
+            format!("{} {}", player.blackout_seconds.ceil(), ui.blackout_seconds)
+        );
     }
 }

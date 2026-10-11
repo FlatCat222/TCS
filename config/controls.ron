@@ -16,4 +16,7 @@
     reload_button: "East",
     switch_key: "Q",
     switch_button: "North",
+    // Put the weapon away (work needs free hands) or draw it again.
+    holster_key: "F",
+    holster_button: "LeftBumper",
 )

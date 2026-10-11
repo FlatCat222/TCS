@@ -3,8 +3,8 @@
 (
     // Short range, quick to raise and reload, wild at a distance.
     flintlock: (
-        range: 12.0,
-        spread_degrees: 2.5,
+        range: 25.0,
+        spread_degrees: 1.2,
         reload_seconds: 3.0,
         raise_seconds: 0.4,
         // Aim drift: this much of the deck's tilt, plus a slow wobble of the
@@ -15,8 +15,8 @@
     ),
     // Long range and accurate, but slow to raise and slow to reload.
     musket: (
-        range: 40.0,
-        spread_degrees: 0.6,
+        range: 60.0,
+        spread_degrees: 0.4,
         reload_seconds: 6.0,
         raise_seconds: 0.9,
         deck_sway: 0.6,

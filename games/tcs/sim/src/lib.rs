@@ -76,8 +76,6 @@ pub enum SimError {
     Nav(#[from] NavError),
     #[error("player spawn marker {0:?} is not in the ship layout")]
     UnknownSpawnMarker(String),
-    #[error("player wake marker {0:?} is not in the ship layout")]
-    UnknownWakeMarker(String),
     #[error("skeleton wander point {0:?} is not in the ship's nav graph")]
     UnknownWanderPoint(String),
 }
@@ -127,8 +125,6 @@ pub struct Sim {
     marker_positions: Vec<Vec3>,
     /// Where new players start (ship space) and their tunables.
     spawn: Vec3,
-    /// Where players wake up after blacking out (ship space).
-    wake: Vec3,
     player_config: PlayerConfig,
     voyage_config: VoyageConfig,
     skeleton_config: SkeletonConfig,
@@ -192,15 +188,6 @@ impl Sim {
             .find(|m| m.name == config.player.spawn_marker)
             .ok_or_else(|| SimError::UnknownSpawnMarker(config.player.spawn_marker.clone()))?
             .position;
-        let wake = config
-            .ship
-            .layout
-            .markers
-            .iter()
-            .find(|m| m.name == config.player.wake_marker)
-            .ok_or_else(|| SimError::UnknownWakeMarker(config.player.wake_marker.clone()))?
-            .position;
-        let wake = Vec3::from(wake);
         let sea = config.seas.initial().clone();
         let mut world = World::new();
 
@@ -285,7 +272,6 @@ impl Sim {
             commands: Vec::new(),
             rng,
             spawn,
-            wake,
             player_config: config.player,
             voyage_config: config.voyage,
             skeleton_config: config.skeletons,
@@ -471,7 +457,13 @@ impl Sim {
             &PlayerInput,
             &PlayerConfig,
         )>();
-        for (_, (transform, state, input, config)) in players.iter() {
+        for (e, (transform, state, input, config)) in players.iter() {
+            // Out cold, a player lies still where they fell (no sliding on
+            // the tilting deck).
+            if world.get::<Health>(e).is_some_and(|h| h.blacked_out()) {
+                state.velocity = Vec3::ZERO;
+                continue;
+            }
             let mut feet = transform.translation.as_vec3();
             player::step(
                 &mut feet,
@@ -551,7 +543,10 @@ impl Sim {
                 arms.pouch < weapons.pouch_size || world.get::<AmmoLocker>(w.entity).is_none()
             });
             action.facing = target.map(|w| w.entity);
-            if let Some(e) = action.step(input.interact, target, dt) {
+            // Work needs both hands: with a weapon out, holding interact does
+            // nothing (the client says to put it away).
+            let holding = input.interact && arms.hands_free();
+            if let Some(e) = action.step(holding, target, dt) {
                 done.push((e, player));
             }
         }
@@ -614,6 +609,7 @@ impl Sim {
                 fire: input.fire,
                 reload: input.reload,
                 switch: input.switch,
+                holster: input.holster,
             };
             if !arms.step(buttons, weapons, dt) {
                 continue;
@@ -752,20 +748,11 @@ impl Sim {
         self.events = events;
     }
 
-    /// Players healing, and waking up from a blackout on the bridge.
+    /// Players healing, and coming to after a blackout, where they fell.
     fn run_health(&mut self, dt: f32) {
-        let wake = self.wake.as_dvec3();
-        let world = &self.world;
-        let mut players =
-            world.query::<(&mut Transform, &mut PlayerState, &mut Health, &PlayerConfig)>();
-        for (_, (t, state, health, config)) in players.iter() {
+        for (_, (health, config)) in self.world.query::<(&mut Health, &PlayerConfig)>().iter() {
             if health.step(config, dt) {
-                t.translation = wake;
-                *state = PlayerState {
-                    comfort: state.comfort,
-                    ..PlayerState::default()
-                };
-                tracing::info!("a player woke up on the bridge");
+                tracing::info!("a player came to");
             }
         }
     }
@@ -1111,10 +1098,15 @@ impl Sim {
         let target = action.facing?;
         let (job, seconds) = self.job_of(target)?;
         let holding = action.target == Some(target);
+        let hands_free = self
+            .world
+            .get::<Arms>(player)
+            .is_none_or(|a| a.hands_free());
         Some(PlayerWork {
             job,
             target,
             holding,
+            hands_free,
             fraction: if holding {
                 action.fraction(seconds)
             } else {

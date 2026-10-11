@@ -536,3 +536,17 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - **Client:** no health number (GDD 18.4 spirit): a 6-pixel red border flashes for 0.35 s on a hit, a 2-pixel border stays while one more hit would black the player out, and blacked out, a dark card reads "YOU BLACKED OUT". Figures draw both arms back during the wind-up and chop down on the swing. Sounds: a dry rattle on the wind-up (the cue to step back) and a heavy thud on a hit (placeholders from existing impact sounds).
 - **Checked:** sim tests (stepping back during the wind-up dodges; standing in front, the first hit lands at 0.6 s; three hits black out; no hits and no moving while out; awake on the bridge healed after 30 s), client tests (the border, warning, and card; the sounds). Rendered: a skeleton winding up in the player's face with the hit border; the blackout card.
 - **Worth trying in play:** 30 s on a dark card is a long time to stare at nothing. If it drags, options are a shorter blackout, or running the sim faster while the card is up (the same night time in fewer real seconds).
+
+### D-080: First play notes on skeletons, weapons, and health (2026-10-10)
+**Notes (Wayne, after playing):**
+- **Blackout:** show the seconds until the player comes to ("30 S", "29 S", ...); keep the player where they fell rather than moving them to the bridge, and stop them sliding while out.
+- **Hands:** the "HOLD E TO ..." prompt overlapped the weapon readout, and holding a weapon while working on things doesn't fit: there should be a way to put the weapon away, and to swap.
+- **The flintlock's range felt like point blank.**
+- **Skeleton attacks were far too slow and easy to avoid:** shorten the time to damage.
+- **Skeletons should climb the hull more slowly.**
+- **Future (not now):** melee weapons, each weapon with its own specialty; more enemy types beyond skeletons and Jerry, such as more durable skeletons that give the musket a reason to exist. Added to the GDD's open questions.
+**Done:**
+- **Blackout:** the card reads "YOU BLACKED OUT" over a countdown ("30 S"); the player lies still where they fell (`move_players` skips them, so no deck drift) and comes to there. The wake marker is gone from `player.ron`.
+- **Holstering:** `Arms::drawn`; each night starts with hands free. **F** (gamepad left bumper) puts the weapon away or draws it; **Q** switches and draws; the trigger with hands free draws. Work needs free hands: facing a job with a weapon out shows "PRESS F TO FREE YOUR HANDS" instead of the prompt, and holding E does nothing. Putting the weapon away drops a reload in progress (the shot stays in the pouch). The weapon, crosshair, and readout only show while a weapon is out, and the prompt moved up (`bar_from_bottom` 12 to 30) so it never overlaps the readout.
+- **Retuned:** flintlock range 12 to 25 m and spread 2.5 to 1.2 degrees; musket range 40 to 60 m and spread 0.6 to 0.4 (keeping its edge). Skeleton wind-up 0.6 to 0.3 s, swing reach 1.3 to 1.6 m, hit reach 1.6 to 2.0 m, recovery 1.2 to 0.8 s. Climbing the hull 8 to 14 s (also more time to shoot climbers).
+**Checked:** sim and client tests updated (free hands at dusk, drawing, holstering, work blocked while armed, lying still while out and coming to in place, the countdown, the free-hands prompt); rendered the blackout card with its countdown and the bridge prompt in its new place.

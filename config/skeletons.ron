@@ -13,7 +13,7 @@
     hull_x: 5.25,
     climb_from_y: -1.2,
     rail_y: 3.1,
-    climb_seconds: 8.0,
+    climb_seconds: 14.0,
     // Over the rail onto the deck, landing this far from the centerline.
     deck_x: 3.9,
     deck_y: 2.0,
@@ -38,9 +38,9 @@
     // you: a wind-up, then it lands if you are still within hit_reach and
     // in front (within hit_cone_degrees), then a pause before they get back
     // to it. They don't chase.
-    attack_reach: 1.3,
-    hit_reach: 1.6,
+    attack_reach: 1.6,
+    hit_reach: 2.0,
     hit_cone_degrees: 60.0,
-    windup_seconds: 0.6,
-    recover_seconds: 1.2,
+    windup_seconds: 0.3,
+    recover_seconds: 0.8,
 )

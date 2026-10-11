@@ -75,7 +75,7 @@ impl Default for SkeletonConfig {
             rail_y: 3.1,
             deck_x: 3.9,
             deck_y: 2.0,
-            climb_seconds: 8.0,
+            climb_seconds: 14.0,
             board_seconds: 1.2,
             walk_speed: 1.1,
             ladder_speed: 0.7,
@@ -84,11 +84,11 @@ impl Default for SkeletonConfig {
             wander_points: Vec::new(),
             smash_seconds: 6.0,
             smash_gap: 0.45,
-            attack_reach: 1.3,
-            hit_reach: 1.6,
+            attack_reach: 1.6,
+            hit_reach: 2.0,
             hit_cone_degrees: 60.0,
-            windup_seconds: 0.6,
-            recover_seconds: 1.2,
+            windup_seconds: 0.3,
+            recover_seconds: 0.8,
         }
     }
 }

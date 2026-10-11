@@ -480,6 +480,11 @@ fn a_shot_fells_a_skeleton_on_deck() {
     for _ in 0..30 {
         act(&mut sim, 0.0, pitch, false, false); // settle on the deck
     }
+    // The first press brings the flintlock out; the second fires.
+    act(&mut sim, 0.0, pitch, true, false);
+    for _ in 0..30 {
+        act(&mut sim, 0.0, pitch, false, false);
+    }
     act(&mut sim, 0.0, pitch, true, false);
     let arms = sim.arms(0).unwrap();
     assert_eq!((arms.shots, arms.hits), (1, 1));
@@ -506,6 +511,10 @@ fn the_bulkhead_stops_a_shot() {
     // bulkhead, facing aft (+Z).
     idle_skeleton(&mut sim, (2.5, -1.8, 3.0));
     stand(&mut sim, (2.5, -1.8, -5.0));
+    for _ in 0..30 {
+        act(&mut sim, std::f32::consts::PI, 0.0, false, false);
+    }
+    act(&mut sim, std::f32::consts::PI, 0.0, true, false);
     for _ in 0..30 {
         act(&mut sim, std::f32::consts::PI, 0.0, false, false);
     }
@@ -576,7 +585,7 @@ fn stepping_back_during_the_wind_up_dodges_the_swing() {
 }
 
 #[test]
-fn three_hits_black_the_player_out_until_they_wake_on_the_bridge() {
+fn three_hits_black_the_player_out_where_they_fell() {
     let mut sim = sim(15);
     let player_config: tcs_sim::player::PlayerConfig =
         engine_core::config::load_ron(&config_dir().join("player.ron")).unwrap();
@@ -599,7 +608,7 @@ fn three_hits_black_the_player_out_until_they_wake_on_the_bridge() {
     assert!(h.blacked_out(), "{h:?}");
     assert_eq!(h.hits_taken, player_config.hits_to_black_out);
     eprintln!("first hit after {:.2} s", first_hit.unwrap() as f64 / 60.0);
-    // Out cold: no more hits, and no moving.
+    // Out cold: no more hits, and no moving (not even sliding).
     let p = sim.player(0).unwrap();
     let before = sim.world().get::<Transform>(p).unwrap().translation;
     for _ in 0..60 * 5 {
@@ -615,8 +624,8 @@ fn three_hits_black_the_player_out_until_they_wake_on_the_bridge() {
     let h = sim.health(0).unwrap();
     assert_eq!(h.hits_taken, player_config.hits_to_black_out);
     let moved = (sim.world().get::<Transform>(p).unwrap().translation - before).length();
-    assert!(moved < 1.0, "walked {moved} m while out cold");
-    // Then awake on the bridge, healed.
+    assert!(moved < 1e-6, "moved {moved} m while out cold");
+    // Then awake where they fell, healed.
     let woke = until(
         &mut sim,
         60.0,
@@ -626,9 +635,6 @@ fn three_hits_black_the_player_out_until_they_wake_on_the_bridge() {
     .expect("woke up");
     assert!(woke > f64::from(player_config.blackout_seconds) - 6.0);
     let feet = sim.world().get::<Transform>(p).unwrap().translation;
-    assert!(
-        (feet - DVec3::new(0.0, 5.0, 14.6)).length() < 0.5,
-        "on the bridge: {feet}"
-    );
+    assert!((feet - before).length() < 1e-6, "where they fell: {feet}");
     assert_eq!(sim.health(0).unwrap().hits, 0);
 }

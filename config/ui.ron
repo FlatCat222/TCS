@@ -7,6 +7,8 @@
     turn_valve: "TURN THE VALVE",
     tighten: "TIGHTEN THE LASHINGS",
     take_shot: "TAKE SHOT",
+    // Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
+    free_hands: "FREE YOUR HANDS",
     text_color: "e8e0cc",
     shadow_color: "0b0c10",
     // The progress bar while holding: size in low-res pixels, and its
@@ -14,7 +16,7 @@
     bar_back_color: "0b0c10",
     bar_color: "e8e0cc",
     bar_size: (80, 4),
-    bar_from_bottom: 12,
+    bar_from_bottom: 30,
     prompt_gap: 4,
     // The delivery report on arrival (D-078): a dark card, standing in for
     // the arrival video. It reads "DELIVERY 2", "CRATES INTACT: 7 OF 8",
@@ -47,4 +49,6 @@
     hit_flash_seconds: 0.35,
     edge_border: 2,
     blackout_text: "YOU BLACKED OUT",
+    // Under it, the seconds until you come to: "30 S".
+    blackout_seconds: "S",
 )

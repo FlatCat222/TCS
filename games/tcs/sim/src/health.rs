@@ -1,7 +1,8 @@
 //! A player's health (D-079): skeleton hits wear it down; at the last one
 //! the player blacks out for a while (the skeletons have the ship to
-//! themselves), then wakes on the bridge. Hits heal one at a time after a
-//! while without being hit. There is no number on screen: the client
+//! themselves), lying still where they fell, then comes to. Hits heal one
+//! at a time after a while without being hit. There is no number on
+//! screen: the client
 //! flashes the screen on a hit and keeps a warning up when one more would
 //! black the player out.
 //!
@@ -52,8 +53,7 @@ impl Health {
         false
     }
 
-    /// Advances `dt` seconds. True on the tick the player wakes up (the sim
-    /// then moves them to the wake-up point).
+    /// Advances `dt` seconds. True on the tick the player comes to.
     pub fn step(&mut self, config: &PlayerConfig, dt: f32) -> bool {
         if self.blacked_out() {
             self.blackout -= dt;

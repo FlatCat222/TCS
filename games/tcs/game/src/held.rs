@@ -187,8 +187,8 @@ impl Held {
         tick_seconds: f32,
         snapshot: &mut RenderSnapshot,
     ) {
-        let Some(arms) = self.arms else {
-            return;
+        let Some(arms) = self.arms.filter(|a| a.drawn) else {
+            return; // hands free: nothing in them
         };
         let c = &self.config;
         let weapon = weapons.weapon(arms.held);
@@ -320,7 +320,12 @@ mod tests {
         held.draw(&camera, &aim, &weapons, 0.0, 1.0 / 60.0, &mut snapshot);
         assert!(snapshot.draws.is_empty(), "no arms, nothing drawn");
 
+        // Hands free at dusk: nothing in them.
         let mut arms = tcs_sim::weapons::Arms::at_dusk(&weapons);
+        held.tick(Some(arms), 1.0);
+        held.draw(&camera, &aim, &weapons, 0.0, 1.0 / 60.0, &mut snapshot);
+        assert!(snapshot.draws.is_empty() && snapshot.ui.is_empty());
+        arms.drawn = true;
         held.tick(Some(arms), 1.0);
         held.draw(&camera, &aim, &weapons, 0.0, 1.0 / 60.0, &mut snapshot);
         assert_eq!(snapshot.draws.len(), 2, "the flintlock and the crosshair");

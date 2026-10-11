@@ -84,12 +84,10 @@ pub struct PlayerConfig {
     /// Stumbles go roughly downhill, give or take this many degrees.
     pub stumble_spread_degrees: f32,
     /// Health (D-079): skeleton hits before blacking out, seconds without
-    /// a hit to heal one, seconds blacked out, and the layout marker where
-    /// the player wakes up.
+    /// a hit to heal one, and seconds blacked out (lying where they fell).
     pub hits_to_black_out: u32,
     pub heal_seconds: f32,
     pub blackout_seconds: f32,
-    pub wake_marker: String,
 }
 
 impl Default for PlayerConfig {
@@ -116,7 +114,6 @@ impl Default for PlayerConfig {
             hits_to_black_out: 3,
             heal_seconds: 25.0,
             blackout_seconds: 30.0,
-            wake_marker: "bridge".into(),
         }
     }
 }
@@ -147,6 +144,7 @@ pub struct PlayerCommand {
     pub fire: bool,
     pub reload: bool,
     pub switch: bool,
+    pub holster: bool,
 }
 
 /// The input a player is currently acting on (sim state).
@@ -161,6 +159,7 @@ pub struct PlayerInput {
     pub fire: bool,
     pub reload: bool,
     pub switch: bool,
+    pub holster: bool,
 }
 
 impl From<&PlayerCommand> for PlayerInput {
@@ -174,6 +173,7 @@ impl From<&PlayerCommand> for PlayerInput {
             fire: c.fire,
             reload: c.reload,
             switch: c.switch,
+            holster: c.holster,
         }
     }
 }

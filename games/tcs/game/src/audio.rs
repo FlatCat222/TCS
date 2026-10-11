@@ -412,7 +412,8 @@ impl ShipAudio {
         if now.loaded() && !before.loaded() && now.held == before.held {
             self.cue(self.cues.reloaded, &c.reloaded, c.reloaded.volume);
         }
-        if now.held != before.held {
+        // Switching weapons, drawing one, or putting it away.
+        if now.held != before.held || now.drawn != before.drawn {
             self.cue(self.cues.switch, &c.switch, c.switch.volume);
         }
     }
@@ -940,6 +941,7 @@ mod tests {
             target: engine_ecs::Entity::from_raw(1, 0),
             holding: true,
             fraction: 0.5,
+            hands_free: true,
         };
         now.work = Some(PlayerWork {
             holding: false,

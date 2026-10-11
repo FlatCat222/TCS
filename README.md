@@ -143,15 +143,16 @@ cargo run -p testbed                     # the engine testbed (no TCS code)
 - **Working on things:** hold **E** while facing one. The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
 - **Arriving:** mistakes slow the ship, and the clock slows with it, so dawn always comes on arrival; the night just lasts longer.
 
-You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. Skeletons climb the hull during the night, wander the main deck, then go down to the hold and smash crates; shoot them with the flintlock (short range, quick) or the musket (long range, slow to reload). Reloading takes shot from your pouch; refill it at the ammunition locker on the bridge. A skeleton that gets close winds up a swing (you hear it rattle: step back). Hits flash the screen red; a thin red border means one more will black you out, and then the night goes on without you for 30 seconds before you wake on the bridge. At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
+You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. Skeletons climb the hull during the night, wander the main deck, then go down to the hold and smash crates; shoot them with the flintlock (short range, quick) or the musket (long range, slow to reload). Reloading takes shot from your pouch; refill it at the ammunition locker on the bridge. A skeleton that gets close winds up a swing (you hear it rattle: step back). Hits flash the screen red; a thin red border means one more will black you out, and then the night goes on without you for 30 seconds (counted down on screen) and you come to where you fell. At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
 
 | Key | Action |
 |---|---|
 | **W A S D**, mouse | Walk and look (gamepad: left stick and right stick) |
 | **Shift** | Run (gamepad: left stick click) |
-| **Left mouse** | Fire (gamepad: right trigger). Pulling the trigger on an empty gun starts reloading |
+| **Left mouse** | Fire (gamepad: right trigger). With your hands free, it draws your weapon. Pulling the trigger on an empty gun starts reloading |
 | **R** | Reload from your pouch (gamepad: B / right face button) |
-| **Q** | Switch between the flintlock and the musket (gamepad: Y / top face button) |
+| **Q** | Switch between the flintlock and the musket, and draw it (gamepad: Y / top face button) |
+| **F** | Put your weapon away or draw it again. You start each night with your hands free; work (E) needs free hands (gamepad: left bumper) |
 | **E** (hold) | Work on what you face: calibrate the COMPASS™ on the bridge, fix the boiler valve, tighten a crate's lashings, take shot from the ammunition locker on the bridge (gamepad: X / left face button) |
 | Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
 | **Escape** | Release the mouse (click to capture it again) |
@@ -171,7 +172,7 @@ Settings live in `config/`:
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
-| `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start; health: hits before blacking out, healing, how long you're out, where you wake |
+| `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start; health: hits before blacking out, healing, how long you're out |
 | `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship, motion comfort, head bob |
 | `look_test.ron` | The scene: overview camera, moonlight, sky gradient, stars |
 | `voyage.ron` | The night: voyage length, the clock, phases; the COMPASS™ drift, boiler problems, cargo lashings, how long each job takes |
