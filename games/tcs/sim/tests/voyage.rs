@@ -131,8 +131,8 @@ fn the_same_voyage_at_30_and_60_hz() {
 fn a_player_calibrates_the_compass_by_holding_interact() {
     let mut sim = sim(2);
     let config = voyage_config();
-    // Let it drift for a minute.
-    for _ in 0..60 * 60 {
+    // Let it drift for two minutes (it holds true at first).
+    for _ in 0..60 * 120 {
         sim.tick(1.0 / 60.0);
     }
     assert!(sim.voyage_status().compass_error_degrees.abs() > 1.0);
@@ -659,4 +659,105 @@ fn three_hits_black_the_player_out_where_they_fell() {
         hit_after > f64::from(player_config.grace_seconds),
         "hit {hit_after} s after coming to"
     );
+}
+
+/// Pacing (D-081): how much of the night is quiet with a stand-in crew that
+/// deals with things after a human-ish delay. Prints quiet time per phase
+/// for a few seeds. Run with
+/// `cargo test -p tcs-sim --test voyage pacing -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn pacing_report() {
+    use std::collections::HashMap;
+    let config = voyage_config();
+    // Seconds a crew takes to deal with each thing once it needs them.
+    const SKELETON: f64 = 25.0; // after it boards: get there and shoot
+    const BOILER: f64 = 30.0;
+    const COMPASS: f64 = 20.0;
+    const CRATES: f64 = 30.0;
+    let dt = 1.0 / 30.0;
+    for seed in 1..=5 {
+        let mut sim = sim(seed);
+        let mut aboard_since: HashMap<u32, f64> = HashMap::new();
+        let (mut boiler_since, mut compass_since, mut crates_since) = (None, None, None);
+        let phases = config.phases.len();
+        let (mut busy, mut total) = (vec![0.0; phases], vec![0.0; phases]);
+        let mut skeletons = 0;
+        let mut t = 0.0;
+        while !sim.voyage_status().arrived && t < config.length_seconds * 2.0 {
+            sim.tick(dt);
+            t += dt;
+            let s = sim.voyage_status();
+            let compass = s.compass_error_degrees.abs() >= config.compass.attention_degrees;
+            let need = compass
+                || s.boiler_fault
+                || s.crates_loose > 0
+                || s.skeletons_climbing + s.skeletons_aboard > 0;
+            total[s.phase] += dt;
+            if need {
+                busy[s.phase] += dt;
+            }
+            skeletons = s.skeletons_spawned;
+            // The crew, after its delays.
+            let since = |flag: bool, since: &mut Option<f64>| -> bool {
+                match (flag, *since) {
+                    (false, _) => {
+                        *since = None;
+                        false
+                    }
+                    (true, None) => {
+                        *since = Some(t);
+                        false
+                    }
+                    (true, Some(t0)) => t - t0 >= 0.0,
+                }
+            };
+            let world = sim.world_mut();
+            if since(s.boiler_fault, &mut boiler_since) && t - boiler_since.unwrap() >= BOILER {
+                for (_, b) in world.query::<&mut Boiler>().iter() {
+                    b.fault = false;
+                }
+            }
+            if since(compass, &mut compass_since) && t - compass_since.unwrap() >= COMPASS {
+                for (_, c) in world.query::<&mut Compass>().iter() {
+                    c.error_degrees = 0.0;
+                    c.hold = 25.0;
+                }
+            }
+            if since(s.crates_loose > 0, &mut crates_since) && t - crates_since.unwrap() >= CRATES {
+                for (_, c) in world.query::<&mut Crate>().iter() {
+                    if c.intact {
+                        c.lashing = 1.0;
+                    }
+                }
+            }
+            let mut gone = Vec::new();
+            for (e, sk) in world.query::<&Skeleton>().iter() {
+                if sk.aboard() {
+                    let t0 = *aboard_since.entry(e.index()).or_insert(t);
+                    if t - t0 >= SKELETON {
+                        gone.push(e);
+                    }
+                }
+            }
+            for e in gone {
+                engine_scene::despawn_recursive(world, e);
+            }
+        }
+        let quiet: Vec<String> = config
+            .phases
+            .iter()
+            .zip(busy.iter().zip(&total))
+            .map(|(p, (b, t))| format!("{} {:.0}%", p.name, 100.0 * (1.0 - b / t.max(1e-9))))
+            .collect();
+        let all = 1.0 - busy.iter().sum::<f64>() / total.iter().sum::<f64>();
+        let s = sim.voyage_status();
+        eprintln!(
+            "seed {seed}: quiet {:.0}% ({}); {skeletons} skeletons; {} of {} crates",
+            all * 100.0,
+            quiet.join(", "),
+            s.crates_intact,
+            s.crates_total
+        );
+    }
 }

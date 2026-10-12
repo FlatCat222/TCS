@@ -565,7 +565,7 @@ impl Sim {
                     locker.stock = stock;
                 }
             } else if let Some(compass) = self.world.get_mut::<Compass>(e) {
-                compass.calibrate(&mut self.rng);
+                compass.calibrate(&self.voyage_config.compass, &mut self.rng);
                 tracing::info!("COMPASS calibrated");
             } else if let Some(boiler) = self.world.get_mut::<Boiler>(e) {
                 boiler.fix();
@@ -1340,7 +1340,7 @@ fn night(config: &VoyageConfig, skeletons: &SkeletonConfig, seed: u64) -> (Voyag
     let mut voyage = Voyage::new(config, &mut rng);
     voyage.skeleton_times =
         skeleton::schedule(skeletons, &config.phases, config.night_hours, &mut rng);
-    (voyage, Compass::new(&mut rng))
+    (voyage, Compass::new(&config.compass, &mut rng))
 }
 
 /// A player entity: a child of the ship, standing at `spawn` (ship space).

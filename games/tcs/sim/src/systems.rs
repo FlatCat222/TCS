@@ -27,18 +27,22 @@ pub struct CompassConfig {
     pub attention_degrees: f32,
     /// Seconds of holding interact to calibrate.
     pub calibrate_seconds: f32,
+    /// After calibrating (and at dusk) it holds true for a random time in
+    /// this range, seconds, before it starts to drift again.
+    pub hold_seconds: (f32, f32),
 }
 
 impl Default for CompassConfig {
     fn default() -> Self {
         Self {
             position: (0.0, 6.1, 14.0),
-            drift_degrees_per_minute: 2.0,
+            drift_degrees_per_minute: 1.2,
             max_error_degrees: 45.0,
             full_error_degrees: 30.0,
             course_floor: 0.85,
             attention_degrees: 10.0,
             calibrate_seconds: 3.0,
+            hold_seconds: (20.0, 30.0),
         }
     }
 }
@@ -50,17 +54,23 @@ pub struct Compass {
     pub error_degrees: f32,
     /// Which way it is drifting: +1 or -1.
     pub drift_sign: f32,
+    /// Seconds it still holds true before drifting (after calibrating).
+    pub hold: f32,
 }
 
 impl Compass {
-    pub fn new(rng: &mut SimRng) -> Self {
-        Self {
-            error_degrees: 0.0,
-            drift_sign: random_sign(rng),
-        }
+    /// True at dusk, holding for a while before it starts to drift.
+    pub fn new(config: &CompassConfig, rng: &mut SimRng) -> Self {
+        let mut compass = Self::default();
+        compass.calibrate(config, rng);
+        compass
     }
 
     pub fn step(&mut self, config: &CompassConfig, dt: f32) {
+        if self.hold > 0.0 {
+            self.hold -= dt;
+            return;
+        }
         let max = config.max_error_degrees.max(0.0);
         self.error_degrees = (self.error_degrees
             + self.drift_sign * config.drift_degrees_per_minute * dt / 60.0)
@@ -77,10 +87,13 @@ impl Compass {
         self.error_degrees.abs() >= config.attention_degrees
     }
 
-    /// Back on course; the next drift goes a random way.
-    pub fn calibrate(&mut self, rng: &mut SimRng) {
+    /// Back on course: it holds true for a while, then the next drift goes
+    /// a random way.
+    pub fn calibrate(&mut self, config: &CompassConfig, rng: &mut SimRng) {
         self.error_degrees = 0.0;
         self.drift_sign = random_sign(rng);
+        let (lo, hi) = config.hold_seconds;
+        self.hold = rng.range(lo, hi.max(lo));
     }
 }
 
@@ -296,16 +309,34 @@ mod tests {
     fn compass_drifts_and_costs_progress_until_calibrated() {
         let config = CompassConfig::default();
         let mut rng = SimRng::new(3);
-        let mut c = Compass::new(&mut rng);
+        let mut c = Compass::new(&config, &mut rng);
         assert_eq!(c.course_factor(&config), 1.0);
-        for _ in 0..60 * 60 * 5 {
-            c.step(&config, 1.0 / 60.0); // five minutes
+        // It holds true for a while at dusk.
+        let hold = c.hold;
+        assert!((config.hold_seconds.0..=config.hold_seconds.1).contains(&hold));
+        for _ in 0..(hold * 60.0) as usize {
+            c.step(&config, 1.0 / 60.0);
         }
-        assert!((c.error_degrees.abs() - 10.0).abs() < 0.01);
+        assert!(
+            c.error_degrees.abs() < 0.05,
+            "still true: {}",
+            c.error_degrees
+        );
+        // Then it drifts: ten minutes on, 12 degrees off at 1.2 a minute.
+        for _ in 0..60 * 60 * 10 {
+            c.step(&config, 1.0 / 60.0);
+        }
+        let expected = config.drift_degrees_per_minute * 10.0;
+        assert!(
+            (c.error_degrees.abs() - expected).abs() < 0.1,
+            "{}",
+            c.error_degrees
+        );
         assert!(c.needs_attention(&config));
         assert!(c.course_factor(&config) < 1.0);
-        c.calibrate(&mut rng);
+        c.calibrate(&config, &mut rng);
         assert_eq!(c.course_factor(&config), 1.0);
+        assert!(c.hold >= config.hold_seconds.0, "holds again");
         for _ in 0..60 * 60 * 60 {
             c.step(&config, 1.0 / 60.0); // an hour: capped
         }

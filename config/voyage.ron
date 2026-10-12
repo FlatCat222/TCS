@@ -28,14 +28,18 @@
     // the wheel (the spawn point) faces it (GDD 12).
     compass: (
         position: (0.0, 6.1, 14.0),
-        // Left alone for the whole voyage, the drift makes it about 1.5
-        // minutes late; calibrating every few minutes costs a few seconds.
-        drift_degrees_per_minute: 2.0,
+        // How fast the course drifts once it starts (D-081). Left alone all
+        // night it makes the voyage late; calibrating now and then costs
+        // only a few seconds.
+        drift_degrees_per_minute: 1.2,
         max_error_degrees: 45.0,
         full_error_degrees: 30.0,
         course_floor: 0.85,
         attention_degrees: 10.0,
         calibrate_seconds: 3.0,
+        // After calibrating (and at dusk) it holds true for a random time in
+        // this range before drifting again: the prompt goes away for a while.
+        hold_seconds: (20.0, 30.0),
     ),
     // The boiler (GDD 6.1): 2 or 3 problems per voyage.
     boiler: (

@@ -14,6 +14,9 @@
     // The COMPASS(TM) needle turns this many times the real error, so small
     // drifts show at low resolution.
     compass_needle_gain: 2.0,
+    // The COMPASS(TM) warning lamp: dark while the course is fine, blinking
+    // this many times a second once the drift needs attention.
+    compass_lamp_blink_hz: 2.0,
     // The clock and gauge faces glow (an emissive look ramp), so they read
     // in the dark until the ship gets its lights (the lighting pass).
     dial_ramp: "lantern",

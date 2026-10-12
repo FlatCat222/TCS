@@ -46,6 +46,10 @@ pub struct InstrumentsConfig {
     /// The COMPASS™ needle turns this many times the real heading error, so
     /// small drifts are visible at low resolution.
     pub compass_needle_gain: f32,
+    /// The COMPASS™'s warning lamp, on the dial's far corner: dark while
+    /// the course is fine, blinking this many times a second once the drift
+    /// needs attention (D-081).
+    pub compass_lamp_blink_hz: f32,
     /// The look ramp for the clock and gauge faces. A glowing (emissive)
     /// ramp reads in the dark before the ship has lights of its own.
     pub dial_ramp: String,
@@ -60,6 +64,7 @@ impl Default for InstrumentsConfig {
             gauge_size: 0.45,
             gauge_sweep_degrees: 270.0,
             compass_needle_gain: 2.0,
+            compass_lamp_blink_hz: 2.0,
             dial_ramp: "lantern".into(),
         }
     }
@@ -70,6 +75,10 @@ pub struct Instruments {
     hour_hand: Entity,
     minute_hand: Entity,
     compass_needle: Entity,
+    compass_lamp: Entity,
+    lamp_off: Handle<Mesh>,
+    lamp_on: Handle<Mesh>,
+    lamp_lit: bool,
     gauge_needle: Entity,
     /// Per crate (config order): the crate and its straps.
     crates: Vec<(Entity, Entity)>,
@@ -162,6 +171,15 @@ impl Instruments {
             dial,
             Transform::from_translation(DVec3::new(0.0, 0.04, 0.0)),
             Some(needle_mesh),
+        );
+        // The warning lamp: dark iron, or the glowing fire ramp when lit.
+        let lamp_off = scene.add_mesh(cuboid(Vec3::splat(0.08), ramp("iron")));
+        let lamp_on = scene.add_mesh(cuboid(Vec3::splat(0.08), ramp("fire")));
+        let compass_lamp = scene.add_part(
+            "compass lamp",
+            dial,
+            Transform::from_translation(DVec3::new(0.19, 0.06, -0.19)),
+            Some(lamp_off),
         );
 
         // The boiler: a valve wheel, and a gauge facing starboard with a red
@@ -274,6 +292,10 @@ impl Instruments {
             hour_hand,
             minute_hand,
             compass_needle,
+            compass_lamp,
+            lamp_off,
+            lamp_on,
+            lamp_lit: false,
             gauge_needle,
             crates,
             whole_crate,
@@ -308,6 +330,16 @@ impl Instruments {
         // Positive error: the needle swings to port of the forward mark.
         let error = (status.compass_error_degrees * self.config.compass_needle_gain).to_radians();
         turn(world, self.compass_needle, Quat::from_rotation_y(error));
+        // The lamp blinks while the drift needs attention.
+        let attention = sim.voyage_config().compass.attention_degrees;
+        let blink =
+            (sim.elapsed_seconds() * f64::from(self.config.compass_lamp_blink_hz)).fract() < 0.5;
+        let lit = status.compass_error_degrees.abs() >= attention && blink;
+        if lit != self.lamp_lit {
+            self.lamp_lit = lit;
+            let mesh = if lit { self.lamp_on } else { self.lamp_off };
+            world.insert(self.compass_lamp, MeshInstance { mesh });
+        }
         let sweep = self.config.gauge_sweep_degrees.to_radians();
         let angle = gauge_angle(status.boiler_pressure.clamp(0.0, 1.0), sweep);
         turn(
@@ -419,6 +451,9 @@ mod tests {
             for (_, b) in world.query::<&mut Boiler>().iter() {
                 b.fault = true;
                 b.pressure = 0.85;
+            }
+            for (_, c) in world.query::<&mut tcs_sim::systems::Compass>().iter() {
+                c.error_degrees = 15.0; // off course: the lamp is on
             }
             for (i, (_, c)) in world.query::<&mut Crate>().iter().enumerate() {
                 match i {
