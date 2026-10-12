@@ -77,7 +77,10 @@
         loose_below: 0.35,
         // A loose crate may shift when a roll turns at this tilt or more.
         shift_tilt_degrees: 3.0,
-        break_chance: 0.25,
+        // Each crate wears at its own rate: the sea's rate times a factor
+        // drawn from this range each night, so they go loose a few at a time.
+        wear_spread: (0.6, 1.4),
+        break_chance: 0.04,
         tighten_seconds: 2.0,
     ),
 )

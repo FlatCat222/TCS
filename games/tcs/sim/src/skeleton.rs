@@ -69,7 +69,7 @@ pub struct SkeletonConfig {
 impl Default for SkeletonConfig {
     fn default() -> Self {
         Self {
-            per_phase: vec![(1, 2), (2, 3), (3, 4), (1, 2)],
+            per_phase: vec![(2, 3), (3, 5), (5, 7), (2, 3)],
             max_aboard: 3,
             board_z: (-16.0, 6.0),
             hull_x: 5.25,
@@ -180,7 +180,8 @@ pub struct Surroundings<'a> {
 }
 
 /// When skeletons come (points in the night, progress 0 to 1, sorted): a
-/// count per phase from `config.per_phase`, at random points within it.
+/// count per phase from `config.per_phase`, spread through it (one at a
+/// random point in each even slot).
 pub fn schedule(
     config: &SkeletonConfig,
     phases: &[PhaseConfig],
@@ -192,8 +193,11 @@ pub fn schedule(
     for (phase, &(lo, hi)) in phases.iter().zip(&config.per_phase) {
         let end = (f64::from(phase.ends_after_hours) / f64::from(night_hours.max(0.1))).min(0.97);
         let count = lo + (rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32;
-        for _ in 0..count {
-            times.push(start + f64::from(rng.next_f32()) * (end - start).max(0.0));
+        // Even slots across the phase, each time somewhere in its slot: spread
+        // out, never bunched, still unpredictable.
+        let slot = (end - start).max(0.0) / f64::from(count.max(1));
+        for i in 0..count {
+            times.push(start + slot * (f64::from(i) + f64::from(rng.next_f32())));
         }
         start = end;
     }
@@ -534,9 +538,10 @@ mod tests {
             assert!((lo as usize..=hi as usize).contains(&a.len()));
             assert!(a.windows(2).all(|w| w[0] <= w[1]));
             assert!(a.iter().all(|&t| (0.0..0.97).contains(&t)));
-            // Dusk (the first 2 of 10 hours) gets its own one or two.
-            let dusk = a.iter().filter(|&&t| t < 0.2).count();
-            assert!((1..=2).contains(&dusk), "{dusk} at dusk");
+            // Dusk (the first 2 of 10 hours) gets its own share.
+            let dusk = a.iter().filter(|&&t| t < 0.2).count() as u32;
+            let (lo, hi) = config.per_phase[0];
+            assert!((lo..=hi).contains(&dusk), "{dusk} at dusk");
         }
     }
 }

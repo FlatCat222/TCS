@@ -4,7 +4,7 @@
 (
     // How many come in each phase of the night (voyage.ron's phases, in
     // order: dusk, early night, witching hours, before dawn), as a range.
-    per_phase: [(1, 2), (2, 3), (3, 4), (1, 2)],
+    per_phase: [(2, 3), (3, 5), (5, 7), (2, 3)],
     // At most this many at once; the next waits until one is gone.
     max_aboard: 3,
     // Where they climb: anywhere along the open main deck, either side.

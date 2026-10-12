@@ -231,6 +231,10 @@ pub struct CargoConfig {
     /// A loose crate may shift when a roll turns around at this tilt or
     /// more, degrees.
     pub shift_tilt_degrees: f32,
+    /// Each crate's lashing wears at its own rate: the sea's rate times a
+    /// factor drawn from this range for the night, so crates go loose one
+    /// or two at a time (D-081).
+    pub wear_spread: (f32, f32),
     /// Chance that a shift breaks the crate, 0 to 1.
     pub break_chance: f32,
     /// Seconds of holding interact to tighten a crate's lashing.
@@ -246,7 +250,8 @@ impl Default for CargoConfig {
             wear_per_minute: Vec::new(),
             loose_below: 0.35,
             shift_tilt_degrees: 3.0,
-            break_chance: 0.25,
+            wear_spread: (0.6, 1.4),
+            break_chance: 0.04,
             tighten_seconds: 2.0,
         }
     }
@@ -268,6 +273,8 @@ pub struct Crate {
     /// 1 tight, 0 fully loose.
     pub lashing: f32,
     pub intact: bool,
+    /// How fast its lashing wears, relative to the sea's rate.
+    pub wear_factor: f32,
 }
 
 impl Default for Crate {
@@ -275,17 +282,26 @@ impl Default for Crate {
         Self {
             lashing: 1.0,
             intact: true,
+            wear_factor: 1.0,
         }
     }
 }
 
 impl Crate {
+    /// Tight and whole, wearing at `wear_factor` times the sea's rate.
+    pub fn new(wear_factor: f32) -> Self {
+        Self {
+            wear_factor,
+            ..Self::default()
+        }
+    }
+
     pub fn is_loose(&self, config: &CargoConfig) -> bool {
         self.intact && self.lashing < config.loose_below
     }
 
     pub fn wear(&mut self, per_minute: f32, dt: f32) {
-        self.lashing = (self.lashing - per_minute * dt / 60.0).max(0.0);
+        self.lashing = (self.lashing - per_minute * self.wear_factor * dt / 60.0).max(0.0);
     }
 
     /// The ship lurched (a roll turned around steeply): a loose crate may

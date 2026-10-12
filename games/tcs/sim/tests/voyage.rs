@@ -678,7 +678,7 @@ fn pacing_report() {
     let dt = 1.0 / 30.0;
     for seed in 1..=5 {
         let mut sim = sim(seed);
-        let mut aboard_since: HashMap<u32, f64> = HashMap::new();
+        let mut aboard_since: HashMap<(u32, u32), f64> = HashMap::new();
         let (mut boiler_since, mut compass_since, mut crates_since) = (None, None, None);
         let phases = config.phases.len();
         let (mut busy, mut total) = (vec![0.0; phases], vec![0.0; phases]);
@@ -734,7 +734,7 @@ fn pacing_report() {
             let mut gone = Vec::new();
             for (e, sk) in world.query::<&Skeleton>().iter() {
                 if sk.aboard() {
-                    let t0 = *aboard_since.entry(e.index()).or_insert(t);
+                    let t0 = *aboard_since.entry((e.index(), e.generation())).or_insert(t);
                     if t - t0 >= SKELETON {
                         gone.push(e);
                     }

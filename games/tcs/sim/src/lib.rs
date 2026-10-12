@@ -222,7 +222,11 @@ impl Sim {
             number: 1,
             seed: rng.next_u64(),
         };
-        let (night_voyage, night_compass) = night(&config.voyage, &config.skeletons, delivery.seed);
+        let Night {
+            voyage: night_voyage,
+            compass: night_compass,
+            crate_wear,
+        } = night(&config.voyage, &config.skeletons, delivery.seed);
         world.insert(voyage, delivery);
         world.insert(voyage, night_voyage);
         let mut part = |name: String, position: (f32, f32, f32)| {
@@ -250,8 +254,8 @@ impl Sim {
                 stock: locker.stock,
             },
         );
-        for e in crates {
-            world.insert(e, Crate::default());
+        for (e, wear) in crates.into_iter().zip(crate_wear) {
+            world.insert(e, Crate::new(wear));
         }
 
         register_components(&mut world);
@@ -916,26 +920,35 @@ impl Sim {
         };
         let config = &self.voyage_config;
         let world = &self.world;
-        let mut compass_start = None;
+        let mut next = None;
         for (_, (voyage, delivery)) in world.query::<(&mut Voyage, &mut Delivery)>().iter() {
             if report.passed() {
                 delivery.number += 1;
                 delivery.seed = self.rng.next_u64();
             }
-            let (v, c) = night(config, &self.skeleton_config, delivery.seed);
-            *voyage = v;
-            compass_start = Some(c);
+            let n = night(config, &self.skeleton_config, delivery.seed);
+            *voyage = n.voyage.clone();
+            next = Some(n);
         }
+        let Some(next) = next else {
+            return;
+        };
         for (_, compass) in world.query::<&mut Compass>().iter() {
-            if let Some(c) = compass_start {
-                *compass = c;
-            }
+            *compass = next.compass;
         }
         for (_, boiler) in world.query::<&mut Boiler>().iter() {
             *boiler = Boiler::new(&config.boiler);
         }
-        for (_, c) in world.query::<&mut Crate>().iter() {
-            *c = Crate::default();
+        // In config order (the order the crates were spawned in).
+        let mut order: Vec<u32> = world
+            .query::<&Crate>()
+            .iter()
+            .map(|(e, _)| e.index())
+            .collect();
+        order.sort_unstable();
+        for (e, c) in world.query::<&mut Crate>().iter() {
+            let i = order.binary_search(&e.index()).unwrap_or(0);
+            *c = Crate::new(next.crate_wear.get(i).copied().unwrap_or(1.0));
         }
         // Skeletons still aboard stay behind in port.
         let skeletons: Vec<Entity> = world.query::<&Skeleton>().iter().map(|(e, _)| e).collect();
@@ -1332,15 +1345,35 @@ fn register_components(world: &mut World) {
     world.register_component::<Crate>();
 }
 
-/// A delivery's night from its seed: the voyage (the director's schedule
-/// for the boiler and the skeletons) and the COMPASS™ (which way it drifts). The same seed gives the same
-/// night (D-078).
-fn night(config: &VoyageConfig, skeletons: &SkeletonConfig, seed: u64) -> (Voyage, Compass) {
+/// A delivery's night, all drawn from its seed (the same seed gives the same
+/// night, D-078).
+struct Night {
+    /// The director's schedule for the boiler and the skeletons.
+    voyage: Voyage,
+    /// Which way the COMPASS™ drifts, and how long it holds at dusk.
+    compass: Compass,
+    /// How fast each crate's lashing wears, in config order (D-081).
+    crate_wear: Vec<f32>,
+}
+
+fn night(config: &VoyageConfig, skeletons: &SkeletonConfig, seed: u64) -> Night {
     let mut rng = SimRng::new(seed);
     let mut voyage = Voyage::new(config, &mut rng);
     voyage.skeleton_times =
         skeleton::schedule(skeletons, &config.phases, config.night_hours, &mut rng);
-    (voyage, Compass::new(&config.compass, &mut rng))
+    let compass = Compass::new(&config.compass, &mut rng);
+    let (lo, hi) = config.cargo.wear_spread;
+    let crate_wear = config
+        .cargo
+        .crates
+        .iter()
+        .map(|_| rng.range(lo, hi.max(lo)))
+        .collect();
+    Night {
+        voyage,
+        compass,
+        crate_wear,
+    }
 }
 
 /// A player entity: a child of the ship, standing at `spawn` (ship space).
