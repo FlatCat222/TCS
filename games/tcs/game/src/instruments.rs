@@ -648,6 +648,7 @@ mod tests {
             {
                 sk.phase = tcs_sim::skeleton::SkeletonPhase::Swinging;
                 sk.timer = 0.15;
+                sk.windup = 0.6;
                 sk.yaw = std::f32::consts::PI;
                 t.translation = DVec3::new(2.0, 2.0, 1.6);
             }

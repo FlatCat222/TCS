@@ -37,6 +37,24 @@ impl SimRng {
     pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.next_f32()
     }
+
+    /// A number in `[lo, hi]`, most often near `mode` (a triangular
+    /// distribution: likelier the closer to `mode`).
+    pub fn triangular(&mut self, lo: f32, mode: f32, hi: f32) -> f32 {
+        let (lo, hi) = (lo.min(hi), lo.max(hi));
+        let mode = mode.clamp(lo, hi);
+        let span = hi - lo;
+        if span <= 0.0 {
+            return lo;
+        }
+        let u = self.next_f32();
+        let split = (mode - lo) / span;
+        if u < split {
+            lo + (u * span * (mode - lo)).sqrt()
+        } else {
+            hi - ((1.0 - u) * span * (hi - mode)).sqrt()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -51,6 +69,23 @@ mod tests {
         let zs: Vec<u64> = (0..5).map(|_| c.next_u64()).collect();
         assert_eq!(xs, ys);
         assert_ne!(xs, zs);
+    }
+
+    #[test]
+    fn triangular_numbers_cluster_near_the_mode() {
+        let mut rng = SimRng::new(3);
+        let xs: Vec<f32> = (0..20_000).map(|_| rng.triangular(0.4, 0.6, 0.7)).collect();
+        assert!(xs.iter().all(|&x| (0.4..=0.7).contains(&x)));
+        let mean = xs.iter().sum::<f32>() / xs.len() as f32;
+        assert!((mean - (0.4 + 0.6 + 0.7) / 3.0).abs() < 0.005, "{mean}");
+        // Near the mode is far likelier than near the low end.
+        let near = |c: f32| xs.iter().filter(|&&x| (x - c).abs() < 0.025).count();
+        assert!(
+            near(0.6) > 3 * near(0.425),
+            "{} vs {}",
+            near(0.6),
+            near(0.425)
+        );
     }
 
     #[test]

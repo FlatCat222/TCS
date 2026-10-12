@@ -40,4 +40,6 @@
     hits_to_black_out: 3,
     heal_seconds: 25.0,
     blackout_seconds: 30.0,
+    // After coming to, skeletons leave you alone this long.
+    grace_seconds: 3.0,
 )

@@ -60,7 +60,9 @@ pub struct SkeletonConfig {
     pub attack_reach: f32,
     pub hit_reach: f32,
     pub hit_cone_degrees: f32,
-    pub windup_seconds: f32,
+    /// Each wind-up's length is random: (shortest, most likely, longest),
+    /// seconds, usually near the middle value.
+    pub windup_seconds: (f32, f32, f32),
     pub recover_seconds: f32,
 }
 
@@ -87,7 +89,7 @@ impl Default for SkeletonConfig {
             attack_reach: 1.6,
             hit_reach: 2.0,
             hit_cone_degrees: 60.0,
-            windup_seconds: 0.3,
+            windup_seconds: (0.4, 0.6, 0.7),
             recover_seconds: 0.8,
         }
     }
@@ -141,6 +143,8 @@ pub struct Skeleton {
     /// The player it is swinging at, and whether to go back to the cargo
     /// afterwards (or wander).
     pub swing_at: Option<Entity>,
+    /// This swing's wind-up, seconds.
+    pub windup: f32,
     pub back_to_cargo: bool,
 }
 
@@ -379,7 +383,9 @@ pub fn step(
     {
         sk.back_to_cargo = matches!(sk.phase, SkeletonPhase::Going | SkeletonPhase::Smashing);
         sk.phase = SkeletonPhase::Swinging;
-        sk.timer = config.windup_seconds;
+        let (lo, mode, hi) = config.windup_seconds;
+        sk.windup = rng.triangular(lo, mode, hi);
+        sk.timer = sk.windup;
         sk.swing_at = Some(player);
         sk.yaw = yaw_toward(flat(feet - *position));
         return None;

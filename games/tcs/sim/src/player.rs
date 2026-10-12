@@ -84,10 +84,12 @@ pub struct PlayerConfig {
     /// Stumbles go roughly downhill, give or take this many degrees.
     pub stumble_spread_degrees: f32,
     /// Health (D-079): skeleton hits before blacking out, seconds without
-    /// a hit to heal one, and seconds blacked out (lying where they fell).
+    /// a hit to heal one, seconds blacked out (lying where they fell), and
+    /// seconds after coming to when skeletons leave them alone.
     pub hits_to_black_out: u32,
     pub heal_seconds: f32,
     pub blackout_seconds: f32,
+    pub grace_seconds: f32,
 }
 
 impl Default for PlayerConfig {
@@ -114,6 +116,7 @@ impl Default for PlayerConfig {
             hits_to_black_out: 3,
             heal_seconds: 25.0,
             blackout_seconds: 30.0,
+            grace_seconds: 3.0,
         }
     }
 }

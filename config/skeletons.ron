@@ -37,10 +37,11 @@
     // Get closer than attack_reach (same deck) and they stop to swing at
     // you: a wind-up, then it lands if you are still within hit_reach and
     // in front (within hit_cone_degrees), then a pause before they get back
-    // to it. They don't chase.
+    // to it. They don't chase. Each wind-up's length is random: (shortest,
+    // most likely, longest), usually near the middle.
     attack_reach: 1.6,
     hit_reach: 2.0,
     hit_cone_degrees: 60.0,
-    windup_seconds: 0.3,
+    windup_seconds: (0.4, 0.6, 0.7),
     recover_seconds: 0.8,
 )

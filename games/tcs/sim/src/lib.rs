@@ -680,11 +680,11 @@ impl Sim {
                 intact: c.intact,
             });
         }
-        // Players skeletons can hit (not blacked out).
+        // Players skeletons can hit (awake, and past their grace).
         let mut hittable = std::mem::take(&mut self.hittable);
         hittable.clear();
         for (e, (t, health)) in world.query::<(&Transform, &Health)>().iter() {
-            if !health.blacked_out() {
+            if health.can_be_hit() {
                 hittable.push((e, t.translation.as_vec3()));
             }
         }
@@ -1078,6 +1078,7 @@ impl Sim {
                 phase: sk.phase,
                 walked: sk.walked,
                 timer: sk.timer,
+                windup: sk.windup,
             },
         ));
     }
@@ -1274,6 +1275,8 @@ pub struct SkeletonView {
     pub walked: f32,
     /// Seconds left in a timed phase.
     pub timer: f32,
+    /// The current swing's wind-up, seconds (its timer counts down from it).
+    pub windup: f32,
 }
 
 /// The whole sim state as plain data (`Sim::snapshot`): save files,

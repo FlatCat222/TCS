@@ -166,7 +166,7 @@ impl Skeletons {
         sim.skeletons(&mut self.views);
         let felled_seconds = sim.weapons_config().felled_seconds;
         let skeletons = sim.skeleton_config();
-        let swing = (skeletons.windup_seconds, skeletons.recover_seconds);
+        let recover_seconds = skeletons.recover_seconds;
         let world = scene.world_mut();
         // Free the figures of skeletons that are gone.
         for f in &mut self.figures {
@@ -203,7 +203,7 @@ impl Skeletons {
                 v,
                 &self.config,
                 felled_seconds,
-                swing,
+                recover_seconds,
                 world,
             );
         }
@@ -217,13 +217,13 @@ fn set(world: &mut World, e: Entity, f: impl FnOnce(&mut Transform)) {
 }
 
 /// Puts one figure where its skeleton is, in the pose for what it is doing.
-/// `swing_times`: the sim's wind-up and recovery times.
+/// `recover_seconds`: how long the sim takes to recover after a swing.
 fn pose(
     f: &Figure,
     v: &SkeletonView,
     c: &FiguresConfig,
     felled_seconds: f32,
-    swing_times: (f32, f32),
+    recover_seconds: f32,
     world: &mut World,
 ) {
     let tau = std::f32::consts::TAU;
@@ -270,7 +270,7 @@ fn pose(
         }
         SkeletonPhase::Swinging => {
             // Both arms drawn back over the head, slowly: a swing coming.
-            let p = 1.0 - (v.timer / swing_times.0.max(0.01)).clamp(0.0, 1.0);
+            let p = 1.0 - (v.timer / v.windup.max(0.01)).clamp(0.0, 1.0);
             let up = 1.2 + p * 2.0;
             arms = [up, up];
             legs = [0.25, -0.25];
@@ -278,7 +278,7 @@ fn pose(
         }
         SkeletonPhase::Recovering => {
             // The swing comes down fast, then the arms hang.
-            let p = 1.0 - (v.timer / swing_times.1.max(0.01)).clamp(0.0, 1.0);
+            let p = 1.0 - (v.timer / recover_seconds.max(0.01)).clamp(0.0, 1.0);
             let down = (1.0 - p * 4.0).max(0.0) * 3.2 + 0.4;
             arms = [down, down];
             legs = [0.25, -0.25];

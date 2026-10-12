@@ -607,7 +607,12 @@ fn three_hits_black_the_player_out_where_they_fell() {
     let h = sim.health(0).unwrap();
     assert!(h.blacked_out(), "{h:?}");
     assert_eq!(h.hits_taken, player_config.hits_to_black_out);
-    eprintln!("first hit after {:.2} s", first_hit.unwrap() as f64 / 60.0);
+    let first = first_hit.unwrap() as f64 / 60.0;
+    // The wind-up is random, 0.4 to 0.7 s.
+    assert!(
+        (0.38..=0.72).contains(&first),
+        "first hit after {first:.2} s"
+    );
     // Out cold: no more hits, and no moving (not even sliding).
     let p = sim.player(0).unwrap();
     let before = sim.world().get::<Transform>(p).unwrap().translation;
@@ -637,4 +642,21 @@ fn three_hits_black_the_player_out_where_they_fell() {
     let feet = sim.world().get::<Transform>(p).unwrap().translation;
     assert!((feet - before).length() < 1e-6, "where they fell: {feet}");
     assert_eq!(sim.health(0).unwrap().hits, 0);
+    // A moment's grace: standing right in front of the skeleton is safe at
+    // first, then it isn't.
+    let mut hit_after = None;
+    for i in 0..60 * 10 {
+        let feet = skeleton_feet(&sim);
+        stand(&mut sim, (feet.x, feet.y, feet.z + 1.0));
+        sim.tick(1.0 / 60.0);
+        if sim.health(0).unwrap().hits > 0 {
+            hit_after = Some(f64::from(i + 1) / 60.0);
+            break;
+        }
+    }
+    let hit_after = hit_after.expect("hit once the grace ran out");
+    assert!(
+        hit_after > f64::from(player_config.grace_seconds),
+        "hit {hit_after} s after coming to"
+    );
 }

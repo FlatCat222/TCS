@@ -21,6 +21,9 @@ pub struct Health {
     pub since_hit: f32,
     /// Seconds left blacked out (0 when awake).
     pub blackout: f32,
+    /// Seconds left of the grace after coming to, when skeletons leave the
+    /// player alone.
+    pub grace: f32,
     /// Hits taken in all, and times blacked out (the client reacts to
     /// changes).
     pub hits_taken: u32,
@@ -32,6 +35,12 @@ impl Health {
         self.blackout > 0.0
     }
 
+    /// Skeletons can hit the player now (awake, and past the grace after
+    /// coming to).
+    pub fn can_be_hit(&self) -> bool {
+        !self.blacked_out() && self.grace <= 0.0
+    }
+
     /// One more hit would black the player out.
     pub fn on_the_edge(&self, config: &PlayerConfig) -> bool {
         !self.blacked_out() && self.hits + 1 >= config.hits_to_black_out.max(1)
@@ -39,7 +48,7 @@ impl Health {
 
     /// A skeleton's hit. True if it blacks the player out.
     pub fn hit(&mut self, config: &PlayerConfig) -> bool {
-        if self.blacked_out() {
+        if !self.can_be_hit() {
             return false;
         }
         self.hits += 1;
@@ -61,10 +70,12 @@ impl Health {
                 self.blackout = 0.0;
                 self.hits = 0;
                 self.since_hit = 0.0;
+                self.grace = config.grace_seconds;
                 return true;
             }
             return false;
         }
+        self.grace = (self.grace - dt).max(0.0);
         self.since_hit += dt;
         if self.hits > 0 && self.since_hit >= config.heal_seconds {
             self.hits -= 1;
@@ -101,5 +112,11 @@ mod tests {
         }
         assert!(woke && !h.blacked_out());
         assert_eq!((h.hits, h.blackouts), (0, 1));
+        // A moment's grace after coming to.
+        assert!(!h.can_be_hit() && !h.hit(&config));
+        for _ in 0..((config.grace_seconds + 0.1) * 30.0) as usize {
+            h.step(&config, 1.0 / 30.0);
+        }
+        assert!(h.can_be_hit());
     }
 }
