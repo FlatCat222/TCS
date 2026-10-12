@@ -8,8 +8,9 @@
 //!   the forward mark as the course drifts (GDD 12).
 //! - **The boiler's pressure gauge** beside the valve: the needle climbs
 //!   toward the red mark during a problem (GDD 6.1).
-//! - **The crates** in the hold, with straps that come off when a lashing is
-//!   loose, and a collapsed shape when broken (GDD 6.5).
+//! - **The crates** in the hold, with two straps: one comes off as a lashing
+//!   wears (a warning), both once it is loose; a collapsed shape when broken
+//!   (GDD 6.5).
 //!
 //! Placement and sizes are in `config/instruments.ron`.
 
@@ -50,6 +51,9 @@ pub struct InstrumentsConfig {
     /// the course is fine, blinking this many times a second once the drift
     /// needs attention (D-081).
     pub compass_lamp_blink_hz: f32,
+    /// A crate shows one strap (a warning) once its lashing wears below
+    /// this (1 is tight), and none once it is loose (`voyage.ron`).
+    pub strap_half_below: f32,
     /// The look ramp for the clock and gauge faces. A glowing (emissive)
     /// ramp reads in the dark before the ship has lights of its own.
     pub dial_ramp: String,
@@ -65,6 +69,7 @@ impl Default for InstrumentsConfig {
             gauge_sweep_degrees: 270.0,
             compass_needle_gain: 2.0,
             compass_lamp_blink_hz: 2.0,
+            strap_half_below: 0.65,
             dial_ramp: "lantern".into(),
         }
     }
@@ -80,14 +85,14 @@ pub struct Instruments {
     lamp_on: Handle<Mesh>,
     lamp_lit: bool,
     gauge_needle: Entity,
-    /// Per crate (config order): the crate and its straps.
-    crates: Vec<(Entity, Entity)>,
+    /// Per crate (config order): the crate and its two straps.
+    crates: Vec<(Entity, [Entity; 2])>,
     whole_crate: Handle<Mesh>,
     broken_crate: Handle<Mesh>,
     /// Reused each tick.
     crate_states: Vec<(engine_ecs::Entity, Crate)>,
     /// The crate states last shown, to change only what changed.
-    shown: Vec<(bool, bool)>,
+    shown: Vec<(bool, u8)>,
 }
 
 impl Instruments {
@@ -259,17 +264,11 @@ impl Instruments {
             );
             scene.add_mesh(b.build().expect("one box"))
         };
-        let straps = {
-            let mut b = MeshBuilder::new();
-            for z in [-0.25, 0.25] {
-                b.add_box(
-                    Vec3::new(0.0, 0.0, z * size.z),
-                    Vec3::new(size.x + 0.04, size.y + 0.04, 0.08),
-                    ramp("canvas"),
-                );
-            }
-            scene.add_mesh(b.build().expect("two boxes"))
-        };
+        // Two straps, each its own part: one comes off first as a warning.
+        let strap = scene.add_mesh(cuboid(
+            Vec3::new(size.x + 0.04, size.y + 0.04, 0.08),
+            ramp("canvas"),
+        ));
         let crates = voyage
             .cargo
             .crates
@@ -281,13 +280,16 @@ impl Instruments {
                     at((x, y + size.y * 0.5, z)),
                     Some(whole_crate),
                 );
-                let s = scene.add_part("straps", c, Transform::IDENTITY, Some(straps));
+                let strap_at = |z: f32| {
+                    Transform::from_translation(DVec3::new(0.0, 0.0, f64::from(z * size.z)))
+                };
+                let s = [-0.25, 0.25].map(|z| scene.add_part("strap", c, strap_at(z), Some(strap)));
                 (c, s)
             })
             .collect::<Vec<_>>();
 
         Self {
-            shown: vec![(true, true); crates.len()],
+            shown: vec![(true, 2); crates.len()],
             config,
             hour_hand,
             minute_hand,
@@ -350,11 +352,13 @@ impl Instruments {
 
         sim.crate_states(&mut self.crate_states);
         let loose_below = sim.voyage_config().cargo.loose_below;
+        let half_below = self.config.strap_half_below;
         for (i, (_, c)) in self.crate_states.iter().enumerate() {
             let Some(&(entity, straps)) = self.crates.get(i) else {
                 break;
             };
-            let now = (c.intact, c.intact && c.lashing >= loose_below);
+            let on = straps_on(c, loose_below, half_below);
+            let now = (c.intact, on);
             if self.shown[i] == now {
                 continue;
             }
@@ -365,12 +369,27 @@ impl Instruments {
                 self.broken_crate
             };
             world.insert(entity, MeshInstance { mesh });
-            if now.1 {
-                world.remove::<Hidden>(straps);
-            } else {
-                world.insert(straps, Hidden);
+            for (k, &strap) in straps.iter().enumerate() {
+                if (k as u8) < now.1 {
+                    world.remove::<Hidden>(strap);
+                } else {
+                    world.insert(strap, Hidden);
+                }
             }
         }
+    }
+}
+
+/// How many of a crate's two straps are on: both while tight, one as a
+/// warning once the lashing has worn below `half_below`, none once it is
+/// loose (below `loose_below`) or broken.
+fn straps_on(c: &Crate, loose_below: f32, half_below: f32) -> u8 {
+    if !c.intact || c.lashing < loose_below {
+        0
+    } else if c.lashing < half_below {
+        1
+    } else {
+        2
     }
 }
 
@@ -395,6 +414,26 @@ mod tests {
 
     use super::*;
     use crate::look_test::LookTestConfig;
+
+    #[test]
+    fn one_strap_comes_off_before_the_crate_is_loose() {
+        let config: InstrumentsConfig = load("instruments.ron");
+        let voyage: VoyageConfig = load("voyage.ron");
+        let (loose, half) = (voyage.cargo.loose_below, config.strap_half_below);
+        assert!(half > loose && half < 1.0);
+        let at = |lashing| Crate {
+            lashing,
+            ..Crate::default()
+        };
+        assert_eq!(straps_on(&at(1.0), loose, half), 2);
+        assert_eq!(straps_on(&at(half - 0.01), loose, half), 1);
+        assert_eq!(straps_on(&at(loose - 0.01), loose, half), 0);
+        let broken = Crate {
+            intact: false,
+            ..Crate::default()
+        };
+        assert_eq!(straps_on(&broken, loose, half), 0);
+    }
 
     fn config_dir() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config")
@@ -459,6 +498,7 @@ mod tests {
                 match i {
                     0 => c.intact = false,
                     1 => c.lashing = 0.1,
+                    4 => c.lashing = 0.5, // one strap off
                     _ => {}
                 }
             }

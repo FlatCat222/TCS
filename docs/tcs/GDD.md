@@ -367,7 +367,7 @@ Delivering at least the required number of intact packages lets the player move 
 
 **Lashings:** cargo in the hold is strapped down. The ship's motion slowly loosens the straps, faster in rough seas. A loose crate can shift as the ship rolls and break what is inside. Re-tightening the lashings is a chore (section 5.4).
 
-Each crate's lashing wears at its own pace (0.8), so crates go loose a few at a time through the night rather than all at once. A loose crate gives the player some time before it breaks, but not forever.
+Each crate's lashing wears at its own pace (0.8), so crates go loose a few at a time through the night rather than all at once. Each crate has two straps: one comes off as the lashing wears (a warning), the second when it is loose. A loose crate gives the player some time before it breaks, but not forever.
 ---
 
 ### 6.6 Ship Layout and Movement
@@ -888,7 +888,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
 
-**Status (2026-10-12):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Pacing is tuned to an interim 40% quiet (section 5.4). Not yet: the camera, Jerry, storms beyond sea-state motion, and the intro and arrival videos.
+**Status (2026-10-12):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Pacing is tuned to an interim 40% quiet (section 5.4), and milestone 2 is closed (Wayne played it: the skeleton count is right for now). Not yet: the camera, Jerry, storms beyond sea-state motion, and the intro and arrival videos.
 
 ### 22.4 Milestones After the Greybox
 
@@ -896,10 +896,10 @@ Once the feel questions are answered, the first full voyage adds the original pr
 2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition.
 3. **VHS camera feed.**
 4. **Jerry encounter:** glow in the fog, lights-off response.
-5. **Lighting pass:** per-light lighting and consistent creature lighting.
+5. **Lighting pass:** per-light lighting and consistent creature lighting, and the dripping water on climbing skeletons (0.8).
 6. **Audio pass.**
-7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), retry on failure, intro and arrival videos, and a Steam-ready build.
-8. **Sky and weather extras** (with the weather work): fog that varies on its own (section 10), blocky clouds (section 18.1), and occasional meteor showers on clear nights (section 18.1). Hatch covers (section 6.6) also come in a later milestone.
+7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), including tougher skeletons and other enemy types (0.8), retry on failure, intro and arrival videos, and a Steam-ready build.
+8. **Sky and weather extras** (with the weather work): real storms, seen on the horizon before they arrive (the "one storm" of 22.3, 0.8); fog that varies on its own (section 10), blocky clouds (section 18.1), and occasional meteor showers on clear nights (section 18.1). Hatch covers (section 6.6) also come in a later milestone.
 
 ---
 
