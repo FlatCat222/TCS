@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo, and you can shoot them with a flintlock or a musket. Get too close and they swing at you: three hits and you black out.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo, and you can shoot them with a flintlock or a musket. Get too close and they swing at you: three hits and you black out. The night is paced for now at about 40% quiet; next are the VHS camera and Jerry.
 
 ---
 
@@ -134,16 +134,18 @@ cargo build -p tcs-game --release --no-default-features   # shipping build: no d
 cargo run -p testbed                     # the engine testbed (no TCS code)
 ```
 
-**What you can do now:** sail one night on the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person, from 8 PM to dawn (about 16 minutes). You start at the wheel on the bridge.
+**What you can do now:** sail one night on the greybox ship (three decks, ladders, bridge, boiler room, cargo hold) in first person, from 8 PM to dawn (about 16 minutes). You start at the wheel on the bridge, hands free.
 
 - **Keep the time:** a clock on the bridge's back wall shows the hour, and the ship's bell rings every in-game hour.
-- **Keep on course:** the COMPASS™ in front of the wheel drifts; when its needle swings off the forward mark, calibrate it.
+- **Keep on course:** the COMPASS™ in front of the wheel drifts; when its needle swings off the forward mark and the lamp on its dial starts blinking, calibrate it. It then holds true for a little while.
 - **Keep the steam:** two or three times a night the boiler acts up. You hear a warning hiss anywhere on the ship, louder as the pressure climbs; turn the valve in the boiler room before the gauge reaches the red mark, or the safety valve vents and the ship crawls.
-- **Keep the cargo:** rough seas loosen the crates' lashings in the hold (the straps come off), and a loose crate can break as the ship rolls. You need 6 of the 8 crates intact.
-- **Working on things:** hold **E** while facing one. The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
+- **Keep the cargo:** the sea loosens the crates' lashings in the hold, a few at a time and faster in rough seas (the straps come off), and a loose crate can break as the ship rolls. You need 6 of the 8 crates intact.
+- **Working on things:** hold **E** while facing one, with your hands free (put your weapon away with **F**). The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
+- **Skeletons:** they climb the hull, wander the main deck, then go down to the hold and smash crates. Shoot them with the flintlock (about 25 m, quick) or the musket (about 60 m, slow to reload). Reloading takes shot from your pouch; refill it at the ammunition chest on the bridge.
+- **Getting hit:** a skeleton that gets close winds up a swing (you hear it rattle: step back). Hits flash the screen red; a thin red border means one more will black you out. Then the night goes on without you for 30 seconds (counted down on screen), and you come to where you fell, with a few seconds before they notice you again.
 - **Arriving:** mistakes slow the ship, and the clock slows with it, so dawn always comes on arrival; the night just lasts longer.
 
-You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. Skeletons climb the hull during the night, wander the main deck, then go down to the hold and smash crates; shoot them with the flintlock (short range, quick) or the musket (long range, slow to reload). Reloading takes shot from your pouch; refill it at the ammunition locker on the bridge. A skeleton that gets close winds up a swing (you hear it rattle: step back). Hits flash the screen red; a thin red border means one more will black you out, and then the night goes on without you for 30 seconds (counted down on screen) and you come to where you fell. Skeletons give you a few seconds after you come to. At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
+You also hear waves against the hull (more often and louder in rougher seas), timbers creaking as the ship rolls, and your footsteps (placeholder sounds, credited in `assets/sounds/CREDITS.md`). The inspector's Game window (F1) shows the clock, the voyage's progress, and every system. At dawn the ship arrives and the delivery report shows how many crates arrived intact against how many were needed; press E to sail again (the next delivery if you passed, the same one if you failed).
 
 | Key | Action |
 |---|---|

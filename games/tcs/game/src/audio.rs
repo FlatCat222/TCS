@@ -854,7 +854,7 @@ mod tests {
         let mut now = calm_deck();
         now.sea_state = "none";
         a.tick(&now, 0.1);
-        // One comes up out of the sea and climbs for 8 s: a splash, then
+        // One comes up out of the sea and climbs for 8 s (in this test): a splash, then
         // drips every 1.3 s (the first right away).
         now.voyage.skeletons_spawned = 1;
         now.voyage.skeletons_climbing = 1;

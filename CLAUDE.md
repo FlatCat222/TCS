@@ -77,7 +77,7 @@ In the game, **E** (held) works on what the player faces (calibrate, fix, tighte
 
 GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
 
-Look: `cargo run -p engine-render-api --example look_preview -- out.bmp` renders the palette, ramps, and fog bands without a GPU.  Seeing the game without a window: `TCS_VIEWS_DIR=<folder> cargo test -p tcs-game render_views -- --ignored` renders the bridge, boiler, and hold to BMP files on the software renderer. Golden images: `UPDATE_GOLDEN=1 cargo test -p engine-render-wgpu` rewrites them after an intended visual change (look at the result before committing).
+Look: `cargo run -p engine-render-api --example look_preview -- out.bmp` renders the palette, ramps, and fog bands without a GPU.  Seeing the game without a window: `TCS_VIEWS_DIR=<folder> cargo test -p tcs-game render_views -- --ignored` renders the bridge, boiler, hold, deck, hull (a skeleton climbing), an over-the-shoulder shot with the flintlock, a felled skeleton, a swing with the hit border, the blackout card, and the delivery report to BMP files on the software renderer. Pacing: `cargo test -p tcs-sim --test voyage pacing -- --ignored --nocapture` plays nights with a stand-in crew and prints quiet time per phase (D-081). Golden images: `UPDATE_GOLDEN=1 cargo test -p engine-render-wgpu` rewrites them after an intended visual change (look at the result before committing).
 
 Logs and crash logs: `%LOCALAPPDATA%\TCS\` on Windows (see DECISIONS.md D-020).
 

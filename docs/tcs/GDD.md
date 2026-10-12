@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems are playable on the greybox)  
-> **Version:** 0.7  
+> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, and the weapons are playable on the greybox)  
+> **Version:** 0.8  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -20,6 +20,7 @@
 | 0.5 | Fog is its own weather condition, independent of storms: a calm night can be foggy and a rough one clear. Added meteor showers: an occasional sky event on clear nights. The greybox confirmed the walking pace (bridge to boiler room is about 16 seconds at a walk). Noted hatch covers for later, so dropping through a hatch is not a free shortcut. |
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
 | 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: the clock follows the ship, so dawn always comes on arrival; mistakes slow the ship and the clock, making the night longer in real time (about a minute). Interaction prompts ("HOLD E TO ..."), naming the button on the device in use, with a progress bar. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
+| 0.8 | Decisions from playing milestones 1 and 2 (D-078 to D-081). The delivery report on arrival, then sailing again: the next delivery, or the same night again after a failure. The first skeleton goes for the cargo, swings at anyone who gets close (a wind-up of 0.4 to 0.7 s), and never chases. Health with no number: three hits black the player out where they fall for a counted-down 30 seconds, then a few seconds' grace. Both weapons, a pouch refilled at a locker on the bridge, and holstering (work needs free hands). The COMPASS™ holds true for a while after calibrating and has a warning lamp. Each crate's lashing wears at its own pace. Pacing: an interim 40% quiet with skeletons alone. Melee weapons and more enemy types noted as future ideas. |
 
 ---
 
@@ -159,6 +160,8 @@ The player is not an elite soldier, pirate, or supernatural hunter.
 
 They are essentially a worker who has been given an unusually dangerous job.
 
+**Health** (0.8): there is no health number. A skeleton's hit flashes a red border around the screen; a thin red border stays while one more hit would black the player out. The third hit blacks them out where they fall: the screen goes dark with a countdown ("30 S") while the night goes on without them, and the skeletons have the ship to themselves. They come to where they fell, and the skeletons leave them alone for a few seconds. A hit heals after a while without another.
+
 ---
 
 ## 5. Core Gameplay Loop
@@ -222,6 +225,8 @@ Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread ove
 ### 5.4 Pacing: Something Is Always Happening
 
 The enemies are the heart of the night. **Threats (skeletons, Jerry, storms, and the creatures still to come) should keep the player busy for most of the voyage**, with only about **10% of the night quiet** (tunable: as little as 5% if 10% feels slow in testing). The game should never feel like it is handing out busywork to fill the time.
+
+**For now** (0.8): with skeletons as the only threat, the target is about **40% quiet**; Jerry, storms, and the camera will fill most of the rest, and then the target moves toward 10%. Skeletons arrive spread through each phase (the most in the witching hours), never bunched.
 
 **A director, not a script.** The night has phases that set how much happens:
 
@@ -362,6 +367,7 @@ Delivering at least the required number of intact packages lets the player move 
 
 **Lashings:** cargo in the hold is strapped down. The ship's motion slowly loosens the straps, faster in rough seas. A loose crate can shift as the ship rolls and break what is inside. Re-tightening the lashings is a chore (section 5.4).
 
+Each crate's lashing wears at its own pace (0.8), so crates go loose a few at a time through the night rather than all at once. A loose crate gives the player some time before it breaks, but not forever.
 ---
 
 ### 6.6 Ship Layout and Movement
@@ -429,6 +435,13 @@ Ammunition should not be infinite or meaningless.
 
 Aiming is affected by ship motion (see section 6.7).
 
+### As Built (0.8)
+
+- **The flintlock** reaches about 25 m and is quick to bring up and reload; **the musket** reaches about 60 m, is accurate, and is slow. One hit fells a skeleton (future, tougher enemies are what the musket's power is for; see section 24).
+- **Ammunition:** each weapon holds one loaded shot; reloading takes a shot from a small pouch (6). A locker on the bridge refills the pouch from a limited stock for the night (18): restocking is a trip, and a decision.
+- **Hands:** the night starts with the weapon put away. Working on things (calibrating, fixing, tightening, taking shot) needs free hands; the weapon is drawn and put away by a button.
+- **Aim** drifts with the deck and the hands, shown by the gun and a small crosshair, and scaled by the comfort setting (section 19).
+
 ---
 
 # 8. Skeletons
@@ -461,6 +474,10 @@ A skeleton might:
 - Interfere with ship operations.
 
 The player should not always know whether a newly encountered skeleton is going to be a serious problem.
+
+### The First Skeleton (0.8)
+
+It climbs the hull out of the sea (slowly: there is time to catch it at the rail), steps aboard dripping, and dawdles about the main deck, wandering, standing about, sometimes going the wrong way. Then it goes below to the hold and smashes crates one at a time. It doesn't chase the player: it is after the cargo. But anyone who gets close gets swung at: both arms drawn back over its head for a moment (0.4 to 0.7 s, usually about 0.6), with a rattle, then the swing. Stepping back in time dodges it.
 
 ### Tone
 
@@ -593,6 +610,8 @@ Older versions may drift over time, requiring the latest version.
 This is intentionally absurd and is not treated as an important mystery.
 
 **Calibration is a chore** (section 5.4). The autopilot steers by the COMPASS™, and the COMPASS™ drifts, so the ship slowly wanders off course. Calibrating it on the bridge puts the ship back on course. Leaving it too long makes the voyage late (section 5.3). As the ship ages over the deliveries, the COMPASS™ drifts faster.
+
+After calibrating, it holds true for a while (20 to 30 seconds) before drifting again, so the player can see the fix took. A warning lamp on the COMPASS™ blinks once the drift has become a problem (0.8).
 
 ---
 
@@ -787,6 +806,8 @@ All player-facing UI (gauges, the boiler dial, camera monitors, prompts) uses th
 
 **Interaction prompts:** when the player faces something they can work on, the bottom of the screen reads "HOLD E TO CALIBRATE THE COMPASS" (or "TURN THE VALVE", "TIGHTEN THE LASHINGS"). The button named is whatever interact is bound to, on the device the player used last: E on a keyboard by default, X on an Xbox pad, □ on a PlayStation pad. While they hold it, a small progress bar fills under the prompt, and a working sound repeats (a click, a ratchet, a creak). Text uses an uppercase pixel font.
 
+**Weapon and health** (0.8): with a weapon out, a small readout in the corner shows it and its state ("FLINTLOCK - LOADED") and the shots in the pouch; facing a job with a weapon out, the prompt asks the player to put it away ("PRESS F TO FREE YOUR HANDS"). Health shows only as a red border (section 4), and blacking out as a dark card with a countdown. The delivery report on arrival is a dark card too (until the arrival video exists).
+
 ---
 
 # 19. Comfort and Accessibility
@@ -867,7 +888,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
 
-**Status (2026-10-10):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Not yet: tuned pacing, the camera, storms beyond sea-state motion, and the intro and arrival videos.
+**Status (2026-10-12):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Pacing is tuned to an interim 40% quiet (section 5.4). Not yet: the camera, Jerry, storms beyond sea-state motion, and the intro and arrival videos.
 
 ### 22.4 Milestones After the Greybox
 

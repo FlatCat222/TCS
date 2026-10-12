@@ -10,7 +10,8 @@
 //! Current contents: the sim clock, the sea (current sea state and its
 //! waves), the ship with its motion and layout, the player, and the voyage:
 //! the night clock and progress, the director, and the ship's systems (the
-//! COMPASS™, the boiler, the cargo) that players work on (D-076).
+//! COMPASS™, the boiler, the cargo) that players work on (D-076); the
+//! skeletons, the players' weapons, and their health (D-079 to D-081).
 
 pub mod health;
 pub mod interact;

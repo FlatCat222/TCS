@@ -1,7 +1,7 @@
 //! Showing the player's health without a number (D-079): a red border that
 //! flashes on each hit, a thin one that stays while one more hit would
 //! black the player out, and while blacked out, a dark card ("YOU BLACKED
-//! OUT") until they wake on the bridge.
+//! OUT", over a countdown) until they come to where they fell.
 //!
 //! Wording, colors, and sizes are in `config/ui.ron`.
 
