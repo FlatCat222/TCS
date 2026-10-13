@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
 > **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, and the weapons are playable on the greybox)  
-> **Version:** 0.8  
+> **Version:** 0.9  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -21,6 +21,7 @@
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
 | 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: the clock follows the ship, so dawn always comes on arrival; mistakes slow the ship and the clock, making the night longer in real time (about a minute). Interaction prompts ("HOLD E TO ..."), naming the button on the device in use, with a progress bar. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
 | 0.8 | Decisions from playing milestones 1 and 2 (D-078 to D-081). The delivery report on arrival, then sailing again: the next delivery, or the same night again after a failure. The first skeleton goes for the cargo, swings at anyone who gets close (a wind-up of 0.4 to 0.7 s), and never chases. Health with no number: three hits black the player out where they fall for a counted-down 30 seconds, then a few seconds' grace. Both weapons, a pouch refilled at a locker on the bridge, and holstering (work needs free hands). The COMPASS™ holds true for a while after calibrating and has a warning lamp. Each crate's lashing wears at its own pace. Pacing: an interim 40% quiet with skeletons alone. Melee weapons and more enemy types noted as future ideas. |
+| 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 3 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. |
 
 ---
 
@@ -297,24 +298,45 @@ Potential situations:
 
 The ship has cameras despite its otherwise old-fashioned appearance.
 
-Cameras provide information about areas the player is not currently occupying.
+Cameras provide information about areas the player is not currently occupying. They give the player a better picture of what is going on across the ship, so they can choose where to go (and skip the trips they don't need). They support strategy rather than copying FNAF's camera system.
 
-Potential camera locations:
+#### The Camera Station (0.9)
 
-- Bow
-- Stern
-- Port side
-- Starboard side
-- Cargo hold
-- Boiler room
-- Engine room
-- Other important ship areas
+- **Where:** a station on the **electrical deck** (deck 2 of the final ship: electrical equipment, ammunition, and the cameras; section 6.6). On the placeholder ship it is the cabin under the quarterdeck.
+- **Powering up:** the player switches the system on at the station. It takes about **3 seconds** to boot, then the view goes **fullscreen** to the feed.
+- **Flipping:** the player flips between cameras. Each flip starts in heavy static that clears to the normal amount over about **2 seconds**.
+- **Leaving:** stepping away from the feed powers the system down. Checking the cameras again costs another boot.
+- **The player can't see their own room while watching.** A skeleton can walk in on them; a hit throws the player out of the feed (and powers it down).
 
-Cameras should support strategy rather than simply copying FNAF's camera system.
+#### Power
+
+- The cameras run on a **battery charged by the boiler** over time. A full battery gives about **3 minutes** of viewing.
+- As the battery runs low, **more and more static** creeps in, until the system shuts off.
+- After running flat, it won't boot again until the battery is back to about **25 to 30%**.
+- How fast it recharges is tuned by feel. A boiler in trouble charges it slowly or not at all, so an ignored boiler costs the cameras as well as speed.
+
+#### The Cameras
+
+| Camera | Where | Movement |
+|---|---|---|
+| Deck | At the bow, looking aft along the main deck | Auto-pans between the port and starboard rails |
+| Cargo hold | In the hold, over the crates | Auto-pans |
+| Boiler room | In the boiler room | Auto-pans |
+| Mast | High on the mast, looking down on the deck (top-down, still a 3D view) | Fixed |
+
+**Auto-panning** works like a fan turning: about **3 seconds** to sweep from one side to the other, then a pause of about **1.5 to 2 seconds** at each end (a baseline, tuned by feel). The player doesn't control it, on purpose: a skeleton can come over the rail while the camera is looking the other way. Missing something because the camera was turned away is the price of a cheap camera, not an unfair degradation.
+
+The engine room and the hull sides are not covered for now; the set may change with the final ship.
+
+#### Damage and Repair
+
+The **electrical system** can be damaged: by a skeleton smashing the electrics, by trouble at the boiler, and later by storms (section 10). Damaged electrics stop the cameras until they are repaired at the electrical equipment, with the usual "HOLD E TO ..." and free hands (section 18.4).
+
+**Later:** a **wrench** the player equips for electrical repairs (and perhaps for tightening cargo lashings). Not built yet.
 
 #### VHS-Style Feeds
 
-Camera feeds look like **old video recordings**: low resolution, a lower frame rate, static, tracking lines, and color bleed.
+Camera feeds look like **old video recordings**: a lower frame rate, static, tracking lines, and color bleed, all in the game's palette and pixel size.
 
 This is both a style choice and a gameplay mechanic. Because detail is hard to make out, the player has to decide whether a shape is a skeleton or just a barrel.
 
@@ -324,7 +346,7 @@ Possible gameplay hooks:
 - A feed can cut out if a skeleton damages the camera.
 - As the ship ages over the deliveries, feeds degrade and drop out more often.
 
-**Fairness rule:** degraded feeds cost the player *detail*, never *information*. A threat's silhouette and motion should always remain readable.
+**Fairness rule:** degraded feeds cost the player *detail*, never *information*. A threat's silhouette and motion should always remain readable, through the static after a flip and the static of a low battery alike. (The last few seconds before the battery dies are the exception: the player sees that coming.)
 
 ---
 
@@ -374,7 +396,16 @@ Each crate's lashing wears at its own pace (0.8), so crates go loose a few at a 
 
 The ship is a single, continuous 3D space with real decks. Floors are actual floors; there is no fading or teleporting between levels.
 
-**Target layout:** about **3 decks**, connected by ladders and/or stairs. The exact layout is still to be decided.
+**Target layout** (0.9): **3 full decks** plus the quarterdeck, connected by ladders and/or stairs:
+
+| Deck | What is there |
+|---|---|
+| Quarterdeck | The helm and the COMPASS™ |
+| 3 | The main deck (open; contents to be decided) |
+| 2 | The electrical deck: electrical equipment, ammunition, and the camera station |
+| 1 | The boiler, the cargo hold, and the rest of the ship's machinery |
+
+The greybox ship is a placeholder with 2 decks plus the quarterdeck; its camera station is the cabin under the quarterdeck. The exact layout is still to be decided.
 
 **Travel time is a strategic cost.** Walking between the bridge, the boiler room, and the cargo hold takes real time, so every trip away from a station is a decision ("Do I have time to run down there?").
 
@@ -931,9 +962,9 @@ Once the feel questions are answered, the first full voyage adds the original pr
 These are intentionally undecided and should be resolved during development.
 
 **Ship and movement**
-- Exact ship layout (target: about 3 decks)
+- Exact ship layout (target: 3 full decks plus the quarterdeck)
 - Hatch covers: how opening and closing them works (section 6.6)
-- Exact number and placement of cameras
+- Cameras for the hull sides or the engine room, and the final camera set on the final ship
 
 **Systems**
 - Exact cargo system
@@ -975,6 +1006,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved in 0.5:** walking, running, and climbing speeds (confirmed by feel in the greybox); fog is a weather condition of its own, independent of storms; occasional meteor showers on clear nights; the engine is ready for co-op if it is ever added (the simulation state can be saved and restored, and players can join and leave).
 
 **Resolved in 0.6:** the Phase 1 greybox feel test: the palette and dither look intentional, walking and running on the tilting ship feel good, stumbles read as the character stumbling (not accidental physics), and shimmer on moving edges is not a problem; the sea never shows inside the ship; clouds will be blocky, with more depth in the middle.
+
+**Resolved in 0.9:** how the cameras work (a station on the electrical deck, a battery charged by the boiler, a boot delay, fullscreen feeds that auto-pan, static on flipping and on a low battery, electrical damage repaired by hand) and the final ship's decks (3 full decks plus the quarterdeck).
 
 **Resolved in 0.7:** how the night clock works (dusk to dawn, read on the bridge, a bell each hour; arrival by progress, so only mistakes make a voyage late), how often the boiler acts up (2 or 3 times per voyage), and the pacing (threats are the heart of the night, about 10% of it quiet; chores add pressure, never busywork).
 

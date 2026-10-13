@@ -574,3 +574,16 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - **The skeleton count is right for now**, a little low, which is fine: Jerry and later threats will fill more of the night. **Milestone 2 (the skeleton and weapons) is closed** with the pacing of D-081. Next: milestone 3, the VHS camera feed.
 - **Gaps from the roadmap:** real storms (visible on the horizon, then arriving; GDD 22.3's "one storm") go in **milestone 8** with the weather work; the dripping-water particles on climbing skeletons (handoff M3) come with the **lighting pass (milestone 5)**, when visual effects get attention (the drips are sound only for now); **tougher skeletons** (and other enemy types) belong to **milestone 7**'s "more enemies" scaling. Melee weapons stay an open question (GDD 24).
 - **Half-strapped crates:** a crate's two straps came off together, with no warning before it was loose. Now one strap comes off once the lashing wears below 0.65 (`strap_half_below` in `instruments.ron`), the other when it is loose (below 0.35). Presentation only; tested (`straps_on`). The hold is very dark until the lighting pass, so the straps are hard to read for now; a sound when a strap slips would be a stronger warning (not built; Wayne's call).
+
+### D-083: The camera system, designed (milestone 3) (2026-10-12)
+**Decisions (Wayne):** written into GDD 0.9 (sections 6.3 and 6.6).
+- **The station** is on the electrical deck (deck 2 of the final ship, with the electrics and ammunition); on the placeholder ship, the cabin under the quarterdeck. The final ship has 3 full decks plus the quarterdeck.
+- **Power:** switching on boots for about 3 s, then the view goes fullscreen. A battery charged by the boiler gives about 3 minutes of viewing; static grows as it runs low, then it shuts off and won't boot again below about 25 to 30%. Recharge rate tuned by feel. Stepping away powers it down (another boot to look again).
+- **Flipping** starts in heavy static that clears to normal over about 2 s.
+- **Cameras:** deck (at the bow, looking aft along the main deck), cargo hold, boiler room, and the mast (top-down, still 3D). They **auto-pan** like a fan: about 3 s per sweep and 1.5 to 2 s at each end, not player-controlled, so a skeleton can climb on while the camera looks away.
+- **Damage:** skeletons and storms can damage the electrical system; it is repaired by hand ("HOLD E TO ...", free hands). A wrench to equip for electrical repairs (and perhaps lashings) comes later; not built now.
+**Assumptions (mine, to confirm or change):**
+- **The mast camera is fixed** looking straight down (it already sees the whole deck); the other three auto-pan.
+- **"Trouble at the boiler"** damaging the electrics: read as a boiler problem that can trip the electrics, and a troubled boiler charging the battery slowly or not at all. Storm damage comes with real storms (milestone 8).
+- **A hit while watching** throws the player out of the feed and powers it down, since the player can't see their own room.
+- **The feed is drawn at the normal internal resolution** (the main frame from the selected camera), with the VHS look as a pass in palette colors (static, tracking lines, color bleed, a lower frame rate), keeping one pixel density (CLAUDE.md rule 8). Being fullscreen, it needs no render-to-texture.
