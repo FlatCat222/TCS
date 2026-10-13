@@ -130,6 +130,11 @@
                 (name: "hold_aft", position: (0.0, -1.8, -7.0)),
                 (name: "hold_door", position: (0.0, -1.8, -2.0)),
                 (name: "boiler_door", position: (0.0, -1.8, 0.2)),
+                // Through the door under the quarterdeck into the cabin (the
+                // camera console and the electrical panel).
+                (name: "cabin_outside", position: (0.0, 2.0, 7.4)),
+                (name: "cabin_mid", position: (0.0, 2.0, 10.5)),
+                (name: "cabin_panel", position: (3.7, 2.0, 13.0)),
             ],
             links: [
                 ("deck_port_fore", "deck_port_fwd"), ("deck_port_fwd", "deck_port_mid"),
@@ -146,6 +151,9 @@
                 ("fwd_hatch_bottom", "hold_fore"), ("fwd_hatch_bottom", "hold_aft"),
                 ("hold_aft", "hold_door"), ("hold_door", "boiler_door"),
                 ("boiler_door", "aft_hatch_bottom"),
+                // The cabin.
+                ("deck_port_stern", "cabin_outside"), ("deck_stbd_stern", "cabin_outside"),
+                ("cabin_outside", "cabin_mid"), ("cabin_mid", "cabin_panel"),
             ],
         ),
     ),

@@ -27,6 +27,7 @@ pub struct UiConfig {
     pub tighten: String,
     pub take_shot: String,
     pub start_cameras: String,
+    pub repair_electrics: String,
     /// Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     pub free_hands: String,
     /// Colors as palette hex: text, its shadow, and the bar's back and fill.
@@ -83,6 +84,8 @@ pub struct UiConfig {
     pub feed_rec: String,
     pub feed_battery: String,
     pub feed_starting: String,
+    /// The electrics were damaged mid-watch (D-088).
+    pub feed_no_signal: String,
     pub feed_next: String,
     pub feed_previous: String,
     pub feed_leave: String,
@@ -105,6 +108,7 @@ impl Default for UiConfig {
             tighten: "TIGHTEN THE LASHINGS".into(),
             take_shot: "TAKE SHOT".into(),
             start_cameras: "START THE CAMERAS".into(),
+            repair_electrics: "REPAIR THE ELECTRICS".into(),
             free_hands: "FREE YOUR HANDS".into(),
             text_color: "e8e0cc".into(),
             shadow_color: "0b0c10".into(),
@@ -140,6 +144,7 @@ impl Default for UiConfig {
             feed_rec: "REC".into(),
             feed_battery: "BATT".into(),
             feed_starting: "CAMERAS STARTING".into(),
+            feed_no_signal: "NO SIGNAL".into(),
             feed_next: "NEXT CAMERA".into(),
             feed_previous: "PREVIOUS CAMERA".into(),
             feed_leave: "STEP AWAY".into(),
@@ -392,6 +397,7 @@ impl Prompt {
             Job::Tighten => &c.tighten,
             Job::TakeShot => &c.take_shot,
             Job::StartCameras => &c.start_cameras,
+            Job::RepairElectrics => &c.repair_electrics,
         };
         let ui = &mut snapshot.ui;
         let (w, h) = c.bar_size;
@@ -466,6 +472,7 @@ mod tests {
             &config.tighten,
             &config.take_shot,
             &config.start_cameras,
+            &config.repair_electrics,
         ] {
             assert!(
                 words.chars().all(engine_render_api::font::has_glyph),

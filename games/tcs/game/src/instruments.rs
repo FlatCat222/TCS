@@ -561,6 +561,8 @@ mod tests {
             .iter()
         {
             c.power = tcs_sim::cameras::Power::On;
+            // And the electrics damaged: the panel lamp lit (D-088).
+            c.damaged = true;
             c.charge = 0.6;
         }
         for _ in 0..2 {
@@ -688,6 +690,8 @@ mod tests {
                 // The battery nearly flat, and flat.
                 ("feed_mast_low", Power::On, 3, 0.04, 0.0, 0.8),
                 ("feed_deck_dying", Power::On, 0, 0.0, 0.0, 1.0),
+                // The electrics damaged mid-watch (D-088).
+                ("feed_no_signal", Power::NoSignal, 1, 0.8, 0.0, 0.0),
             ];
             for (name, power, camera, charge, flip_noise, battery_noise) in shots {
                 let feed = tcs_sim::CameraFeed {

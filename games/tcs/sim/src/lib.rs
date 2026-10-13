@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use engine_core::math::Vec3;
 
-use crate::cameras::{CameraSystem, CamerasConfig, Power, ViewerInput};
+use crate::cameras::{CameraSystem, CamerasConfig, ElectricalPanel, Power, ViewerInput};
 use crate::health::Health;
 use crate::interact::{Job, PlayerAction, PlayerWork, Workable};
 use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
@@ -49,7 +49,7 @@ use crate::rng::SimRng;
 use crate::sea::{SeaState, SeaStates};
 use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use crate::skeleton::{
-    CrateSpot, Skeleton, SkeletonConfig, SkeletonEvent, SkeletonPhase, Surroundings,
+    CrateSpot, PanelSpot, Skeleton, SkeletonConfig, SkeletonEvent, SkeletonPhase, Surroundings,
 };
 use crate::systems::{Boiler, Compass, Crate};
 use crate::traversal::TraversalTimer;
@@ -84,6 +84,8 @@ pub enum SimError {
     UnknownSpawnMarker(String),
     #[error("skeleton wander point {0:?} is not in the ship's nav graph")]
     UnknownWanderPoint(String),
+    #[error("electrical panel nav point {0:?} is not in the ship's nav graph")]
+    UnknownPanelPoint(String),
 }
 
 /// A request for the sim, as plain data. Applied at the start of the next
@@ -109,6 +111,9 @@ pub enum Command {
     /// Developer tool: a skeleton starts climbing now (if fewer than the
     /// most allowed are aboard), on top of the director's schedule.
     SpawnSkeleton,
+    /// Developer tool: damage the electrics now (as a skeleton smashing the
+    /// panel would). Not part of the schedule.
+    DamageElectrics,
     /// After arrival, set off again from dusk: the next delivery if this
     /// one passed, the same delivery (same seed) if it failed (GDD 5.2,
     /// D-078). Ignored before arrival.
@@ -139,6 +144,8 @@ pub struct Sim {
     /// Where creatures walk, and the points skeletons wander between.
     nav: NavGraph,
     wander_points: Vec<usize>,
+    /// Where skeletons stand to smash the electrical panel (ship space).
+    panel_stand: Vec3,
     /// Reused each tick (no allocation per tick).
     workables: Vec<Workable>,
     jobs_done: Vec<(Entity, Entity)>,
@@ -195,6 +202,10 @@ impl Sim {
                     .ok_or_else(|| SimError::UnknownWanderPoint(n.clone()))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let panel_stand = nav
+            .index(&config.cameras.panel_nav_point)
+            .map(|i| nav.position(i))
+            .ok_or_else(|| SimError::UnknownPanelPoint(config.cameras.panel_nav_point.clone()))?;
         let mut rng = SimRng::new(config.seed);
         let spawn = config
             .ship
@@ -257,6 +268,7 @@ impl Sim {
         let boiler = part("boiler".into(), config.voyage.boiler.position);
         let locker_entity = part("ammunition locker".into(), locker.position);
         let station = part("camera station".into(), config.cameras.station);
+        let panel = part("electrical panel".into(), config.cameras.panel);
         let crates: Vec<Entity> = cargo
             .crates
             .iter()
@@ -275,6 +287,7 @@ impl Sim {
             world.insert(e, Crate::new(wear));
         }
         world.insert(station, CameraSystem::default());
+        world.insert(panel, ElectricalPanel);
 
         register_components(&mut world);
         let spawn = Vec3::from(spawn);
@@ -301,6 +314,7 @@ impl Sim {
             cameras_config: config.cameras,
             nav,
             wander_points,
+            panel_stand,
             workables: Vec::new(),
             jobs_done: Vec::new(),
             targets: Vec::new(),
@@ -382,6 +396,12 @@ impl Sim {
                             &self.weapons_config,
                         );
                         tracing::info!(player, "player joined");
+                    }
+                }
+                Command::DamageElectrics => {
+                    for (_, cameras) in self.world.query::<&mut CameraSystem>().iter() {
+                        cameras.damage(&self.cameras_config);
+                        tracing::info!("electrics damaged (developer key)");
                     }
                 }
                 Command::SpawnSkeleton => {
@@ -562,6 +582,20 @@ impl Sim {
                 });
             }
         }
+        // The electrical panel, while the electrics are damaged.
+        let damaged = world
+            .query::<&CameraSystem>()
+            .iter()
+            .any(|(_, c)| c.damaged);
+        if damaged {
+            for (e, (_, t)) in world.query::<(&ElectricalPanel, &Transform)>().iter() {
+                workables.push(Workable {
+                    entity: e,
+                    position: t.translation.as_vec3(),
+                    hold_seconds: self.cameras_config.repair_seconds,
+                });
+            }
+        }
 
         let viewer = camera_viewer(world);
         let mut done = std::mem::take(&mut self.jobs_done);
@@ -621,6 +655,11 @@ impl Sim {
                     cameras.start(player, &self.cameras_config);
                     tracing::info!(charge = cameras.charge, "cameras booting");
                 }
+            } else if self.world.get::<ElectricalPanel>(e).is_some() {
+                for (_, cameras) in self.world.query::<&mut CameraSystem>().iter() {
+                    cameras.repair();
+                }
+                tracing::info!("electrics repaired");
             }
         }
         self.workables = workables;
@@ -743,11 +782,27 @@ impl Sim {
                 hittable.push((e, t.translation.as_vec3()));
             }
         }
+        let intact = world
+            .query::<&CameraSystem>()
+            .iter()
+            .next()
+            .is_some_and(|(_, c)| !c.damaged);
+        let panel = world
+            .query::<(&ElectricalPanel, &Transform)>()
+            .iter()
+            .next()
+            .map(|(entity, (_, t))| PanelSpot {
+                entity,
+                position: t.translation.as_vec3(),
+                stand: self.panel_stand,
+                intact,
+            });
         let surroundings = Surroundings {
             config: &self.skeleton_config,
             nav: &self.nav,
             wander: &self.wander_points,
             crates: &spots,
+            panel,
             crate_half_width: config.cargo.crate_size.0 * 0.5,
             players: &hittable,
         };
@@ -783,6 +838,11 @@ impl Sim {
                     if let Some(c) = self.world.get_mut::<Crate>(e) {
                         c.intact = false;
                         tracing::info!("a skeleton smashed a crate");
+                    } else if self.world.get::<ElectricalPanel>(e).is_some() {
+                        for (_, cameras) in self.world.query::<&mut CameraSystem>().iter() {
+                            cameras.damage(&self.cameras_config);
+                        }
+                        tracing::info!("a skeleton smashed the electrical panel");
                     }
                 }
                 SkeletonEvent::Hit(player) => {
@@ -898,10 +958,22 @@ impl Sim {
             boiler.step(&config.boiler, step);
             if boiler.vents > vents {
                 tracing::info!("boiler vented: the ship slows");
+                // The surge trips the electrics (D-088).
+                if self.cameras_config.vent_trips_electrics {
+                    for (_, cameras) in world.query::<&mut CameraSystem>().iter() {
+                        cameras.damage(&self.cameras_config);
+                    }
+                    tracing::info!("the boiler venting tripped the electrics");
+                }
             }
             speed = boiler.speed_factor(&config.boiler);
             busy |= boiler.needs_attention();
         }
+        // Damaged electrics need the player (no cameras until repaired).
+        busy |= world
+            .query::<&CameraSystem>()
+            .iter()
+            .any(|(_, c)| c.damaged);
         // A skeleton anywhere on (or climbing) the ship needs the player.
         busy |= world
             .query::<&Skeleton>()
@@ -1188,6 +1260,9 @@ impl Sim {
         if let Some((_, v)) = world.query::<&Voyage>().iter().next() {
             s.skeletons_spawned = v.skeletons_spawned;
         }
+        if let Some((_, c)) = world.query::<&CameraSystem>().iter().next() {
+            s.electrics_damaged = c.damaged;
+        }
         for (_, sk) in world.query::<&Skeleton>().iter() {
             match sk.phase {
                 SkeletonPhase::Climbing => s.skeletons_climbing += 1,
@@ -1294,6 +1369,8 @@ impl Sim {
             Some((Job::TakeShot, self.weapons_config.locker.take_seconds))
         } else if world.get::<CameraSystem>(entity).is_some() {
             Some((Job::StartCameras, self.cameras_config.start_seconds))
+        } else if world.get::<ElectricalPanel>(entity).is_some() {
+            Some((Job::RepairElectrics, self.cameras_config.repair_seconds))
         } else {
             None
         }
@@ -1427,6 +1504,8 @@ pub struct VoyageStatus {
     /// Skeletons winding up a swing at a player right now.
     pub skeletons_swinging: u32,
     pub skeletons_spawned: u32,
+    /// The electrics are damaged: no cameras until repaired at the panel.
+    pub electrics_damaged: bool,
 }
 
 /// A skeleton as the client draws it (`Sim::skeletons`).
@@ -1527,6 +1606,7 @@ fn register_components(world: &mut World) {
     world.register_component::<Boiler>();
     world.register_component::<Crate>();
     world.register_component::<CameraSystem>();
+    world.register_component::<ElectricalPanel>();
 }
 
 /// A delivery's night, all drawn from its seed (the same seed gives the same

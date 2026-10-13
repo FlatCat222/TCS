@@ -52,6 +52,11 @@ pub struct CameraProps {
     lamp_lit: Handle<Mesh>,
     rec_off: Handle<Mesh>,
     rec_on: Handle<Mesh>,
+    /// The electrical panel's warning lamp, and whether it is lit.
+    panel_lamp: Entity,
+    warn_off: Handle<Mesh>,
+    warn_on: Handle<Mesh>,
+    warn_lit: bool,
     /// What was shown last (screen lit, charge lamps lit), to change only
     /// what changed.
     shown: Option<(bool, usize)>,
@@ -137,11 +142,26 @@ impl CameraProps {
             );
             scene.add_mesh(b.build().expect("boxes"))
         };
-        scene.add_part(
+        let panel = scene.add_part(
             "electrical panel",
             ship,
             at(Vec3::from(config.panel)),
             Some(panel),
+        );
+        // Its warning lamp, on the face toward the cabin (-X): dark iron, or
+        // blinking in the glowing fire ramp while the electrics are damaged.
+        let warn = Vec3::splat(0.08);
+        let warn_off = scene.add_mesh(cuboid(warn, ramp("iron")));
+        let warn_on = scene.add_mesh(cuboid(warn, ramp("fire")));
+        let panel_lamp = scene.add_part(
+            "panel lamp",
+            panel,
+            Transform::from_translation(DVec3::new(
+                f64::from(-panel_size.x * 0.5 - 0.03),
+                f64::from(panel_size.y * 0.05),
+                f64::from(panel_size.z * 0.25),
+            )),
+            Some(warn_off),
         );
 
         // The cameras: a body with the lens toward -Z (where it looks), on
@@ -197,6 +217,10 @@ impl CameraProps {
             lamp_lit,
             rec_off,
             rec_on,
+            panel_lamp,
+            warn_off,
+            warn_on,
+            warn_lit: false,
             shown: None,
         }
     }
@@ -216,6 +240,14 @@ impl CameraProps {
         let Some(cameras) = sim.camera_system() else {
             return;
         };
+        // The panel lamp blinks while the electrics are damaged.
+        let blink = (time * f64::from(config.panel_lamp_blink_hz)).fract() < 0.5;
+        let warn = cameras.damaged && blink;
+        if warn != self.warn_lit {
+            self.warn_lit = warn;
+            let mesh = if warn { self.warn_on } else { self.warn_off };
+            world.insert(self.panel_lamp, MeshInstance { mesh });
+        }
         let on = cameras.power != Power::Off;
         let lit = lamps_lit(cameras.charge, CHARGE_LAMPS);
         if self.shown == Some((on, lit)) {
@@ -422,7 +454,8 @@ impl Feed {
         }
     }
 
-    /// The overlay: while booting, a dark card with a bar; once on, the
+    /// The overlay: while booting, a dark card with a bar; with the
+    /// electrics just damaged, a dark "NO SIGNAL" card; once on, the
     /// camera's name, REC, the battery; and the controls bottom right.
     /// `t` blinks the REC light.
     pub fn draw(
@@ -453,6 +486,17 @@ impl Feed {
                 let left = -(w as i32) / 2 + fill as i32 / 2;
                 ui.rect(Anchor::Center, (left, 4), (fill, h), self.bar);
             }
+        } else if feed.power == Power::NoSignal {
+            // The electrics were damaged mid-watch (D-088): the picture is
+            // gone, not fading like a flat battery.
+            ui.rect(Anchor::TopLeft, (0, 0), (WHOLE, WHOLE), self.back);
+            ui.text(
+                Anchor::Center,
+                (0, 0),
+                self.text,
+                Some(self.shadow),
+                format_args!("{}", c.feed_no_signal),
+            );
         } else {
             // The cheap-video look over the picture, under the overlay.
             snapshot.vhs =
@@ -519,7 +563,7 @@ impl Feed {
             );
         }
         // The controls, bottom right: "LMB  NEXT CAMERA", ... (while booting
-        // only stepping away does anything).
+        // or with no signal, only stepping away does anything).
         let (next, prev, leave) = bindings.labels(device, c);
         let spacing = c.feed_line_spacing as i32;
         let lines = [
@@ -527,10 +571,10 @@ impl Feed {
             (prev, &c.feed_previous),
             (next, &c.feed_next),
         ];
-        let shown = if feed.power == Power::Booting {
-            1
-        } else {
+        let shown = if feed.power == Power::On {
             lines.len()
+        } else {
+            1
         };
         for (i, (button, action)) in lines.into_iter().take(shown).enumerate() {
             let chars = button.chars().count() + 2 + action.chars().count();

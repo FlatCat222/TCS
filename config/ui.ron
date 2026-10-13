@@ -8,6 +8,7 @@
     tighten: "TIGHTEN THE LASHINGS",
     take_shot: "TAKE SHOT",
     start_cameras: "START THE CAMERAS",
+    repair_electrics: "REPAIR THE ELECTRICS",
     // Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     free_hands: "FREE YOUR HANDS",
     text_color: "e8e0cc",
@@ -61,6 +62,8 @@
     feed_rec: "REC",
     feed_battery: "BATT",
     feed_starting: "CAMERAS STARTING",
+    // The electrics damaged while watching (D-088).
+    feed_no_signal: "NO SIGNAL",
     feed_next: "NEXT CAMERA",
     feed_previous: "PREVIOUS CAMERA",
     feed_leave: "STEP AWAY",

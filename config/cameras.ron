@@ -22,14 +22,25 @@
     reboot_charge: 0.3,
     // Static creeps in below 20% (the last 36 s), until it shuts off.
     low_charge: 0.2,
-    // Each flip starts in heavy static that clears over this long.
-    flip_static_seconds: 2.0,
+    // Each flip starts in heavy static that clears over this long (2 s felt
+    // too long in play).
+    flip_static_seconds: 1.0,
     // The boiler charges the battery: at half rate with a problem, not at
     // all while its steam is vented.
     boiler_fault_charge: 0.5,
     boiler_vented_charge: 0.0,
     // Moving this hard (0 to 1) steps away from the console: it powers down.
     step_away: 0.5,
+    // Damage (GDD 6.3): skeletons smash the panel, and the boiler venting
+    // (an ignored problem) trips it. Anyone watching sees "NO SIGNAL" this
+    // long, then it is off; no cameras and no charging until repaired at
+    // the panel (hold interact this long). Skeletons stand at this nav point
+    // to smash it. Its warning lamp blinks this fast while damaged.
+    no_signal_seconds: 1.0,
+    repair_seconds: 4.0,
+    vent_trips_electrics: true,
+    panel_nav_point: "cabin_panel",
+    panel_lamp_blink_hz: 2.0,
     // The feed (presentation only): its picture changes 12 times a second
     // and holds in between, like cheap video; it is seen from a little in
     // front of each lens.

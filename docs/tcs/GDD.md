@@ -304,7 +304,7 @@ Cameras provide information about areas the player is not currently occupying. T
 
 - **Where:** a station on the **electrical deck** (deck 2 of the final ship: electrical equipment, ammunition, and the cameras; section 6.6). On the placeholder ship it is the cabin under the quarterdeck.
 - **Powering up:** the player switches the system on at the station. It takes about **3 seconds** to boot, then the view goes **fullscreen** to the feed.
-- **Flipping:** the player flips between cameras. Each flip starts in heavy static that clears to the normal amount over about **2 seconds**.
+- **Flipping:** the player flips between cameras. Each flip starts in heavy static that clears to the normal amount over about **1 second** (2 felt too long in play).
 - **Leaving:** stepping away from the feed powers the system down. Checking the cameras again costs another boot.
 - **The player can't see their own room while watching.** A skeleton can walk in on them; a hit throws the player out of the feed (and powers it down).
 
@@ -330,7 +330,13 @@ The engine room and the hull sides are not covered for now; the set may change w
 
 #### Damage and Repair
 
-The **electrical system** can be damaged: by a skeleton smashing the electrics, by trouble at the boiler, and later by storms (section 10). Damaged electrics stop the cameras until they are repaired at the electrical equipment, with the usual "HOLD E TO ..." and free hands (section 18.4).
+The **electrical system** can be damaged (0.9):
+
+- **By skeletons:** a skeleton done dawdling on deck sometimes (about one in four) heads for the electrical panel in the cabin instead of the cargo, and smashes it.
+- **By the boiler:** when an ignored boiler problem reaches the red line and the safety valve vents, the surge trips the electrics. Fixing the boiler in time protects the cameras too.
+- **By storms**, later (section 10).
+
+Damaged electrics stop the cameras and the battery's charging until they are repaired at the panel ("HOLD E TO REPAIR THE ELECTRICS", about 4 seconds, free hands; section 18.4). A warning lamp blinks on the panel meanwhile. If the electrics go while the player is watching, the feed cuts to a "NO SIGNAL" card for a second, then powers down: unlike a flat battery, it doesn't fade, so the player knows something broke.
 
 **Later:** a **wrench** the player equips for electrical repairs (and perhaps for tightening cargo lashings). Not built yet.
 

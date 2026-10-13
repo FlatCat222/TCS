@@ -60,6 +60,10 @@ const BOILER_PROBLEM_KEY: KeyCode = KeyCode::F4;
 #[cfg(feature = "dev-tools")]
 const SKELETON_KEY: KeyCode = KeyCode::F5;
 
+/// Developer key: damage the electrics now (developer builds only).
+#[cfg(feature = "dev-tools")]
+const ELECTRICS_KEY: KeyCode = KeyCode::F6;
+
 /// Keys that step the comfort setting down and up, and by how much (until
 /// an options menu exists).
 const COMFORT_DOWN_KEY: KeyCode = KeyCode::BracketLeft;
@@ -408,6 +412,10 @@ impl Game for Tcs {
                 if code == SKELETON_KEY {
                     self.sim.push_command(Command::SpawnSkeleton);
                 }
+                #[cfg(feature = "dev-tools")]
+                if code == ELECTRICS_KEY {
+                    self.sim.push_command(Command::DamageElectrics);
+                }
                 if code == OVERVIEW_KEY {
                     self.overview = !self.overview;
                     self.scene.show_body(self.overview);
@@ -593,6 +601,18 @@ impl Game for Tcs {
                 v.crates_intact, v.crates_total, v.crates_required, v.crates_loose
             ),
         ));
+        if let Some(c) = sim.camera_system() {
+            lines.push((
+                "cameras",
+                format!(
+                    "{:?}, battery {:.0}%{}{}",
+                    c.power,
+                    c.charge * 100.0,
+                    if c.flat { ", flat" } else { "" },
+                    if c.damaged { ", ELECTRICS DAMAGED" } else { "" }
+                ),
+            ));
+        }
         if let Some(work) = sim.player_work(0).filter(|w| w.holding) {
             lines.push(("working", format!("{:.0}%", work.fraction * 100.0)));
         }

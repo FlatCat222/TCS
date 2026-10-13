@@ -31,7 +31,12 @@
         "deck_port_mid", "deck_stbd_mid", "deck_port_aft", "deck_stbd_aft",
         "deck_port_stern", "deck_stbd_stern",
     ],
-    // Hitting a crate this long breaks it; they stand this far from it.
+    // Done dawdling, a skeleton goes for the electrical panel (in the cabin
+    // under the quarterdeck) instead of the cargo this often, while the
+    // electrics work (D-088).
+    panel_chance: 0.25,
+    // Hitting a crate (or the panel) this long breaks it; they stand this
+    // far from a crate.
     smash_seconds: 6.0,
     smash_gap: 0.45,
     // Get closer than attack_reach (same deck) and they stop to swing at

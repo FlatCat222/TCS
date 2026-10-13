@@ -35,6 +35,8 @@ pub enum Job {
     TakeShot,
     /// The camera station: switch the cameras on (GDD 6.3).
     StartCameras,
+    /// The electrical panel: repair the electrics (D-088).
+    RepairElectrics,
 }
 
 /// The job a player faces, for the client: what it is and, while they hold

@@ -49,7 +49,10 @@ pub struct SkeletonConfig {
     pub pause_seconds: (f32, f32),
     /// The nav points (`ship.ron`) they wander between.
     pub wander_points: Vec<String>,
-    /// Seconds of hitting to break a crate.
+    /// The chance that a skeleton done dawdling goes for the electrical
+    /// panel instead of the cargo (while the electrics are intact; D-088).
+    pub panel_chance: f32,
+    /// Seconds of hitting to break a crate (or the panel).
     pub smash_seconds: f32,
     /// How far from a crate's side they stand to hit it.
     pub smash_gap: f32,
@@ -84,6 +87,7 @@ impl Default for SkeletonConfig {
             wanders: (1, 3),
             pause_seconds: (1.0, 4.0),
             wander_points: Vec::new(),
+            panel_chance: 0.25,
             smash_seconds: 6.0,
             smash_gap: 0.45,
             attack_reach: 1.6,
@@ -134,7 +138,7 @@ pub struct Skeleton {
     pub route: Vec<Vec3>,
     pub next: u32,
     pub wanders_left: u32,
-    /// The crate it is going for.
+    /// The crate (or the electrical panel) it is going for.
     pub target: Option<Entity>,
     /// Which way it faces (0 toward the bow, -Z).
     pub yaw: f32,
@@ -151,7 +155,7 @@ pub struct Skeleton {
 /// What a skeleton did this tick that the sim must act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkeletonEvent {
-    /// Broke this crate.
+    /// Broke this crate (or the electrical panel).
     Smashed(Entity),
     /// Hit this player.
     Hit(Entity),
@@ -166,6 +170,18 @@ pub struct CrateSpot {
     pub intact: bool,
 }
 
+/// The electrical panel as skeletons see it (D-088).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelSpot {
+    pub entity: Entity,
+    /// The panel itself, and where a skeleton stands to smash it (ship
+    /// space).
+    pub position: Vec3,
+    pub stand: Vec3,
+    /// The electrics are working (there is something to break).
+    pub intact: bool,
+}
+
 /// What skeletons know about the ship this tick.
 pub struct Surroundings<'a> {
     pub config: &'a SkeletonConfig,
@@ -173,6 +189,8 @@ pub struct Surroundings<'a> {
     /// Nav point indices of `config.wander_points`.
     pub wander: &'a [usize],
     pub crates: &'a [CrateSpot],
+    /// The electrical panel, if the ship has one.
+    pub panel: Option<PanelSpot>,
     /// Half the crate width (x), meters.
     pub crate_half_width: f32,
     /// Players who can be hit (not blacked out): entity and feet.
@@ -313,6 +331,32 @@ impl Skeleton {
         self.set_route(position, s.nav.position(point), s.nav);
     }
 
+    /// Done dawdling: off to the electrical panel (sometimes, while it
+    /// works) or the cargo.
+    fn go_for_something(&mut self, position: Vec3, s: &Surroundings<'_>, rng: &mut SimRng) {
+        if let Some(panel) = s.panel.filter(|p| p.intact)
+            && rng.next_f32() < s.config.panel_chance
+        {
+            self.target = Some(panel.entity);
+            self.phase = SkeletonPhase::Going;
+            self.set_route(position, panel.stand, s.nav);
+            return;
+        }
+        self.go_for_cargo(position, s, rng);
+    }
+
+    /// Where the thing it is going for is, and whether it is still worth
+    /// breaking.
+    fn target_state(&self, s: &Surroundings<'_>) -> Option<(Vec3, bool)> {
+        if let Some(panel) = s.panel.filter(|p| Some(p.entity) == self.target) {
+            return Some((panel.position, panel.intact));
+        }
+        s.crates
+            .iter()
+            .find(|c| Some(c.entity) == self.target)
+            .map(|c| (c.position, c.intact))
+    }
+
     /// Off to a random intact crate; wanders instead if there are none.
     fn go_for_cargo(&mut self, position: Vec3, s: &Surroundings<'_>, rng: &mut SimRng) {
         let intact = s.crates.iter().filter(|c| c.intact).count();
@@ -434,20 +478,20 @@ pub fn step(
                     sk.wanders_left -= 1;
                     sk.wander(*position, s, rng);
                 } else {
-                    sk.go_for_cargo(*position, s, rng);
+                    sk.go_for_something(*position, s, rng);
                 }
             }
         }
         SkeletonPhase::Going => {
-            let target = s.crates.iter().find(|c| Some(c.entity) == sk.target);
-            if !target.is_some_and(|c| c.intact) {
+            let target = sk.target_state(s);
+            if !target.is_some_and(|(_, intact)| intact) {
                 // Someone (or the sea) got there first.
                 sk.go_for_cargo(*position, s, rng);
             } else if sk.walk(position, config, dt) {
                 sk.phase = SkeletonPhase::Smashing;
                 sk.timer = config.smash_seconds;
-                if let Some(c) = target {
-                    sk.yaw = yaw_toward(c.position - *position);
+                if let Some((at, _)) = target {
+                    sk.yaw = yaw_toward(flat(at - *position));
                 }
             }
         }
@@ -492,8 +536,7 @@ pub fn step(
             }
         }
         SkeletonPhase::Smashing => {
-            let target = s.crates.iter().find(|c| Some(c.entity) == sk.target);
-            if !target.is_some_and(|c| c.intact) {
+            if !sk.target_state(s).is_some_and(|(_, intact)| intact) {
                 sk.go_for_cargo(*position, s, rng);
                 return None;
             }
