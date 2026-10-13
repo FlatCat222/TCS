@@ -892,8 +892,8 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 ### 22.4 Milestones After the Greybox
 
-1. **Systems core:** night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings and tracking.
-2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition.
+1. **Systems core:** night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings and tracking. **Done** (2026-10-10; the headless voyage runner deferred).
+2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition. **Done** (2026-10-12), with both weapons, health, and interim pacing (0.8); the dripping water moved to the lighting pass.
 3. **VHS camera feed.**
 4. **Jerry encounter:** glow in the fog, lights-off response.
 5. **Lighting pass:** per-light lighting and consistent creature lighting, and the dripping water on climbing skeletons (0.8).
