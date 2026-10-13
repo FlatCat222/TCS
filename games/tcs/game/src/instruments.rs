@@ -551,9 +551,22 @@ mod tests {
             &look,
             sim.skeleton_config().max_aboard,
         );
+        // The cameras switched on (no one watching), the battery a bit over
+        // half: the console screen glows and three charge lamps are lit.
+        let mut camera_props =
+            crate::cameras::CameraProps::new(sim.cameras_config(), &mut scene, &look);
+        for (_, c) in sim
+            .world_mut()
+            .query::<&mut tcs_sim::cameras::CameraSystem>()
+            .iter()
+        {
+            c.power = tcs_sim::cameras::Power::On;
+            c.charge = 0.6;
+        }
         for _ in 0..2 {
             let status = sim.voyage_status();
             instruments.tick(&mut scene, &status, &sim);
+            camera_props.tick(&mut scene, &sim);
             figures.tick(&mut scene, &sim);
             scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
         }
@@ -581,6 +594,21 @@ mod tests {
                 "hull",
                 Vec3::new(9.0, 3.0, -1.5),
                 Vec3::new(5.25, 2.0, -5.0),
+            ),
+            (
+                "console",
+                Vec3::new(-2.4, 3.7, 14.2),
+                Vec3::new(-4.3, 2.9, 12.8),
+            ),
+            (
+                "panel",
+                Vec3::new(1.5, 3.6, 12.0),
+                Vec3::new(4.55, 3.3, 13.0),
+            ),
+            (
+                "deck_camera",
+                Vec3::new(2.0, 3.8, -13.5),
+                Vec3::new(0.0, 3.4, -17.6),
             ),
         ];
         let mut renderer = SoftRenderer::new(&look, (320, 180));

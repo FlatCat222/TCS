@@ -17,9 +17,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CamerasConfig {
-    /// The station's console, ship space (x, y, z): the point players reach
-    /// for to switch it on.
+    /// The station's console: its floor center, ship space (x, y, z), and
+    /// its size (x, y, z), meters. It is solid; players reach for the middle
+    /// of its top to switch it on.
     pub station: (f32, f32, f32),
+    pub station_size: (f32, f32, f32),
+    /// The electrical panel: its center, ship space, and its size. It hangs
+    /// on a wall (not solid).
+    pub panel: (f32, f32, f32),
+    pub panel_size: (f32, f32, f32),
     /// Seconds of holding interact to switch it on.
     pub start_seconds: f32,
     /// Seconds from switching on to the first picture.
@@ -51,7 +57,10 @@ pub struct CamerasConfig {
 impl Default for CamerasConfig {
     fn default() -> Self {
         Self {
-            station: (-3.8, 3.0, 13.0),
+            station: (-4.3, 2.0, 13.0),
+            station_size: (0.6, 1.0, 1.2),
+            panel: (4.55, 3.4, 13.0),
+            panel_size: (0.1, 0.9, 0.7),
             start_seconds: 0.5,
             boot_seconds: 3.0,
             battery_seconds: 180.0,
@@ -91,6 +100,9 @@ pub struct CameraConfig {
     /// Vertical field of view, degrees (presentation only: the sim ignores
     /// it).
     pub fov_degrees: f32,
+    /// Stands on a post rising from a floor at this height, ship space
+    /// (presentation only); none hangs on a wall or the mast.
+    pub post_from: Option<f32>,
 }
 
 impl Default for CameraConfig {
@@ -105,7 +117,16 @@ impl Default for CameraConfig {
             dwell_seconds: 1.75,
             offset_seconds: 0.0,
             fov_degrees: 60.0,
+            post_from: None,
         }
+    }
+}
+
+impl CamerasConfig {
+    /// Where players reach for to switch it on: the middle of the console's
+    /// top, ship space.
+    pub fn console_top(&self) -> Vec3 {
+        Vec3::from(self.station) + Vec3::Y * self.station_size.1
     }
 }
 

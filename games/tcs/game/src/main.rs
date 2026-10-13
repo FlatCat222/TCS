@@ -1,6 +1,7 @@
 //! The Cursed Sea executable.
 
 mod audio;
+mod cameras;
 mod controls;
 mod held;
 mod hurt;
@@ -30,6 +31,7 @@ use tcs_sim::weapons::WeaponsConfig;
 use tcs_sim::{Command, Sim, SimConfig};
 
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
+use crate::cameras::CameraProps;
 use crate::controls::{Bob, Look, ViewConfig};
 use crate::held::{Aim, Held, HeldConfig};
 use crate::hurt::Hurt;
@@ -77,6 +79,8 @@ struct Tcs {
     mouse_look: bool,
     /// The bridge clock, gauges, and crates as drawn (presentation only).
     instruments: Instruments,
+    /// The camera console, panel, and cameras in the world.
+    camera_props: CameraProps,
     /// The skeletons as drawn (presentation only).
     skeletons: Skeletons,
     /// The interact prompt and progress bar, and the binding it names.
@@ -139,6 +143,7 @@ impl Tcs {
             sim.voyage_config(),
             sim.weapons_config(),
         );
+        let camera_props = CameraProps::new(sim.cameras_config(), &mut scene, ctx.look());
         let held = Held::new(held, ui.clone(), &mut scene, ctx.look());
         let skeletons = Skeletons::new(
             figures,
@@ -169,6 +174,7 @@ impl Tcs {
             overview: false,
             audio,
             instruments,
+            camera_props,
             skeletons,
             hurt: Hurt::new(ui.clone(), ctx.look()),
             report: Report::new(ui.clone(), ctx.look()),
@@ -364,6 +370,7 @@ impl Game for Tcs {
         self.hurt.tick(self.sim.health(0), dt as f32);
         let status = self.sim.voyage_status();
         self.instruments.tick(&mut self.scene, &status, &self.sim);
+        self.camera_props.tick(&mut self.scene, &self.sim);
         self.skeletons.tick(&mut self.scene, &self.sim);
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));

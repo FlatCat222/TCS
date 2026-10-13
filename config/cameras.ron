@@ -3,8 +3,14 @@
 // pitch looks up.
 (
     // The console in the cabin under the quarterdeck (the electrical deck on
-    // the final ship), against the port wall.
-    station: (-4.1, 3.0, 13.0),
+    // the final ship), against the port wall: floor center and size. Solid;
+    // players reach for the middle of its top.
+    station: (-4.3, 2.0, 13.0),
+    station_size: (0.6, 1.0, 1.2),
+    // The electrical panel on the starboard wall, facing the console across
+    // the cabin: center and size (repaired here, milestone 3 step 5).
+    panel: (4.55, 3.4, 13.0),
+    panel_size: (0.1, 0.9, 0.7),
     // Hold interact this long to switch it on, then it boots.
     start_seconds: 0.5,
     boot_seconds: 3.0,
@@ -40,6 +46,8 @@
             dwell_seconds: 1.75,
             offset_seconds: 0.0,
             fov_degrees: 60.0,
+            // On a post up from the main deck.
+            post_from: Some(2.0),
         ),
         (
             name: "HOLD",

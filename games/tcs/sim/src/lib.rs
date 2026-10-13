@@ -176,6 +176,15 @@ impl Sim {
                 .solids
                 .push(Box3::new(floor - half, floor + half + Vec3::Y * size.y));
         }
+        // And the camera console.
+        {
+            let floor = Vec3::from(config.cameras.station);
+            let size = Vec3::from(config.cameras.station_size);
+            let half = Vec3::new(size.x * 0.5, 0.0, size.z * 0.5);
+            geometry
+                .solids
+                .push(Box3::new(floor - half, floor + half + Vec3::Y * size.y));
+        }
         let nav = NavGraph::new(&config.ship.layout.nav)?;
         let wander_points = config
             .skeletons
@@ -547,7 +556,8 @@ impl Sim {
             if cameras.can_start() {
                 workables.push(Workable {
                     entity: e,
-                    position: t.translation.as_vec3(),
+                    position: t.translation.as_vec3()
+                        + Vec3::Y * self.cameras_config.station_size.1,
                     hold_seconds: self.cameras_config.start_seconds,
                 });
             }

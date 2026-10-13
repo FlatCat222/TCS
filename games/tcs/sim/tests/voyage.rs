@@ -668,13 +668,14 @@ fn cameras_config() -> tcs_sim::cameras::CamerasConfig {
 
 /// Player 0 at the camera console, facing it (yaw, pitch).
 fn at_the_console(sim: &mut Sim) -> (f32, f32) {
-    let (x, y, z) = cameras_config().station;
-    let feet = (f64::from(x) + 1.1, 2.0, f64::from(z));
+    let top = cameras_config().console_top();
+    let away = 1.0;
+    let feet = (f64::from(top.x + away), 2.0, f64::from(top.z));
     stand(sim, feet);
     // Facing port (yaw 90 degrees turns left from the bow), down a little
-    // from eye height to the console.
-    let eye = 2.0 + f64::from(voyage_config().interact.eye_height);
-    let pitch = ((f64::from(y) - eye) / 1.1).atan() as f32;
+    // from eye height to the console's top.
+    let eye = 2.0 + voyage_config().interact.eye_height;
+    let pitch = ((top.y - eye) / away).atan();
     (std::f32::consts::FRAC_PI_2, pitch)
 }
 
