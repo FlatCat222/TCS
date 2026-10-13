@@ -31,13 +31,15 @@ use tcs_sim::weapons::WeaponsConfig;
 use tcs_sim::{Command, Sim, SimConfig};
 
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
-use crate::cameras::CameraProps;
+use crate::cameras::{CameraProps, Feed};
 use crate::controls::{Bob, Look, ViewConfig};
 use crate::held::{Aim, Held, HeldConfig};
 use crate::hurt::Hurt;
 use crate::instruments::{Instruments, InstrumentsConfig};
 use crate::look_test::{LookTest, LookTestConfig};
-use crate::prompt::{ControlsConfig, InteractBinding, Prompt, UiConfig, WeaponBindings};
+use crate::prompt::{
+    CameraBindings, ControlsConfig, InteractBinding, Prompt, UiConfig, WeaponBindings,
+};
 use crate::report::Report;
 use crate::skeletons::{FiguresConfig, Skeletons};
 
@@ -81,6 +83,9 @@ struct Tcs {
     instruments: Instruments,
     /// The camera console, panel, and cameras in the world.
     camera_props: CameraProps,
+    /// The camera feed while the player watches, and its bindings.
+    feed: Feed,
+    camera_bindings: CameraBindings,
     /// The skeletons as drawn (presentation only).
     skeletons: Skeletons,
     /// The interact prompt and progress bar, and the binding it names.
@@ -178,9 +183,11 @@ impl Tcs {
             skeletons,
             hurt: Hurt::new(ui.clone(), ctx.look()),
             report: Report::new(ui.clone(), ctx.look()),
+            feed: Feed::new(ui.clone(), ctx.look()),
             prompt: Prompt::new(ui, ctx.look()),
             interact: InteractBinding::new(&controls),
             weapons: WeaponBindings::new(&controls),
+            camera_bindings: CameraBindings::new(&controls),
             held,
             device: Default::default(),
         })
@@ -360,8 +367,11 @@ impl Game for Tcs {
             self.look,
             &view,
             self.sim.ticks() + 1,
-            &self.interact,
-            &self.weapons,
+            crate::prompt::Bindings {
+                interact: &self.interact,
+                weapons: &self.weapons,
+                cameras: &self.camera_bindings,
+            },
             self.mouse_look,
         );
         self.sim.push_command(Command::Player(command));
@@ -422,6 +432,40 @@ impl Game for Tcs {
         // Entities are drawn `alpha` of the way from the previous tick to the
         // latest one, so the sea and sky use that same moment.
         let t = self.sim.elapsed_seconds() - f64::from(1.0 - alpha) * self.last_dt;
+        // At the camera console: the feed fills the screen (D-086), with
+        // the hit border still showing (a hit knocks the player off it).
+        if !self.overview
+            && let Some(feed) = self.sim.camera_feed(0)
+        {
+            let ship = interpolated(self.sim.world(), self.sim.ship(), alpha).unwrap_or_default();
+            let config = self.sim.cameras_config();
+            let far = self.view().view_distance;
+            self.feed.extract(
+                &feed,
+                config,
+                &self.scene,
+                &ship,
+                (alpha, t),
+                self.sim.sea(),
+                far,
+                snapshot,
+            );
+            self.feed.draw(
+                &feed,
+                config,
+                &self.camera_bindings,
+                self.device,
+                t,
+                snapshot,
+            );
+            // (Borrowed, not cloned: the config holds a string.)
+            if let Some(p) = self.sim.player(0)
+                && let Some(player) = self.sim.world().get::<PlayerConfig>(p)
+            {
+                self.hurt.draw(self.sim.health(0), &player, snapshot);
+            }
+            return;
+        }
         let camera = if self.overview {
             None
         } else {

@@ -50,6 +50,12 @@ pub struct CamerasConfig {
     /// Movement input this strong (0 to 1) while watching steps away from
     /// the feed, powering the system down.
     pub step_away: f32,
+    /// Presentation only (the sim ignores them): how many times a second
+    /// the feed's picture changes (it holds in between, like cheap video),
+    /// and how far in front of its lens the feed is seen from, meters (so
+    /// the camera's own box stays out of the picture).
+    pub feed_fps: f32,
+    pub feed_lens_offset: f32,
     /// The cameras, in the order the feed flips through them.
     pub cameras: Vec<CameraConfig>,
 }
@@ -71,6 +77,8 @@ impl Default for CamerasConfig {
             boiler_fault_charge: 0.5,
             boiler_vented_charge: 0.0,
             step_away: 0.5,
+            feed_fps: 12.0,
+            feed_lens_offset: 0.25,
             cameras: Vec::new(),
         }
     }

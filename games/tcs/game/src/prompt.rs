@@ -73,6 +73,28 @@ pub struct UiConfig {
     pub blackout_text: String,
     /// Under it, the seconds until the player comes to ("30 S").
     pub blackout_seconds: String,
+    /// The camera feed (`cameras.rs`, D-086): "CAM 2 - HOLD" top left;
+    /// "REC" with a blinking red light and the battery top right; while
+    /// booting, a dark card reading `feed_starting` over a bar. Bottom right,
+    /// the controls: "LMB  NEXT CAMERA", "RMB  PREVIOUS CAMERA", "WASD  STEP
+    /// AWAY" (the mouse buttons and movement named here per device; pad
+    /// buttons by their own labels).
+    pub feed_camera: String,
+    pub feed_rec: String,
+    pub feed_battery: String,
+    pub feed_starting: String,
+    pub feed_next: String,
+    pub feed_previous: String,
+    pub feed_leave: String,
+    pub mouse_left: String,
+    pub mouse_right: String,
+    pub move_keys: String,
+    pub move_stick: String,
+    /// The battery bar's size in low-res pixels; it shows red below the
+    /// low-battery share.
+    pub battery_bar_size: (u32, u32),
+    /// Line spacing of the controls list, low-res pixels.
+    pub feed_line_spacing: u32,
 }
 
 impl Default for UiConfig {
@@ -114,6 +136,19 @@ impl Default for UiConfig {
             edge_border: 2,
             blackout_text: "YOU BLACKED OUT".into(),
             blackout_seconds: "S".into(),
+            feed_camera: "CAM".into(),
+            feed_rec: "REC".into(),
+            feed_battery: "BATT".into(),
+            feed_starting: "CAMERAS STARTING".into(),
+            feed_next: "NEXT CAMERA".into(),
+            feed_previous: "PREVIOUS CAMERA".into(),
+            feed_leave: "STEP AWAY".into(),
+            mouse_left: "LMB".into(),
+            mouse_right: "RMB".into(),
+            move_keys: "WASD".into(),
+            move_stick: "L STICK".into(),
+            battery_bar_size: (30, 5),
+            feed_line_spacing: 10,
         }
     }
 }
@@ -137,6 +172,10 @@ pub struct ControlsConfig {
     /// Put the weapon away (hands free for work) or draw it again.
     pub holster_key: String,
     pub holster_button: String,
+    /// At the camera console: next and previous camera on a pad (the left
+    /// and right mouse buttons on a keyboard and mouse).
+    pub camera_next_button: String,
+    pub camera_prev_button: String,
 }
 
 impl Default for ControlsConfig {
@@ -151,6 +190,8 @@ impl Default for ControlsConfig {
             switch_button: "North".into(),
             holster_key: "F".into(),
             holster_button: "LeftBumper".into(),
+            camera_next_button: "RightBumper".into(),
+            camera_prev_button: "LeftBumper".into(),
         }
     }
 }
@@ -243,6 +284,59 @@ impl WeaponBindings {
             switch_button: button(&config.switch_button, GamepadButton::North),
             holster_key: key(&config.holster_key, KeyCode::KeyF),
             holster_button: button(&config.holster_button, GamepadButton::LeftTrigger),
+        }
+    }
+}
+
+/// Every binding the command builder reads (`controls::player_command`).
+#[derive(Debug, Clone, Copy)]
+pub struct Bindings<'a> {
+    pub interact: &'a InteractBinding,
+    pub weapons: &'a WeaponBindings,
+    pub cameras: &'a CameraBindings,
+}
+
+/// The camera console's bindings (`config/controls.ron`), resolved: next and
+/// previous camera on a pad; on a keyboard and mouse, the left and right
+/// mouse buttons.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraBindings {
+    pub next_button: GamepadButton,
+    pub prev_button: GamepadButton,
+}
+
+impl Default for CameraBindings {
+    fn default() -> Self {
+        Self::new(&ControlsConfig::default())
+    }
+}
+
+impl CameraBindings {
+    /// From the config; unknown names fall back to the bumpers, with a
+    /// warning.
+    pub fn new(config: &ControlsConfig) -> Self {
+        let button = |name: &str, fallback| {
+            button_from_name(name).unwrap_or_else(|| {
+                tracing::warn!(button = %name, "unknown pad button in controls.ron");
+                fallback
+            })
+        };
+        Self {
+            next_button: button(&config.camera_next_button, GamepadButton::RightTrigger),
+            prev_button: button(&config.camera_prev_button, GamepadButton::LeftTrigger),
+        }
+    }
+
+    /// What to print for (next, previous, moving) on `device`, with the
+    /// mouse and movement names from `ui`.
+    pub fn labels<'a>(&self, device: InputDevice, ui: &'a UiConfig) -> (&'a str, &'a str, &'a str) {
+        match device {
+            InputDevice::KeyboardMouse => (&ui.mouse_left, &ui.mouse_right, &ui.move_keys),
+            InputDevice::Gamepad(style) => (
+                button_label(self.next_button, style),
+                button_label(self.prev_button, style),
+                &ui.move_stick,
+            ),
         }
     }
 }

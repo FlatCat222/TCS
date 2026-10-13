@@ -52,4 +52,23 @@
     blackout_text: "YOU BLACKED OUT",
     // Under it, the seconds until you come to: "30 S".
     blackout_seconds: "S",
+    // The camera feed (D-086): "CAM 2 - HOLD" top left; "REC" (with a
+    // blinking red light) and the battery top right; while booting, a dark
+    // card. Bottom right, the controls: "LMB  NEXT CAMERA", "RMB  PREVIOUS
+    // CAMERA", "WASD  STEP AWAY" (pad buttons by their own labels, and
+    // move_stick for moving on a pad).
+    feed_camera: "CAM",
+    feed_rec: "REC",
+    feed_battery: "BATT",
+    feed_starting: "CAMERAS STARTING",
+    feed_next: "NEXT CAMERA",
+    feed_previous: "PREVIOUS CAMERA",
+    feed_leave: "STEP AWAY",
+    mouse_left: "LMB",
+    mouse_right: "RMB",
+    move_keys: "WASD",
+    move_stick: "L STICK",
+    // The battery bar, low-res pixels: red below the low-battery share.
+    battery_bar_size: (30, 5),
+    feed_line_spacing: 10,
 )

@@ -165,16 +165,22 @@ fn deadzone(stick: Vec2, zone: f32) -> Vec2 {
 /// stick click to run, the interact binding (`config/controls.ron`) held to work
 /// on what the player faces, the current look, and the weapon buttons (the
 /// left mouse button fires only while the mouse is `captured`, so the click
-/// that captures it doesn't shoot).
+/// that captures it doesn't shoot). At the camera console, the left and
+/// right mouse buttons (or the pad buttons in `cameras`) flip to the next and
+/// previous camera.
 pub fn player_command(
     input: &InputState,
     look: Look,
     config: &ViewConfig,
     tick: u64,
-    interact: &crate::prompt::InteractBinding,
-    weapons: &crate::prompt::WeaponBindings,
+    bindings: crate::prompt::Bindings<'_>,
     captured: bool,
 ) -> PlayerCommand {
+    let crate::prompt::Bindings {
+        interact,
+        weapons,
+        cameras,
+    } = bindings;
     let key = |k: KeyCode| if input.key_down(k) { 1.0 } else { 0.0 };
     let keys = Vec2::new(
         key(KeyCode::KeyD) - key(KeyCode::KeyA),
@@ -202,8 +208,13 @@ pub fn player_command(
         reload: input.key_down(weapons.reload_key) || input.gamepad_down(weapons.reload_button),
         switch: input.key_down(weapons.switch_key) || input.gamepad_down(weapons.switch_button),
         holster: input.key_down(weapons.holster_key) || input.gamepad_down(weapons.holster_button),
-        // Flipping cameras gets its bindings with the feed (D-083, step 3).
-        camera_flip: 0,
+        camera_flip: {
+            let next = (captured && input.mouse_down(MouseButton::Left))
+                || input.gamepad_down(cameras.next_button);
+            let prev = (captured && input.mouse_down(MouseButton::Right))
+                || input.gamepad_down(cameras.prev_button);
+            i8::from(next) - i8::from(prev)
+        },
     }
 }
 

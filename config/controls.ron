@@ -19,4 +19,9 @@
     // Put the weapon away (work needs free hands) or draw it again.
     holster_key: "F",
     holster_button: "LeftBumper",
+    // At the camera console: the next and previous camera. On a keyboard
+    // and mouse they are the left and right mouse buttons; on a pad, these.
+    // (Moving steps away from the console.)
+    camera_next_button: "RightBumper",
+    camera_prev_button: "LeftBumper",
 )

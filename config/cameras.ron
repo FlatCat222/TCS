@@ -30,6 +30,11 @@
     boiler_vented_charge: 0.0,
     // Moving this hard (0 to 1) steps away from the console: it powers down.
     step_away: 0.5,
+    // The feed (presentation only): its picture changes 12 times a second
+    // and holds in between, like cheap video; it is seen from a little in
+    // front of each lens.
+    feed_fps: 12.0,
+    feed_lens_offset: 0.25,
     // In the order the feed flips through them. They pan like a fan: a
     // sweep across, a rest at the side, a sweep back (offset so they don't
     // all turn together).
@@ -51,8 +56,9 @@
         ),
         (
             name: "HOLD",
-            // High on the bulkhead, looking forward over the crates.
-            position: (2.5, 1.5, -1.4),
+            // High on the bulkhead over the doorway, looking forward down
+            // the aisle between the crates.
+            position: (0.0, 1.6, -1.4),
             yaw_degrees: 0.0,
             pitch_degrees: -20.0,
             pan_degrees: 60.0,

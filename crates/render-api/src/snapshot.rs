@@ -130,6 +130,21 @@ impl RenderSnapshot {
         self.draws.clear();
         self.ui.clear();
     }
+
+    /// Copies `other`'s scene (camera, draws, lighting, fog, clear color,
+    /// water, sky) into this one, leaving this one's UI alone. Reuses the
+    /// draw list's capacity, so holding a frame (a low-frame-rate view) and
+    /// showing it again costs no allocation once warmed up.
+    pub fn copy_scene_from(&mut self, other: &Self) {
+        self.camera = other.camera;
+        self.draws.clear();
+        self.draws.extend_from_slice(&other.draws);
+        self.lighting = other.lighting;
+        self.fog = other.fog;
+        self.clear_color = other.clear_color;
+        self.water = other.water;
+        self.sky = other.sky;
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +162,25 @@ mod tests {
         s.clear();
         assert!(s.draws.is_empty());
         assert_eq!(s.draws.capacity(), cap);
+    }
+
+    #[test]
+    fn copying_a_scene_keeps_the_ui_and_the_capacity() {
+        let mut held = RenderSnapshot::default();
+        held.draws.extend((0..10).map(|i| DrawItem {
+            mesh: Handle::from_raw(i, 0),
+            model: Mat4::IDENTITY,
+        }));
+        held.clear_color = 7;
+        let mut frame = RenderSnapshot::default();
+        frame.draws.reserve(100);
+        frame.ui.rect(crate::Anchor::TopLeft, (0, 0), (4, 4), 1);
+        let cap = frame.draws.capacity();
+        frame.copy_scene_from(&held);
+        assert_eq!(frame.draws, held.draws);
+        assert_eq!(frame.clear_color, 7);
+        assert_eq!(frame.ui.items().len(), 1, "its own UI stays");
+        assert_eq!(frame.draws.capacity(), cap);
     }
 
     #[test]

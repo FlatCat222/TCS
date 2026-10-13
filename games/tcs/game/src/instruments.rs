@@ -665,6 +665,58 @@ mod tests {
             write_bmp(&path, renderer.frame().0, &look, 2);
             eprintln!("wrote {}", path.display());
         }
+        // The camera feed (D-086): booting, then each camera (the deck one
+        // on a PlayStation pad, the rest on a keyboard and mouse), with the
+        // battery a little low on the last one.
+        {
+            use engine_platform::labels::{GamepadStyle, InputDevice};
+            use tcs_sim::cameras::Power;
+            let cameras = sim.cameras_config().clone();
+            let mut feed_view = crate::cameras::Feed::new(load("ui.ron"), &look);
+            let bindings = crate::prompt::CameraBindings::new(&load("controls.ron"));
+            let t = sim.elapsed_seconds();
+            let shots = [
+                ("feed_booting", Power::Booting, 0, 1.0),
+                ("feed_deck", Power::On, 0, 0.8),
+                ("feed_hold", Power::On, 1, 0.8),
+                ("feed_boiler", Power::On, 2, 0.8),
+                ("feed_mast", Power::On, 3, 0.15),
+            ];
+            for (name, power, camera, charge) in shots {
+                let feed = tcs_sim::CameraFeed {
+                    power,
+                    boot_fraction: 0.6,
+                    camera,
+                    position: Vec3::ZERO,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    charge,
+                    flip_noise: 0.0,
+                    battery_noise: 0.0,
+                };
+                let device = if camera == 0 {
+                    InputDevice::Gamepad(GamepadStyle::PlayStation)
+                } else {
+                    InputDevice::KeyboardMouse
+                };
+                snapshot.clear();
+                feed_view.extract(
+                    &feed,
+                    &cameras,
+                    &scene,
+                    &ship_pose,
+                    (1.0, t),
+                    sim.sea(),
+                    800.0,
+                    &mut snapshot,
+                );
+                feed_view.draw(&feed, &cameras, &bindings, device, t, &mut snapshot);
+                renderer.render(&snapshot, scene.meshes()).unwrap();
+                let path = Path::new(&out).join(format!("{name}.bmp"));
+                write_bmp(&path, renderer.frame().0, &look, 2);
+                eprintln!("wrote {}", path.display());
+            }
+        }
         // Over the shoulder: the flintlock just fired at the skeleton on the
         // deck (recoil, flash, crosshair, readout); then the same view with
         // that skeleton half fallen apart.
