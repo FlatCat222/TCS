@@ -148,6 +148,9 @@ pub struct PlayerCommand {
     pub reload: bool,
     pub switch: bool,
     pub holster: bool,
+    /// At the camera station: held flip input, -1 back, +1 on, 0 neither
+    /// (the sim acts on presses).
+    pub camera_flip: i8,
 }
 
 /// The input a player is currently acting on (sim state).
@@ -163,6 +166,7 @@ pub struct PlayerInput {
     pub reload: bool,
     pub switch: bool,
     pub holster: bool,
+    pub camera_flip: i8,
 }
 
 impl From<&PlayerCommand> for PlayerInput {
@@ -177,6 +181,7 @@ impl From<&PlayerCommand> for PlayerInput {
             reload: c.reload,
             switch: c.switch,
             holster: c.holster,
+            camera_flip: c.camera_flip.signum(),
         }
     }
 }

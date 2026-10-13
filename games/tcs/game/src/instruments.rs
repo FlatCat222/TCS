@@ -468,6 +468,7 @@ mod tests {
             voyage: load("voyage.ron"),
             skeletons: load("skeletons.ron"),
             weapons: load("weapons.ron"),
+            cameras: load("cameras.ron"),
             seed: 5,
         })
         .unwrap();

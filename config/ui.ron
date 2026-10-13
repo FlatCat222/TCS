@@ -7,6 +7,7 @@
     turn_valve: "TURN THE VALVE",
     tighten: "TIGHTEN THE LASHINGS",
     take_shot: "TAKE SHOT",
+    start_cameras: "START THE CAMERAS",
     // Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     free_hands: "FREE YOUR HANDS",
     text_color: "e8e0cc",

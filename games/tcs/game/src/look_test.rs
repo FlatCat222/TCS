@@ -417,6 +417,7 @@ mod tests {
             voyage: tcs_sim::voyage::VoyageConfig::default(),
             skeletons: tcs_sim::skeleton::SkeletonConfig::default(),
             weapons: tcs_sim::weapons::WeaponsConfig::default(),
+            cameras: tcs_sim::cameras::CamerasConfig::default(),
             seed: 1,
         })
         .unwrap()

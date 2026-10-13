@@ -19,6 +19,7 @@ use engine_ecs::{Entity, World};
 use engine_platform::{InputEvent, InputState, KeyCode};
 use engine_render_api::{Camera, RenderSnapshot};
 use engine_scene::{GlobalTransform, Name, PreviousGlobalTransform};
+use tcs_sim::cameras::CamerasConfig;
 use tcs_sim::player::{PlayerConfig, PlayerState};
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
@@ -107,6 +108,7 @@ impl Tcs {
         let voyage: VoyageConfig = ctx.load_config("voyage.ron")?;
         let skeletons: SkeletonConfig = ctx.load_config("skeletons.ron")?;
         let weapons: WeaponsConfig = ctx.load_config("weapons.ron")?;
+        let cameras: CamerasConfig = ctx.load_config("cameras.ron")?;
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
@@ -127,6 +129,7 @@ impl Tcs {
             voyage,
             skeletons,
             weapons,
+            cameras,
             seed,
         })?;
         let instruments = Instruments::new(

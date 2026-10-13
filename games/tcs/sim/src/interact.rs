@@ -33,6 +33,8 @@ pub enum Job {
     Tighten,
     /// The ammunition locker: fill the pouch.
     TakeShot,
+    /// The camera station: switch the cameras on (GDD 6.3).
+    StartCameras,
 }
 
 /// The job a player faces, for the client: what it is and, while they hold

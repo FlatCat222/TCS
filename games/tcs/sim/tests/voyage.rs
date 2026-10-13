@@ -31,6 +31,7 @@ fn sim(seed: u64) -> Sim {
         voyage: voyage_config(),
         skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
         weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
+        cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
         seed,
     })
     .unwrap()
@@ -658,6 +659,174 @@ fn three_hits_black_the_player_out_where_they_fell() {
     assert!(
         hit_after > f64::from(player_config.grace_seconds),
         "hit {hit_after} s after coming to"
+    );
+}
+
+fn cameras_config() -> tcs_sim::cameras::CamerasConfig {
+    engine_core::config::load_ron(&config_dir().join("cameras.ron")).unwrap()
+}
+
+/// Player 0 at the camera console, facing it (yaw, pitch).
+fn at_the_console(sim: &mut Sim) -> (f32, f32) {
+    let (x, y, z) = cameras_config().station;
+    let feet = (f64::from(x) + 1.1, 2.0, f64::from(z));
+    stand(sim, feet);
+    // Facing port (yaw 90 degrees turns left from the bow), down a little
+    // from eye height to the console.
+    let eye = 2.0 + f64::from(voyage_config().interact.eye_height);
+    let pitch = ((f64::from(y) - eye) / 1.1).atan() as f32;
+    (std::f32::consts::FRAC_PI_2, pitch)
+}
+
+/// One tick of player 0 at the console with a flip input and movement.
+fn watch(sim: &mut Sim, look: (f32, f32), flip: i8, forward: f32) {
+    sim.push_command(Command::Player(PlayerCommand {
+        player: 0,
+        tick: sim.ticks() + 1,
+        yaw: look.0,
+        pitch: look.1,
+        camera_flip: flip,
+        movement: Vec2::new(0.0, forward),
+        ..Default::default()
+    }));
+    sim.tick(1.0 / 60.0);
+}
+
+/// Switches the cameras on at the console and waits out the boot.
+fn boot_cameras(sim: &mut Sim) -> (f32, f32) {
+    let config = cameras_config();
+    let look = at_the_console(sim);
+    for _ in 0..30 {
+        act(sim, look.0, look.1, false, false); // settle on the floor
+    }
+    let work = sim.player_work(0).expect("facing the console");
+    assert_eq!(work.job, tcs_sim::interact::Job::StartCameras);
+    for _ in 0..((config.start_seconds + 0.1) * 60.0) as usize {
+        act(sim, look.0, look.1, false, true);
+    }
+    let feed = sim.camera_feed(0).expect("at the station");
+    assert_eq!(feed.power, tcs_sim::cameras::Power::Booting);
+    for _ in 0..((config.boot_seconds + 0.1) * 60.0) as usize {
+        watch(sim, look, 0, 0.0);
+    }
+    assert_eq!(
+        sim.camera_feed(0).unwrap().power,
+        tcs_sim::cameras::Power::On
+    );
+    look
+}
+
+#[test]
+fn the_cameras_boot_flip_and_power_down_when_the_player_steps_away() {
+    let config = cameras_config();
+    let mut sim = sim(21);
+    let look = boot_cameras(&mut sim);
+    let p = sim.player(0).unwrap();
+    let feet = sim.world().get::<Transform>(p).unwrap().translation;
+    let feed = sim.camera_feed(0).unwrap();
+    assert_eq!(feed.camera, 0);
+    assert!(
+        feed.flip_noise > 0.9,
+        "the first picture comes up in static"
+    );
+    assert_eq!(feed.position, config.cameras[0].position());
+    // One press flips once, however long it is held.
+    for _ in 0..30 {
+        watch(&mut sim, look, 1, 0.0);
+    }
+    let feed = sim.camera_feed(0).unwrap();
+    assert_eq!(feed.camera, 1);
+    assert_eq!(feed.position, config.cameras[1].position());
+    // Back past the first wraps to the last.
+    for flip in [0, -1, 0, -1] {
+        watch(&mut sim, look, flip, 0.0);
+    }
+    assert_eq!(
+        usize::from(sim.camera_feed(0).unwrap().camera),
+        config.cameras.len() - 1
+    );
+    // Watching, the trigger draws no weapon and nobody else's job is on
+    // offer.
+    for _ in 0..10 {
+        act(&mut sim, look.0, look.1, true, false);
+    }
+    let arms = sim.arms(0).unwrap();
+    assert!(arms.hands_free() && arms.shots == 0, "{arms:?}");
+    assert!(sim.player_work(0).is_none());
+    let moved = (sim.world().get::<Transform>(p).unwrap().translation - feet).length();
+    assert!(moved < 1e-6, "stands at the console: moved {moved} m");
+    // Stepping away powers it down; the battery has run a little.
+    watch(&mut sim, look, 0, 1.0);
+    assert!(sim.camera_feed(0).is_none());
+    let cameras = sim.camera_system().unwrap();
+    assert_eq!(cameras.power, tcs_sim::cameras::Power::Off);
+    assert!(cameras.charge < 1.0 && cameras.charge > 0.95, "{cameras:?}");
+    // It can be switched on again straight away (it isn't flat).
+    for _ in 0..30 {
+        act(&mut sim, look.0, look.1, false, false);
+    }
+    let look = at_the_console(&mut sim);
+    for _ in 0..30 {
+        act(&mut sim, look.0, look.1, false, false);
+    }
+    assert_eq!(
+        sim.player_work(0).map(|w| w.job),
+        Some(tcs_sim::interact::Job::StartCameras)
+    );
+}
+
+#[test]
+fn a_hit_knocks_the_player_off_the_cameras() {
+    let mut sim = sim(22);
+    let look = boot_cameras(&mut sim);
+    let p = sim.player(0).unwrap();
+    let feet = sim.world().get::<Transform>(p).unwrap().translation;
+    // A skeleton right behind them, in the cabin.
+    idle_skeleton(&mut sim, (feet.x + 1.0, feet.y, feet.z));
+    let hit = (0..60 * 10).find(|_| {
+        watch(&mut sim, look, 0, 0.0);
+        sim.health(0).unwrap().hits_taken > 0
+    });
+    assert!(hit.is_some(), "the skeleton swung");
+    assert!(sim.camera_feed(0).is_none());
+    assert_eq!(
+        sim.camera_system().unwrap().power,
+        tcs_sim::cameras::Power::Off
+    );
+}
+
+#[test]
+fn the_boiler_charges_the_camera_battery() {
+    let config = cameras_config();
+    let charged = |fault: bool, vented: bool| {
+        let mut sim = sim(23);
+        let world = sim.world_mut();
+        for (_, c) in world.query::<&mut tcs_sim::cameras::CameraSystem>().iter() {
+            c.charge = 0.0;
+        }
+        for (_, b) in world.query::<&mut Boiler>().iter() {
+            b.fault = fault;
+            b.vent_left = if vented { 1000.0 } else { 0.0 };
+        }
+        for _ in 0..60 * 30 {
+            sim.tick(1.0 / 60.0);
+        }
+        sim.camera_system().unwrap().charge
+    };
+    let normal = charged(false, false);
+    assert!(
+        (normal - 30.0 / config.recharge_seconds).abs() < 1e-3,
+        "{normal}"
+    );
+    let fault = charged(true, false);
+    assert!(
+        (fault - normal * config.boiler_fault_charge).abs() < 1e-3,
+        "{fault}"
+    );
+    let vented = charged(false, true);
+    assert!(
+        (vented - normal * config.boiler_vented_charge).abs() < 1e-3,
+        "{vented}"
     );
 }
 

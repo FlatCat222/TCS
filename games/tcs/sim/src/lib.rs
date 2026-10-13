@@ -11,8 +11,10 @@
 //! waves), the ship with its motion and layout, the player, and the voyage:
 //! the night clock and progress, the director, and the ship's systems (the
 //! COMPASS™, the boiler, the cargo) that players work on (D-076); the
-//! skeletons, the players' weapons, and their health (D-079 to D-081).
+//! skeletons, the players' weapons, and their health (D-079 to D-081); the
+//! camera system (D-083).
 
+pub mod cameras;
 pub mod health;
 pub mod interact;
 pub mod layout;
@@ -37,6 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use engine_core::math::Vec3;
 
+use crate::cameras::{CameraSystem, CamerasConfig, Power, ViewerInput};
 use crate::health::Health;
 use crate::interact::{Job, PlayerAction, PlayerWork, Workable};
 use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
@@ -65,6 +68,8 @@ pub struct SimConfig {
     pub skeletons: SkeletonConfig,
     /// The weapons and ammunition (`config/weapons.ron`).
     pub weapons: WeaponsConfig,
+    /// The ship's cameras (`config/cameras.ron`).
+    pub cameras: CamerasConfig,
     /// Seeds all sim randomness. The host picks it.
     pub seed: u64,
 }
@@ -130,6 +135,7 @@ pub struct Sim {
     voyage_config: VoyageConfig,
     skeleton_config: SkeletonConfig,
     weapons_config: WeaponsConfig,
+    cameras_config: CamerasConfig,
     /// Where creatures walk, and the points skeletons wander between.
     nav: NavGraph,
     wander_points: Vec<usize>,
@@ -241,6 +247,7 @@ impl Sim {
         let compass = part("compass".into(), config.voyage.compass.position);
         let boiler = part("boiler".into(), config.voyage.boiler.position);
         let locker_entity = part("ammunition locker".into(), locker.position);
+        let station = part("camera station".into(), config.cameras.station);
         let crates: Vec<Entity> = cargo
             .crates
             .iter()
@@ -258,6 +265,7 @@ impl Sim {
         for (e, wear) in crates.into_iter().zip(crate_wear) {
             world.insert(e, Crate::new(wear));
         }
+        world.insert(station, CameraSystem::default());
 
         register_components(&mut world);
         let spawn = Vec3::from(spawn);
@@ -281,6 +289,7 @@ impl Sim {
             voyage_config: config.voyage,
             skeleton_config: config.skeletons,
             weapons_config: config.weapons,
+            cameras_config: config.cameras,
             nav,
             wander_points,
             workables: Vec::new(),
@@ -326,6 +335,7 @@ impl Sim {
         self.run_skeletons(dt as f32);
         self.run_health(dt as f32);
         self.run_voyage(dt);
+        self.run_cameras(dt as f32);
         self.time_trips();
         self.propagation.run(&self.world);
     }
@@ -456,6 +466,7 @@ impl Sim {
             motion: &motion,
             rotation: motion.rotation(&config),
         };
+        let viewer = camera_viewer(world);
         let mut players = world.query::<(
             &mut Transform,
             &mut PlayerState,
@@ -464,8 +475,9 @@ impl Sim {
         )>();
         for (e, (transform, state, input, config)) in players.iter() {
             // Out cold, a player lies still where they fell (no sliding on
-            // the tilting deck).
-            if world.get::<Health>(e).is_some_and(|h| h.blacked_out()) {
+            // the tilting deck). At the camera station, they stand at the
+            // console (moving steps away: `run_cameras`).
+            if viewer == Some(e) || world.get::<Health>(e).is_some_and(|h| h.blacked_out()) {
                 state.velocity = Vec3::ZERO;
                 continue;
             }
@@ -531,11 +543,27 @@ impl Sim {
                 });
             }
         }
+        for (e, (cameras, t)) in world.query::<(&CameraSystem, &Transform)>().iter() {
+            if cameras.can_start() {
+                workables.push(Workable {
+                    entity: e,
+                    position: t.translation.as_vec3(),
+                    hold_seconds: self.cameras_config.start_seconds,
+                });
+            }
+        }
 
+        let viewer = camera_viewer(world);
         let mut done = std::mem::take(&mut self.jobs_done);
         done.clear();
         let mut players = world.query::<(&Transform, &PlayerInput, &mut PlayerAction, &Arms)>();
         for (player, (t, input, action, arms)) in players.iter() {
+            // Watching the cameras, a player works on nothing else.
+            if viewer == Some(player) {
+                action.facing = None;
+                action.step(false, None, dt);
+                continue;
+            }
             let target = interact::facing(
                 t.translation.as_vec3(),
                 input.yaw,
@@ -577,6 +605,12 @@ impl Sim {
                 tracing::info!("boiler fixed");
             } else if let Some(c) = self.world.get_mut::<Crate>(e) {
                 c.tighten();
+            } else if let Some(cameras) = self.world.get_mut::<CameraSystem>(e) {
+                // (Two players finishing on the same tick: the first gets it.)
+                if cameras.can_start() {
+                    cameras.start(player, &self.cameras_config);
+                    tracing::info!(charge = cameras.charge, "cameras booting");
+                }
             }
         }
         self.workables = workables;
@@ -608,13 +642,19 @@ impl Sim {
         let mut felled = std::mem::take(&mut self.felled);
         felled.clear();
         let time = self.elapsed_seconds;
+        let viewer = camera_viewer(world);
         let mut players = world.query::<(&Transform, &PlayerInput, &PlayerState, &mut Arms)>();
         for (player, (t, input, state, arms)) in players.iter() {
-            let buttons = ArmsInput {
-                fire: input.fire,
-                reload: input.reload,
-                switch: input.switch,
-                holster: input.holster,
+            // Watching the cameras, the weapon stays put away.
+            let buttons = if viewer == Some(player) {
+                ArmsInput::default()
+            } else {
+                ArmsInput {
+                    fire: input.fire,
+                    reload: input.reload,
+                    switch: input.switch,
+                    holster: input.holster,
+                }
             };
             if !arms.step(buttons, weapons, dt) {
                 continue;
@@ -746,6 +786,13 @@ impl Sim {
                             blacked_out = out,
                             "a skeleton hit a player"
                         );
+                    }
+                    // A hit knocks the player off the camera feed (GDD 6.3).
+                    for (_, cameras) in self.world.query::<&mut CameraSystem>().iter() {
+                        if cameras.viewer == Some(player) {
+                            cameras.power_down();
+                            tracing::info!("knocked off the cameras");
+                        }
                     }
                 }
             }
@@ -884,6 +931,95 @@ impl Sim {
         }
     }
 
+    /// The camera system (GDD 6.3, D-083): the viewer's flips, stepping
+    /// away, the battery draining while it shows a feed and charging from
+    /// the boiler while it is off.
+    fn run_cameras(&mut self, dt: f32) {
+        let config = &self.cameras_config;
+        let world = &self.world;
+        let arrived = world
+            .query::<&Voyage>()
+            .iter()
+            .next()
+            .is_some_and(|(_, v)| v.arrived);
+        // The boiler charges the battery: slower with a problem, not at all
+        // with its steam vented.
+        let charge_rate = world
+            .query::<&Boiler>()
+            .iter()
+            .next()
+            .map_or(1.0, |(_, b)| {
+                if b.vent_left > 0.0 {
+                    config.boiler_vented_charge
+                } else if b.fault {
+                    config.boiler_fault_charge
+                } else {
+                    1.0
+                }
+            });
+        for (_, cameras) in world.query::<&mut CameraSystem>().iter() {
+            let mut input = ViewerInput::default();
+            if let Some(viewer) = cameras.viewer {
+                match world.get::<PlayerInput>(viewer) {
+                    Some(i) => {
+                        input.flip = i.camera_flip.signum();
+                        // Moving steps away from the console; blacking out
+                        // or arriving in port ends the watch too.
+                        input.leave = i.movement.length() >= config.step_away
+                            || arrived
+                            || world.get::<Health>(viewer).is_some_and(|h| h.blacked_out());
+                    }
+                    // The viewer left the game.
+                    None => input.leave = true,
+                }
+            }
+            let was = cameras.power;
+            if cameras.step(config, input, charge_rate, config.cameras.len(), dt) {
+                tracing::info!("the camera battery ran flat");
+            } else if was != Power::Off && cameras.power == Power::Off {
+                tracing::info!(charge = cameras.charge, "cameras off");
+            }
+        }
+    }
+
+    /// The camera tunables in use.
+    pub fn cameras_config(&self) -> &CamerasConfig {
+        &self.cameras_config
+    }
+
+    /// The camera system's state.
+    pub fn camera_system(&self) -> Option<CameraSystem> {
+        self.world
+            .query::<&CameraSystem>()
+            .iter()
+            .next()
+            .map(|(_, c)| *c)
+    }
+
+    /// The camera feed player `id` is watching, if they are at the station
+    /// (booting or on), for the client to show.
+    pub fn camera_feed(&self, id: u8) -> Option<CameraFeed> {
+        let player = self.player(id)?;
+        let cameras = self.camera_system()?;
+        if cameras.viewer != Some(player) {
+            return None;
+        }
+        let config = &self.cameras_config;
+        let camera = config.cameras.get(usize::from(cameras.selected));
+        let (yaw, pitch) = camera.map_or((0.0, 0.0), |c| c.look(self.elapsed_seconds));
+        Some(CameraFeed {
+            power: cameras.power,
+            boot_fraction: cameras.boot_fraction(config),
+            camera: cameras.selected,
+            position: camera.map_or(Vec3::ZERO, |c| c.position()),
+            yaw,
+            pitch,
+            charge: cameras.charge,
+            flip_noise: cameras.flip_noise(config),
+            battery_noise: cameras.battery_noise(config),
+        })
+    }
+
     /// The voyage tunables in use.
     pub fn voyage_config(&self) -> &VoyageConfig {
         &self.voyage_config
@@ -989,6 +1125,10 @@ impl Sim {
         }
         for (_, locker) in world.query::<&mut AmmoLocker>().iter() {
             locker.stock = self.weapons_config.locker.stock;
+        }
+        // Off, with a full battery, on the first camera.
+        for (_, cameras) in world.query::<&mut CameraSystem>().iter() {
+            *cameras = CameraSystem::default();
         }
         // So players don't slide from where they stood to the spawn point.
         self.propagation.run(&self.world);
@@ -1142,6 +1282,8 @@ impl Sim {
             Some((Job::Tighten, config.cargo.tighten_seconds))
         } else if world.get::<AmmoLocker>(entity).is_some() {
             Some((Job::TakeShot, self.weapons_config.locker.take_seconds))
+        } else if world.get::<CameraSystem>(entity).is_some() {
+            Some((Job::StartCameras, self.cameras_config.start_seconds))
         } else {
             None
         }
@@ -1293,6 +1435,36 @@ pub struct SkeletonView {
     pub windup: f32,
 }
 
+/// The camera feed a player at the station is watching (`Sim::camera_feed`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraFeed {
+    /// Booting (no picture yet) or on.
+    pub power: Power,
+    /// 0 to 1 while booting.
+    pub boot_fraction: f32,
+    /// The camera on the feed (index into the cameras config).
+    pub camera: u8,
+    /// Where the camera is and where it looks right now, ship space.
+    pub position: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// The battery, 0 to 1.
+    pub charge: f32,
+    /// The heavy static after a flip (1 just after, fading to 0) and the
+    /// static of a low battery (0 until it runs low, 1 when empty).
+    pub flip_noise: f32,
+    pub battery_noise: f32,
+}
+
+/// The player watching the cameras, if anyone is.
+fn camera_viewer(world: &World) -> Option<Entity> {
+    world
+        .query::<&CameraSystem>()
+        .iter()
+        .next()
+        .and_then(|(_, c)| c.viewer)
+}
+
 /// The whole sim state as plain data (`Sim::snapshot`): save files,
 /// replays, and in future multiplayer state transfer. Serialize it with
 /// serde (for example to RON).
@@ -1344,6 +1516,7 @@ fn register_components(world: &mut World) {
     world.register_component::<Compass>();
     world.register_component::<Boiler>();
     world.register_component::<Crate>();
+    world.register_component::<CameraSystem>();
 }
 
 /// A delivery's night, all drawn from its seed (the same seed gives the same
@@ -1419,6 +1592,7 @@ mod tests {
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
+            cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
             seed: 1,
         })
         .unwrap()
@@ -1650,6 +1824,7 @@ mod tests {
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
+            cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
             seed: 1,
         });
         assert_eq!(
@@ -1732,6 +1907,7 @@ mod tests {
             voyage: engine_core::config::load_ron(&dir.join("voyage.ron")).unwrap(),
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
+            cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
             seed,
         })
         .unwrap()

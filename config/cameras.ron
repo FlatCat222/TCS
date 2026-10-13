@@ -1,0 +1,78 @@
+// The ship's cameras (GDD 6.3, D-083). Times are real seconds; positions are
+// ship space (x, y, z), meters; yaw turns left from the bow (180 looks aft),
+// pitch looks up.
+(
+    // The console in the cabin under the quarterdeck (the electrical deck on
+    // the final ship), against the port wall.
+    station: (-4.1, 3.0, 13.0),
+    // Hold interact this long to switch it on, then it boots.
+    start_seconds: 0.5,
+    boot_seconds: 3.0,
+    // A full battery: about 3 minutes of watching.
+    battery_seconds: 180.0,
+    // Empty to full while switched off (tune by feel).
+    recharge_seconds: 240.0,
+    // After running flat, it won't boot until the battery is back to 30%.
+    reboot_charge: 0.3,
+    // Static creeps in below 20% (the last 36 s), until it shuts off.
+    low_charge: 0.2,
+    // Each flip starts in heavy static that clears over this long.
+    flip_static_seconds: 2.0,
+    // The boiler charges the battery: at half rate with a problem, not at
+    // all while its steam is vented.
+    boiler_fault_charge: 0.5,
+    boiler_vented_charge: 0.0,
+    // Moving this hard (0 to 1) steps away from the console: it powers down.
+    step_away: 0.5,
+    // In the order the feed flips through them. They pan like a fan: a
+    // sweep across, a rest at the side, a sweep back (offset so they don't
+    // all turn together).
+    cameras: [
+        (
+            name: "DECK",
+            // On a post at the bow, looking aft along the main deck, between
+            // the port and starboard rails.
+            position: (0.0, 4.2, -17.6),
+            yaw_degrees: 180.0,
+            pitch_degrees: -18.0,
+            pan_degrees: 70.0,
+            sweep_seconds: 3.0,
+            dwell_seconds: 1.75,
+            offset_seconds: 0.0,
+            fov_degrees: 60.0,
+        ),
+        (
+            name: "HOLD",
+            // High on the bulkhead, looking forward over the crates.
+            position: (2.5, 1.5, -1.4),
+            yaw_degrees: 0.0,
+            pitch_degrees: -20.0,
+            pan_degrees: 60.0,
+            sweep_seconds: 3.0,
+            dwell_seconds: 1.75,
+            offset_seconds: 3.3,
+            fov_degrees: 60.0,
+        ),
+        (
+            name: "BOILER",
+            // On the bulkhead's aft side, looking aft at the boiler.
+            position: (-3.8, 1.5, -0.6),
+            yaw_degrees: 180.0,
+            pitch_degrees: -15.0,
+            pan_degrees: 60.0,
+            sweep_seconds: 3.0,
+            dwell_seconds: 1.75,
+            offset_seconds: 6.6,
+            fov_degrees: 60.0,
+        ),
+        (
+            name: "MAST",
+            // Below the yard, looking down and aft over the deck. Fixed.
+            position: (0.0, 14.5, -5.3),
+            yaw_degrees: 180.0,
+            pitch_degrees: -65.0,
+            pan_degrees: 0.0,
+            fov_degrees: 70.0,
+        ),
+    ],
+)

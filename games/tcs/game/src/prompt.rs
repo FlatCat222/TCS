@@ -26,6 +26,7 @@ pub struct UiConfig {
     pub turn_valve: String,
     pub tighten: String,
     pub take_shot: String,
+    pub start_cameras: String,
     /// Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     pub free_hands: String,
     /// Colors as palette hex: text, its shadow, and the bar's back and fill.
@@ -81,6 +82,7 @@ impl Default for UiConfig {
             turn_valve: "TURN THE VALVE".into(),
             tighten: "TIGHTEN THE LASHINGS".into(),
             take_shot: "TAKE SHOT".into(),
+            start_cameras: "START THE CAMERAS".into(),
             free_hands: "FREE YOUR HANDS".into(),
             text_color: "e8e0cc".into(),
             shadow_color: "0b0c10".into(),
@@ -295,6 +297,7 @@ impl Prompt {
             Job::TurnValve => &c.turn_valve,
             Job::Tighten => &c.tighten,
             Job::TakeShot => &c.take_shot,
+            Job::StartCameras => &c.start_cameras,
         };
         let ui = &mut snapshot.ui;
         let (w, h) = c.bar_size;
@@ -368,6 +371,7 @@ mod tests {
             &config.turn_valve,
             &config.tighten,
             &config.take_shot,
+            &config.start_cameras,
         ] {
             assert!(
                 words.chars().all(engine_render_api::font::has_glyph),

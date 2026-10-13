@@ -202,6 +202,8 @@ pub fn player_command(
         reload: input.key_down(weapons.reload_key) || input.gamepad_down(weapons.reload_button),
         switch: input.key_down(weapons.switch_key) || input.gamepad_down(weapons.switch_button),
         holster: input.key_down(weapons.holster_key) || input.gamepad_down(weapons.holster_button),
+        // Flipping cameras gets its bindings with the feed (D-083, step 3).
+        camera_flip: 0,
     }
 }
 

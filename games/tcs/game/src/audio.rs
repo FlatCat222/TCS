@@ -524,8 +524,11 @@ impl ShipAudio {
             Job::Calibrate => (self.cues.working_calibrate, c.working_calibrate.clone()),
             Job::TurnValve => (self.cues.working_valve, c.working_valve.clone()),
             Job::Tighten => (self.cues.working_tighten, c.working_tighten.clone()),
-            // (The locker reuses the COMPASS click for now.)
-            Job::TakeShot => (self.cues.working_calibrate, c.working_calibrate.clone()),
+            // (The locker and the camera console reuse the COMPASS click for
+            // now.)
+            Job::TakeShot | Job::StartCameras => {
+                (self.cues.working_calibrate, c.working_calibrate.clone())
+            }
         };
         self.cue(sound, &cue, cue.volume);
     }
