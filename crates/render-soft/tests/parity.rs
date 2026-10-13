@@ -113,6 +113,7 @@ fn software_and_wgpu_retro_frames_match() {
             }),
         }),
         ui: Default::default(),
+        vhs: None,
     };
     // A prompt and a progress bar, like the game draws (D-077).
     let mut snapshot = snapshot;

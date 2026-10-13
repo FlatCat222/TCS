@@ -25,7 +25,8 @@ use engine_core::Handle;
 use engine_core::math::{DVec3, Quat, Vec3};
 use engine_ecs::Entity;
 use engine_platform::labels::InputDevice;
-use engine_render_api::{Anchor, Camera, Look, MeshInstance, RenderSnapshot};
+use engine_render_api::font::{ADVANCE, GLYPH_HEIGHT, text_width};
+use engine_render_api::{Anchor, Camera, Look, MeshInstance, RenderSnapshot, UiLayer, Vhs};
 use engine_scene::{GlobalTransform, Transform};
 use tcs_sim::CameraFeed;
 use tcs_sim::cameras::{CamerasConfig, Power};
@@ -241,9 +242,100 @@ impl CameraProps {
     }
 }
 
+/// The feed's cheap-video look (`config/feed.ron`, D-087): each strength is
+/// the normal amount, plus the extra after a flip (scaled by the fading flip
+/// static), plus the extra of a low battery (scaled by how low).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FeedConfig {
+    /// Palette hex colors for the snow.
+    pub snow_colors: [String; 4],
+    /// New snow this many times a second.
+    pub static_fps: f32,
+    pub snow: f32,
+    pub jitter: f32,
+    pub bleed: u32,
+    pub band_height: f32,
+    pub band_shift: u32,
+    pub band_snow: f32,
+    /// Seconds for the tracking band to roll from the bottom to the top.
+    pub band_seconds: f32,
+    pub flip_snow: f32,
+    pub flip_jitter: f32,
+    pub flip_bleed: u32,
+    pub flip_band_height: f32,
+    pub flip_band_shift: u32,
+    pub battery_snow: f32,
+    pub battery_jitter: f32,
+    pub battery_bleed: u32,
+    pub battery_band_height: f32,
+    pub battery_band_shift: u32,
+    /// The most snow there ever is (fairness: shapes stay readable).
+    pub max_snow: f32,
+}
+
+impl Default for FeedConfig {
+    fn default() -> Self {
+        Self {
+            snow_colors: ["e8e0cc", "62666d", "2b2e33", "0b0c10"].map(String::from),
+            static_fps: 30.0,
+            snow: 0.015,
+            jitter: 0.03,
+            bleed: 1,
+            band_height: 0.05,
+            band_shift: 2,
+            band_snow: 0.08,
+            band_seconds: 7.0,
+            flip_snow: 0.1,
+            flip_jitter: 0.6,
+            flip_bleed: 1,
+            flip_band_height: 0.3,
+            flip_band_shift: 6,
+            battery_snow: 0.25,
+            battery_jitter: 0.3,
+            battery_bleed: 1,
+            battery_band_height: 0.25,
+            battery_band_shift: 4,
+            max_snow: 0.3,
+        }
+    }
+}
+
+impl FeedConfig {
+    /// The look at render time `t` for a feed with this much flip static
+    /// and battery static (each 0 to 1).
+    pub fn vhs(&self, snow_colors: [u8; 4], flip: f32, battery: f32, t: f64) -> Vhs {
+        let (f, b) = (flip.clamp(0.0, 1.0), battery.clamp(0.0, 1.0));
+        let extra = |base: u32, flip: u32, battery: u32| {
+            base + (f * flip as f32).round() as u32 + (b * battery as f32).round() as u32
+        };
+        let band_height =
+            self.band_height + f * self.flip_band_height + b * self.battery_band_height;
+        // Rolling up: from just below the bottom to just above the top.
+        let roll = (t / f64::from(self.band_seconds.max(0.1))).rem_euclid(1.0) as f32;
+        Vhs {
+            seed: (t * f64::from(self.static_fps.max(1.0))).floor() as i64 as u32,
+            snow: (self.snow + f * self.flip_snow + b * self.battery_snow).min(self.max_snow),
+            snow_colors,
+            bleed: extra(self.bleed, self.flip_bleed, self.battery_bleed),
+            jitter: (self.jitter + f * self.flip_jitter + b * self.battery_jitter).min(1.0),
+            band_top: 1.0 - roll * (1.0 + band_height),
+            band_height,
+            band_shift: extra(
+                self.band_shift,
+                self.flip_band_shift,
+                self.battery_band_shift,
+            ),
+            band_snow: self.band_snow,
+        }
+    }
+}
+
 /// The fullscreen camera feed for the player at the console.
 pub struct Feed {
     config: UiConfig,
+    look: FeedConfig,
+    snow_colors: [u8; 4],
     text: u8,
     shadow: u8,
     back: u8,
@@ -260,8 +352,10 @@ pub struct Feed {
 }
 
 impl Feed {
-    pub fn new(config: UiConfig, look: &Look) -> Self {
+    pub fn new(config: UiConfig, feed: FeedConfig, look: &Look) -> Self {
         Self {
+            snow_colors: feed.snow_colors.each_ref().map(|c| palette_index(look, c)),
+            look: feed,
             text: palette_index(look, &config.text_color),
             shadow: palette_index(look, &config.shadow_color),
             back: palette_index(look, &config.report_back_color),
@@ -360,10 +454,20 @@ impl Feed {
                 ui.rect(Anchor::Center, (left, 4), (fill, h), self.bar);
             }
         } else {
+            // The cheap-video look over the picture, under the overlay.
+            snapshot.vhs =
+                Some(
+                    self.look
+                        .vhs(self.snow_colors, feed.flip_noise, feed.battery_noise, t),
+                );
             let name = config
                 .cameras
                 .get(usize::from(feed.camera))
                 .map_or("", |cam| cam.name.as_str());
+            // Each line sits on a dark box, so it reads over the static.
+            let digits = (u32::from(feed.camera) + 1).ilog10() as usize + 1;
+            let chars = c.feed_camera.chars().count() + 1 + digits + 3 + name.chars().count();
+            back_box(ui, Anchor::TopLeft, (4, 4), chars_width(chars), self.back);
             ui.text(
                 Anchor::TopLeft,
                 (4, 4),
@@ -373,6 +477,8 @@ impl Feed {
             );
             // REC with a light blinking once a second.
             let light = 5;
+            let rec_width = text_width(&c.feed_rec) + 3 + light;
+            back_box(ui, Anchor::TopRight, (-4, 4), rec_width, self.back);
             if t.rem_euclid(1.0) < 0.5 {
                 ui.rect(Anchor::TopRight, (-4, 5), (light, light), self.red);
             }
@@ -386,6 +492,8 @@ impl Feed {
             // The battery: "BATT" and a bar, red once it runs low.
             let (bw, bh) = c.battery_bar_size;
             let y = 4 + c.feed_line_spacing as i32;
+            let batt_width = bw + 4 + text_width(&c.feed_battery);
+            back_box(ui, Anchor::TopRight, (-4, y - 1), batt_width, self.back);
             ui.rect(Anchor::TopRight, (-4, y), (bw, bh), self.bar_back);
             let fill = ((bw as f32) * feed.charge.clamp(0.0, 1.0)).ceil() as u32;
             if fill > 0 {
@@ -425,6 +533,15 @@ impl Feed {
             lines.len()
         };
         for (i, (button, action)) in lines.into_iter().take(shown).enumerate() {
+            let chars = button.chars().count() + 2 + action.chars().count();
+            let offset = (-4, -4 - spacing * i as i32);
+            back_box(
+                ui,
+                Anchor::BottomRight,
+                offset,
+                chars_width(chars),
+                self.back,
+            );
             ui.text(
                 Anchor::BottomRight,
                 (-4, -4 - spacing * i as i32),
@@ -434,6 +551,32 @@ impl Feed {
             );
         }
     }
+}
+
+/// The width in pixels of a line of `chars` characters.
+fn chars_width(chars: usize) -> u32 {
+    (chars as u32 * ADVANCE).saturating_sub(1)
+}
+
+/// A dark box behind a line of text `width` pixels wide at `offset` from
+/// `anchor` (a corner), two pixels wider all round and covering the text's
+/// shadow, so the line reads over static.
+fn back_box(ui: &mut UiLayer, anchor: Anchor, offset: (i32, i32), width: u32, color: u8) {
+    let (pad, shadow) = (2, 1);
+    let right = matches!(anchor, Anchor::TopRight | Anchor::BottomRight);
+    let bottom = matches!(anchor, Anchor::BottomLeft | Anchor::BottomRight);
+    let x = if right {
+        offset.0 + pad + shadow
+    } else {
+        offset.0 - pad
+    };
+    let y = if bottom {
+        offset.1 + pad + shadow
+    } else {
+        offset.1 - pad
+    };
+    let extra = (2 * pad + shadow) as u32;
+    ui.rect(anchor, (x, y), (width + extra, GLYPH_HEIGHT + extra), color);
 }
 
 /// How many of `lamps` charge lamps are lit at `charge` (0 to 1): each lamp
@@ -477,7 +620,7 @@ mod tests {
         let sea = seas.initial();
         let scene = LookTest::new(LookTestConfig::default(), &look, &ship.layout);
         let cameras: CamerasConfig = load("cameras.ron");
-        let mut feed = Feed::new(load("ui.ron"), &look);
+        let mut feed = Feed::new(load("ui.ron"), load("feed.ron"), &look);
         let pose = GlobalTransform::default();
         let frame = |feed: &mut Feed, f: CameraFeed, t: f64| {
             let mut s = RenderSnapshot::default();
@@ -502,12 +645,40 @@ mod tests {
     }
 
     #[test]
+    fn static_adds_up_from_normal_flip_and_battery_and_never_passes_the_cap() {
+        let config: FeedConfig = load("feed.ron");
+        let colors = [1, 2, 3, 4];
+        let normal = config.vhs(colors, 0.0, 0.0, 1.0);
+        assert!((normal.snow - config.snow).abs() < 1e-6);
+        assert_eq!(normal.band_shift, config.band_shift);
+        let flip = config.vhs(colors, 1.0, 0.0, 1.0);
+        assert!((flip.snow - (config.snow + config.flip_snow)).abs() < 1e-6);
+        assert_eq!(flip.band_shift, config.band_shift + config.flip_band_shift);
+        let half = config.vhs(colors, 0.5, 0.0, 1.0);
+        assert!(half.snow > normal.snow && half.snow < flip.snow);
+        let worst = config.vhs(colors, 1.0, 1.0, 1.0);
+        assert!(worst.snow <= config.max_snow + 1e-6, "{}", worst.snow);
+        // The band rolls upward over band_seconds, and the snow changes
+        // static_fps times a second.
+        let a = config.vhs(colors, 0.0, 0.0, 0.0);
+        let b = config.vhs(colors, 0.0, 0.0, f64::from(config.band_seconds) * 0.25);
+        assert!(
+            b.band_top < a.band_top,
+            "rolls up: {} then {}",
+            a.band_top,
+            b.band_top
+        );
+        let next = config.vhs(colors, 0.0, 0.0, 1.0 / f64::from(config.static_fps));
+        assert_ne!(next.seed, a.seed);
+    }
+
+    #[test]
     fn the_overlay_names_the_camera_and_the_controls_for_the_device() {
         let look = Look::new(&engine_render_api::LookConfig::fallback()).unwrap();
         let ui: UiConfig = load("ui.ron");
         let cameras: CamerasConfig = load("cameras.ron");
         let bindings = CameraBindings::new(&load("controls.ron"));
-        let feed = Feed::new(ui.clone(), &look);
+        let feed = Feed::new(ui.clone(), load("feed.ron"), &look);
         let texts = |f: CameraFeed, device| {
             let mut s = RenderSnapshot::default();
             feed.draw(&f, &cameras, &bindings, device, 0.2, &mut s);

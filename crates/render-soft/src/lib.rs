@@ -63,6 +63,8 @@ pub struct SoftRenderer {
     star_pixels: Vec<StarPixel>,
     clip_scratch: Vec<ClipVert>,
     rays: Rays,
+    /// The untouched frame while the cheap-video look reads it (D-087).
+    vhs_scratch: Vec<u8>,
 }
 
 impl SoftRenderer {
@@ -79,6 +81,7 @@ impl SoftRenderer {
             star_pixels: Vec::new(),
             clip_scratch: Vec::new(),
             rays: Rays::default(),
+            vhs_scratch: Vec::new(),
         };
         renderer.resize(clamp_internal_resolution(internal_resolution));
         tracing::info!(threads = jobs::thread_count(), "software renderer ready");
@@ -366,6 +369,11 @@ impl Renderer for SoftRenderer {
         for band in &self.bands {
             let start = (band.y0 * self.size.0) as usize;
             self.frame[start..start + band.color.len()].copy_from_slice(&band.color);
+        }
+        // The cheap-video look over the scene, under the UI (D-087).
+        if let Some(vhs) = &snapshot.vhs {
+            engine_core::profile_scope!("soft_vhs");
+            engine_render_api::vhs::apply(vhs, &mut self.frame, self.size, &mut self.vhs_scratch);
         }
         // In-game UI over the scene (D-077).
         engine_render_api::ui::draw(&snapshot.ui, &mut self.frame, self.size);

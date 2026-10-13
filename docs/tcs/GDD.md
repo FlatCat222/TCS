@@ -346,7 +346,7 @@ Possible gameplay hooks:
 - A feed can cut out if a skeleton damages the camera.
 - As the ship ages over the deliveries, feeds degrade and drop out more often.
 
-**Fairness rule:** degraded feeds cost the player *detail*, never *information*. A threat's silhouette and motion should always remain readable, through the static after a flip and the static of a low battery alike. (The last few seconds before the battery dies are the exception: the player sees that coming.)
+**Fairness rule:** degraded feeds cost the player *detail*, never *information*. A threat's silhouette and motion should always remain readable, through the static after a flip and the static of a low battery alike. (The last few seconds before the battery dies are the exception: the player sees that coming.) To that end (0.9), most of the snow is dark, so a skeleton's pale bone stands out against it; heavy static is mostly rows shifting and a rolling tracking band, which cost detail but keep shapes and motion; and the camera's name, battery, and controls sit on dark boxes that stay readable over any static.
 
 ---
 

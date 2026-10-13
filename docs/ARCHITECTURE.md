@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 3 (TCS systems), milestone 3, the VHS camera feed (in progress: the camera rules are in the sim, D-084; the console, panel, and cameras are in the world, D-085; the fullscreen feed is in, D-086; the VHS look is next). Milestone 2, the skeleton and weapons (D-079 to D-082), is closed: the skeleton, the weapons, health, and pacing (interim ~40% quiet). Milestone 1, the systems core (D-076 to D-078), is closed: the night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings, interaction with prompts, the engine's in-game UI, and the delivery report with sailing again (D-078) are built; the headless voyage runner is deferred (no Pi Zero to test on). Phase 2 is **complete** (2026-10-08, D-075): the software renderer (D-073) and audio with placeholder ship sounds (D-074); the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
+**Current phase:** Phase 3 (TCS systems), milestone 3, the VHS camera feed (in progress: the camera rules are in the sim, D-084; the console, panel, and cameras are in the world, D-085; the fullscreen feed is in, D-086; the VHS look is in, D-087; damage and repair are next). Milestone 2, the skeleton and weapons (D-079 to D-082), is closed: the skeleton, the weapons, health, and pacing (interim ~40% quiet). Milestone 1, the systems core (D-076 to D-078), is closed: the night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings, interaction with prompts, the engine's in-game UI, and the delivery report with sailing again (D-078) are built; the headless voyage runner is deferred (no Pi Zero to test on). Phase 2 is **complete** (2026-10-08, D-075): the software renderer (D-073) and audio with placeholder ship sounds (D-074); the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
 
 ---
 
@@ -140,7 +140,8 @@ CPU-side data only.
 
 The render boundary. Plain data, no GPU types.
 - `look`: `LookConfig` (`config/look.ron`) validated into `Look` (palette, ramps up to 30 colors, Bayer table, dither strength, fog bands). The per-pixel algorithm (D-034) as CPU reference functions: `light_level`, `fog_factor`, `Look::lit_color`, `Look::shade`. GPU shaders must match them; the software renderer calls them directly. `LookConfig::fallback()` is a grey look used when the file is missing.
-- `snapshot`: `RenderSnapshot` (camera, camera-relative draws, lighting, fog, clear color, optional `Water`, optional `Sky`, and the `UiLayer`), reused per frame. `copy_scene_from` copies another snapshot's scene (not its UI) into reused capacity, for holding a frame (D-086).
+- `snapshot`: `RenderSnapshot` (camera, camera-relative draws, lighting, fog, clear color, optional `Water`, optional `Sky`, and the `UiLayer`), reused per frame. `copy_scene_from` copies another snapshot's scene (not its UI) into reused capacity, for holding a frame (D-086). `vhs` (an optional `Vhs`, reset by `clear`) asks for the cheap-video look over the scene and under the UI (D-087).
+- `vhs`: the cheap-video look (D-087): snow in given palette colors, a tracking band that shifts its rows, jittering rows, and color bleeding right on a checker, all from an integer hash and integer thresholds (`Vhs::params` turns shares into rows for the renderer's own height). `apply` is the reference; the software renderer calls it, and the retro GPU path matches it exactly.
 - `water`: `Water` (center, waves, time, ramp, and an optional `DryBox` where no sea is drawn, such as inside a hull, D-069) and `WaterGrid` settings.
 - `sky`: `Sky`, `Stars`, `sky_light`, and the seeded `generate_stars` (D-053).
 - `upscale`: integer viewport and the 640x360 cap (D-035).
@@ -168,6 +169,8 @@ The render boundary. Plain data, no GPU types.
 
 **UI** (`ui.rs`, `ui.wgsl`, retro path only, D-077): render-api's `ui::draw` rasterizes the snapshot's UI on the CPU into a buffer where index 255 means "nothing", which is uploaded and drawn over the frame (discarding 255). UI pixels match the software renderer exactly.
 
+**VHS** (`vhs.rs`, `vhs.wgsl`, retro path only, D-087): when the snapshot has a `Vhs`, the scene renders into the pass's own index texture instead of the frame, and a fullscreen pass writes every frame pixel from it with the same integer arithmetic as render-api's `vhs::apply` (no texture copies, so it runs on OpenGL); the UI goes on after. A GPU test matches the CPU reference on every pixel. The forward path, which draws no UI, skips it too.
+
 **"forward"** (`forward.rs`): full window resolution, smooth lighting, fog, and sky gradient, each ramp's brightest color as albedo. Same meshes and sea (`waves.wgsl`); no stars.
 
 Shared pieces in `common.rs`: depth target, per-draw uniforms with dynamic offsets (no per-frame allocation), mesh pipeline.
@@ -183,7 +186,7 @@ Tests (run on DX12 and OpenGL locally; WARP and llvmpipe in CI): CPU parity on a
 - `sky.rs`: the sky gradient (elevation from the view ray) and the projected, twinkling, haze-dithered stars.
 - `water.rs`: the sea grid displaced exactly as `waves.wgsl` does (snapping, folded phases, fade), with facet normals; vertex displacement and triangle setup run in parallel batches.
 - Frames are drawn in 8-row bands (each with its own color and depth rows) as parallel jobs, then copied into the frame. Buffers are reused, so frames don't allocate after warm-up.
-- After the bands, the snapshot's UI is drawn into the frame with render-api's `ui::draw` (D-077).
+- After the bands, a snapshot's `Vhs` is applied with render-api's `vhs::apply` (D-087, a reused scratch copy of the frame), then the UI is drawn into the frame with render-api's `ui::draw` (D-077).
 - Tests (no GPU needed): the CPU look reference (exact), the wgpu golden cube scene (14 of 57,600 pixels differ), the sea vs. the sim's surface (6.7 mm), the dry box, determinism; `tests/parity.rs` renders one full scene on both renderers (5 of 57,600 pixels differ on DX12, 6 on OpenGL; skips without a GPU). `examples/soft_bench.rs` times a TCS-like scene (`RAYON_NUM_THREADS` limits threads).
 
 ## engine-audio
@@ -239,6 +242,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/weapons.ron` | Weapons (D-079): the flintlock and musket (range, spread, reload and raise times, aim drift), the pouch, the ammunition locker, the skeleton target size, how long shot skeletons take to fall apart |
 | `config/held.ron` | The weapon in hand (D-079): placement, lowering, recoil, flash, crosshair |
 | `config/ui.ron` | In-game UI (D-077, D-078): the prompt's wording, palette colors, progress-bar size and position; the delivery report's wording, card color, spacing, and delay |
+| `config/feed.ron` | The camera feed's cheap-video look (D-087): snow colors and rate, and the normal, after-a-flip, and low-battery amounts of snow, jitter, bleed, and the tracking band; the snow cap |
 | `config/controls.ron` | Bindings by name (D-077): interact, the weapons, and the camera console's pad buttons for the next and previous camera (D-086) |
 | `config/cameras.ron` | The camera system (D-083 to D-085): the console's place and size, the electrical panel's place and size, start and boot times, battery and recharge times, reboot share, low-battery static, flip static, charging with boiler trouble, stepping away; each camera's name, position, look, pan, sweep and rest times, offset, field of view, and whether it stands on a post |
 

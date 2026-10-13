@@ -21,6 +21,7 @@ pub mod sky;
 pub mod snapshot;
 pub mod ui;
 pub mod upscale;
+pub mod vhs;
 pub mod water;
 
 pub use extract::{Hidden, MeshInstance, extract_meshes};
@@ -30,4 +31,5 @@ pub use sky::{Sky, Stars};
 pub use snapshot::{Camera, DirectionalLight, DrawItem, Fog, Lighting, RenderSnapshot};
 pub use ui::{Anchor, UiItem, UiLayer};
 pub use upscale::{MAX_INTERNAL_RESOLUTION, Viewport, clamp_internal_resolution, integer_viewport};
+pub use vhs::Vhs;
 pub use water::{DryBox, Water, WaterGrid};

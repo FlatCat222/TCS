@@ -121,6 +121,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
         water: None,
         sky: None,
         ui: Default::default(),
+        vhs: None,
     };
     let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
 
@@ -184,6 +185,7 @@ fn golden_cube_scene() {
         water: None,
         sky: None,
         ui: Default::default(),
+        vhs: None,
     };
     let pixels = render(&gpu, &look, &snapshot, &meshes);
     compare_golden("cube_scene", &pixels);
@@ -613,4 +615,74 @@ fn forward_path_is_smooth_full_color() {
         "smooth fog should exceed the {}-color palette",
         look.palette().len()
     );
+}
+
+/// The cheap-video look on the GPU (D-087) matches render-api's CPU
+/// reference exactly: the same scene rendered clean, then run through
+/// `vhs::apply` on the CPU, equals the GPU's own pass, with the UI on top.
+#[test]
+fn vhs_matches_the_cpu_reference_exactly() {
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let mut meshes = Assets::new();
+    let wood = meshes.insert(cuboid(
+        Vec3::new(2.0, 2.0, 2.0),
+        look.ramp_id("wood").unwrap(),
+    ));
+    let lantern = meshes.insert(cuboid(Vec3::splat(0.4), look.ramp_id("lantern").unwrap()));
+    let clean = RenderSnapshot {
+        draws: vec![
+            DrawItem {
+                mesh: wood,
+                model: Mat4::from_rotation_translation(
+                    Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),
+                    Vec3::new(-0.6, 0.0, -5.0),
+                ),
+            },
+            DrawItem {
+                mesh: lantern,
+                model: Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0)),
+            },
+        ],
+        fog: Fog {
+            start: 4.0,
+            end: 9.0,
+            color: 2,
+        },
+        clear_color: 1,
+        ..Default::default()
+    };
+    let vhs = engine_render_api::Vhs {
+        seed: 77,
+        snow: 0.08,
+        snow_colors: [3, 4, 5, 6],
+        bleed: 1,
+        jitter: 0.1,
+        band_top: 0.3,
+        band_height: 0.2,
+        band_shift: 3,
+        band_snow: 0.2,
+    };
+    let mut expected = render(&gpu, &look, &clean, &meshes);
+    engine_render_api::vhs::apply(&vhs, &mut expected, SIZE, &mut Vec::new());
+    let mut with_vhs = clean.clone();
+    with_vhs.vhs = Some(vhs);
+    with_vhs
+        .ui
+        .rect(engine_render_api::Anchor::TopLeft, (10, 10), (20, 8), 9);
+    engine_render_api::ui::draw(&with_vhs.ui, &mut expected, SIZE);
+    let pixels = render(&gpu, &look, &with_vhs, &meshes);
+    let differing = pixels.iter().zip(&expected).filter(|(a, b)| a != b).count();
+    assert_eq!(
+        differing, 0,
+        "{differing} pixels differ from the CPU reference"
+    );
+    // Not vacuous: the effect changed plenty.
+    let clean_pixels = render(&gpu, &look, &clean, &meshes);
+    let changed = pixels
+        .iter()
+        .zip(&clean_pixels)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(changed > 3000, "only {changed} pixels changed");
 }

@@ -31,7 +31,7 @@ use tcs_sim::weapons::WeaponsConfig;
 use tcs_sim::{Command, Sim, SimConfig};
 
 use crate::audio::{AudioConfig, ShipAudio, ShipSounds};
-use crate::cameras::{CameraProps, Feed};
+use crate::cameras::{CameraProps, Feed, FeedConfig};
 use crate::controls::{Bob, Look, ViewConfig};
 use crate::held::{Aim, Held, HeldConfig};
 use crate::hurt::Hurt;
@@ -126,6 +126,7 @@ impl Tcs {
         let held: HeldConfig = ctx.load_config("held.ron")?;
         let ui: UiConfig = ctx.load_config("ui.ron")?;
         let controls: ControlsConfig = ctx.load_config("controls.ron")?;
+        let feed: FeedConfig = ctx.load_config("feed.ron")?;
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
         // The host picks the seed; a new one each run.
         let seed = std::time::SystemTime::now()
@@ -183,7 +184,7 @@ impl Tcs {
             skeletons,
             hurt: Hurt::new(ui.clone(), ctx.look()),
             report: Report::new(ui.clone(), ctx.look()),
-            feed: Feed::new(ui.clone(), ctx.look()),
+            feed: Feed::new(ui.clone(), feed, ctx.look()),
             prompt: Prompt::new(ui, ctx.look()),
             interact: InteractBinding::new(&controls),
             weapons: WeaponBindings::new(&controls),

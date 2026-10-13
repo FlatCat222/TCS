@@ -173,6 +173,7 @@ fn matches_the_wgpu_golden_cube_scene() {
         water: None,
         sky: None,
         ui: Default::default(),
+        vhs: None,
     };
     let pixels = render(&look, &snapshot, &meshes);
     let golden_path =

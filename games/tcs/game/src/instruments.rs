@@ -672,17 +672,24 @@ mod tests {
             use engine_platform::labels::{GamepadStyle, InputDevice};
             use tcs_sim::cameras::Power;
             let cameras = sim.cameras_config().clone();
-            let mut feed_view = crate::cameras::Feed::new(load("ui.ron"), &look);
+            let mut feed_view = crate::cameras::Feed::new(load("ui.ron"), load("feed.ron"), &look);
             let bindings = crate::prompt::CameraBindings::new(&load("controls.ron"));
             let t = sim.elapsed_seconds();
+            // (name, power, camera, charge, flip static, battery static)
             let shots = [
-                ("feed_booting", Power::Booting, 0, 1.0),
-                ("feed_deck", Power::On, 0, 0.8),
-                ("feed_hold", Power::On, 1, 0.8),
-                ("feed_boiler", Power::On, 2, 0.8),
-                ("feed_mast", Power::On, 3, 0.15),
+                ("feed_booting", Power::Booting, 0, 1.0, 0.0, 0.0),
+                ("feed_deck", Power::On, 0, 0.8, 0.0, 0.0),
+                ("feed_hold", Power::On, 1, 0.8, 0.0, 0.0),
+                ("feed_boiler", Power::On, 2, 0.8, 0.0, 0.0),
+                ("feed_mast", Power::On, 3, 0.15, 0.0, 0.25),
+                // Just after flipping to the hold, and a second later.
+                ("feed_hold_flip", Power::On, 1, 0.8, 1.0, 0.0),
+                ("feed_hold_flip_half", Power::On, 1, 0.8, 0.5, 0.0),
+                // The battery nearly flat, and flat.
+                ("feed_mast_low", Power::On, 3, 0.04, 0.0, 0.8),
+                ("feed_deck_dying", Power::On, 0, 0.0, 0.0, 1.0),
             ];
-            for (name, power, camera, charge) in shots {
+            for (name, power, camera, charge, flip_noise, battery_noise) in shots {
                 let feed = tcs_sim::CameraFeed {
                     power,
                     boot_fraction: 0.6,
@@ -691,8 +698,8 @@ mod tests {
                     yaw: 0.0,
                     pitch: 0.0,
                     charge,
-                    flip_noise: 0.0,
-                    battery_noise: 0.0,
+                    flip_noise,
+                    battery_noise,
                 };
                 let device = if camera == 0 {
                     InputDevice::Gamepad(GamepadStyle::PlayStation)

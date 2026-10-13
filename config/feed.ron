@@ -1,0 +1,40 @@
+// The camera feed's cheap-video look (D-087), drawn by the renderer over the
+// picture and under the overlay. Shares are 0 to 1; shifts and bleed are
+// low-res pixels; the band's height is a share of the screen's. Each
+// strength is the normal amount plus the extra after a flip (fading over
+// flip_static_seconds in cameras.ron) and the extra of a low battery
+// (growing as it empties). Fairness (GDD 6.3): the static costs detail,
+// never information, so max_snow keeps a skeleton's shape readable.
+(
+    // Snow colors, palette hex: one light grey and three dark ones, so the
+    // bone of a skeleton stands out against the static rather than in it.
+    snow_colors: ("e8e0cc", "62666d", "2b2e33", "0b0c10"),
+    // The snow changes this many times a second (over a picture that holds
+    // at feed_fps).
+    static_fps: 30.0,
+    // Normal.
+    snow: 0.015,
+    jitter: 0.03,
+    bleed: 1,
+    band_height: 0.05,
+    band_shift: 2,
+    band_snow: 0.08,
+    // The tracking band rolls from the bottom to the top in this long.
+    band_seconds: 7.0,
+    // Extra just after a flip.
+    // Mostly rolling and shifting rows, which cost detail but keep shapes
+    // and motion, with only a little more snow.
+    flip_snow: 0.1,
+    flip_jitter: 0.6,
+    flip_bleed: 1,
+    flip_band_height: 0.3,
+    flip_band_shift: 6,
+    // Extra with the battery empty (in proportion as it runs low).
+    battery_snow: 0.25,
+    battery_jitter: 0.3,
+    battery_bleed: 1,
+    battery_band_height: 0.25,
+    battery_band_shift: 4,
+    // Never more snow than this, however bad (light snow hides bone).
+    max_snow: 0.3,
+)

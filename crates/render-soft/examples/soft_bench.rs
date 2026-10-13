@@ -121,6 +121,7 @@ fn main() {
                 }),
             }),
             ui: Default::default(),
+            vhs: None,
         };
         snapshot.draws.clear();
         snapshot.draws.push(DrawItem {

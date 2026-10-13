@@ -19,6 +19,7 @@ mod mesh_cache;
 mod retro;
 mod sky;
 mod ui;
+mod vhs;
 mod water;
 
 use engine_assets::{Assets, Mesh};

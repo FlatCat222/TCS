@@ -1,6 +1,8 @@
 //! The retro render path: sky, stars, flat-shaded ramp meshes, and water into
 //! a palette-indexed frame at the internal resolution, with banded lighting
-//! and fog and ordered dithering (D-034).
+//! and fog and ordered dithering (D-034). With a cheap-video look in the
+//! snapshot, the scene renders into the VHS pass's texture and that pass
+//! writes the frame (D-087); the UI goes on last.
 
 use engine_assets::{Assets, Mesh};
 use engine_core::math::{Mat4, Vec3};
@@ -15,6 +17,7 @@ use crate::common::{
 use crate::mesh_cache::MeshCache;
 use crate::sky::SkyPass;
 use crate::ui::UiPass;
+use crate::vhs::VhsPass;
 use crate::water::WaterPass;
 
 const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16;
@@ -39,6 +42,7 @@ pub(crate) struct RetroPath {
     water: WaterPass,
     sky: SkyPass,
     ui: UiPass,
+    vhs: VhsPass,
 }
 
 impl RetroPath {
@@ -98,6 +102,7 @@ impl RetroPath {
             water: WaterPass::new(gpu, &water_shader, &frame_layout, INDEX_FORMAT, water),
             sky: SkyPass::new(gpu, &frame_layout, DEPTH_FORMAT),
             ui: UiPass::new(gpu),
+            vhs: VhsPass::new(gpu),
             frame_layout,
             frame_uniform,
             frame_bind_group,
@@ -173,12 +178,17 @@ impl RetroPath {
         let has_water = self.water.prepare(gpu, snapshot);
         let depth = self.depth.view(gpu, self.size);
 
+        // With the cheap-video look, the scene goes to its own texture first.
+        let scene_view = match snapshot.vhs {
+            Some(_) => self.vhs.scene_view(gpu, self.size),
+            None => &self.frame_view,
+        };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("retro"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.frame_view,
+                    view: scene_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -214,6 +224,10 @@ impl RetroPath {
             if has_water {
                 self.water.draw(&mut pass);
             }
+        }
+        if let Some(vhs) = &snapshot.vhs {
+            self.vhs
+                .draw(gpu, &mut encoder, &self.frame_view, self.size, vhs);
         }
         // In-game UI over the scene (D-077).
         self.ui

@@ -120,19 +120,24 @@ pub struct RenderSnapshot {
     pub water: Option<crate::Water>,
     /// The sky, if any (otherwise uncovered pixels show `clear_color`).
     pub sky: Option<crate::Sky>,
+    /// A cheap-video look over the scene, under the UI (D-087); none for a
+    /// clean picture. Reset by [`clear`](Self::clear) each frame.
+    pub vhs: Option<crate::Vhs>,
     /// In-game UI drawn over the scene at the internal resolution (D-077).
     pub ui: crate::UiLayer,
 }
 
 impl RenderSnapshot {
-    /// Empties the per-frame lists, keeping their capacity.
+    /// Empties the per-frame lists, keeping their capacity, and turns the
+    /// cheap-video look off.
     pub fn clear(&mut self) {
         self.draws.clear();
         self.ui.clear();
+        self.vhs = None;
     }
 
     /// Copies `other`'s scene (camera, draws, lighting, fog, clear color,
-    /// water, sky) into this one, leaving this one's UI alone. Reuses the
+    /// water, sky) into this one, leaving this one's UI and cheap-video look alone. Reuses the
     /// draw list's capacity, so holding a frame (a low-frame-rate view) and
     /// showing it again costs no allocation once warmed up.
     pub fn copy_scene_from(&mut self, other: &Self) {
