@@ -13,11 +13,12 @@ use engine_audio::{AudioSnapshot, Sound, SoundEvent};
 use engine_core::Handle;
 use engine_core::math::Vec3;
 use serde::{Deserialize, Serialize};
-use tcs_sim::VoyageStatus;
+use tcs_sim::cameras::Power;
 use tcs_sim::health::Health;
 use tcs_sim::interact::{Job, PlayerWork};
 use tcs_sim::ship::ShipMotion;
 use tcs_sim::weapons::{Arms, WeaponKind};
+use tcs_sim::{CameraFeed, VoyageStatus};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -27,6 +28,27 @@ pub struct AudioConfig {
     pub footsteps: FootstepsConfig,
     pub voyage: VoyageSoundsConfig,
     pub weapons: WeaponSoundsConfig,
+    pub cameras: CameraSoundsConfig,
+}
+
+/// The cameras (D-089): the system booting, static on each new picture, a
+/// hiss while watching (louder as the battery dies), NO SIGNAL, powering
+/// down, and a buzz while the electrics are damaged until repaired.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CameraSoundsConfig {
+    pub boot: Cue,
+    pub flip: Cue,
+    pub hiss: Cue,
+    /// The hiss's volume with the battery empty (it is `hiss.volume` above
+    /// the low share), and how often it repeats.
+    pub hiss_loudest: f32,
+    pub hiss_every_seconds: f32,
+    pub no_signal: Cue,
+    pub power_down: Cue,
+    pub buzz: Cue,
+    pub buzz_every_seconds: f32,
+    pub repaired: Cue,
 }
 
 /// The player's weapons (D-079): shots, a skeleton hit, the reload done,
@@ -218,6 +240,13 @@ struct VoyageCues {
     hit: Option<Handle<Sound>>,
     reloaded: Option<Handle<Sound>>,
     switch: Option<Handle<Sound>>,
+    camera_boot: Option<Handle<Sound>>,
+    camera_flip: Option<Handle<Sound>>,
+    camera_hiss: Option<Handle<Sound>>,
+    no_signal: Option<Handle<Sound>>,
+    power_down: Option<Handle<Sound>>,
+    buzz: Option<Handle<Sound>>,
+    repaired: Option<Handle<Sound>>,
 }
 
 /// What the ship sounds react to after one sim tick.
@@ -241,6 +270,8 @@ pub struct ShipSounds<'a> {
     pub arms: Option<Arms>,
     /// The player's health after this tick.
     pub health: Option<Health>,
+    /// The camera feed the player is watching, if any.
+    pub feed: Option<CameraFeed>,
 }
 
 pub struct ShipAudio {
@@ -273,6 +304,11 @@ pub struct ShipAudio {
     /// Seconds until the next skeleton drip and knock.
     drip_in: f32,
     knock_in: f32,
+    /// The feed last tick (booting, flips, NO SIGNAL are changes), and
+    /// seconds until the next hiss and buzz.
+    previous_feed: Option<CameraFeed>,
+    hiss_in: f32,
+    buzz_in: f32,
     /// Sounds started so far, for the inspector.
     played: u64,
     /// Sounds started since the last frame.
@@ -330,6 +366,13 @@ impl ShipAudio {
             hit: one(&config.weapons.hit),
             reloaded: one(&config.weapons.reloaded),
             switch: one(&config.weapons.switch),
+            camera_boot: one(&config.cameras.boot),
+            camera_flip: one(&config.cameras.flip),
+            camera_hiss: one(&config.cameras.hiss),
+            no_signal: one(&config.cameras.no_signal),
+            power_down: one(&config.cameras.power_down),
+            buzz: one(&config.cameras.buzz),
+            repaired: one(&config.cameras.repaired),
         };
         if assets_dir.is_none() {
             tracing::warn!("no assets folder found: the ship is silent");
@@ -362,6 +405,9 @@ impl ShipAudio {
             working_in: 0.0,
             drip_in: 0.0,
             knock_in: 0.0,
+            previous_feed: None,
+            hiss_in: 0.0,
+            buzz_in: 0.0,
             pending: Vec::new(),
         }
     }
@@ -383,6 +429,7 @@ impl ShipAudio {
         self.voyage(now, dt);
         self.working(now.work, dt);
         self.weapons(now.arms);
+        self.cameras(now, dt);
         let hits = now.health.map(|h| h.hits_taken);
         if let (Some(now), Some(before)) = (hits, std::mem::replace(&mut self.previous_hits, hits))
             && now > before
@@ -418,6 +465,50 @@ impl ShipAudio {
         }
     }
 
+    /// The cameras' sounds (D-089), from what changed since last tick: the
+    /// system booting, static on each new picture, NO SIGNAL, powering down,
+    /// a hiss while watching, and the buzz of damaged electrics.
+    fn cameras(&mut self, now: &ShipSounds<'_>, dt: f32) {
+        let c = self.config.cameras.clone();
+        let feed = now.feed;
+        let before = std::mem::replace(&mut self.previous_feed, feed);
+        let power = |f: Option<CameraFeed>| f.map(|f| f.power);
+        match (power(before), power(feed)) {
+            (None, Some(Power::Booting)) => self.cue(self.cues.camera_boot, &c.boot, c.boot.volume),
+            // The first picture, and every flip after.
+            (Some(Power::Booting), Some(Power::On)) => {
+                self.cue(self.cues.camera_flip, &c.flip, c.flip.volume);
+            }
+            (Some(Power::On), Some(Power::On))
+                if before.map(|f| f.camera) != feed.map(|f| f.camera) =>
+            {
+                self.cue(self.cues.camera_flip, &c.flip, c.flip.volume);
+            }
+            (Some(Power::Booting | Power::On), Some(Power::NoSignal)) => {
+                self.cue(self.cues.no_signal, &c.no_signal, c.no_signal.volume);
+            }
+            // Stepping away, a hit, or a flat battery (NO SIGNAL has made its
+            // noise already).
+            (Some(Power::Booting | Power::On), None) => {
+                self.cue(self.cues.power_down, &c.power_down, c.power_down.volume);
+            }
+            _ => {}
+        }
+        // The feed's hiss, louder as the battery dies.
+        let on = feed.is_some_and(|f| f.power == Power::On);
+        if repeating(&mut self.hiss_in, on, c.hiss_every_seconds, dt) {
+            let low = feed.map_or(0.0, |f| f.battery_noise.clamp(0.0, 1.0));
+            let volume = c.hiss.volume + (c.hiss_loudest - c.hiss.volume) * low;
+            self.cue(self.cues.camera_hiss, &c.hiss, volume);
+        }
+        // The damaged electrics buzz until repaired (not in port).
+        let v = now.voyage;
+        let buzzing = v.electrics_damaged && !v.arrived;
+        if repeating(&mut self.buzz_in, buzzing, c.buzz_every_seconds, dt) {
+            self.cue(self.cues.buzz, &c.buzz, c.buzz.volume);
+        }
+    }
+
     /// The voyage's sounds, from what changed since last tick: the bell on
     /// the hour, the boiler (a warning while in trouble, the vent, the fix),
     /// and jobs done (D-076).
@@ -450,6 +541,10 @@ impl ShipAudio {
         } else {
             // The first hiss comes as soon as a problem starts.
             self.warning_in = 0.0;
+        }
+        if before.electrics_damaged && !v.electrics_damaged {
+            let r = self.config.cameras.repaired.clone();
+            self.cue(self.cues.repaired, &r, r.volume);
         }
         if v.boiler_vents > before.boiler_vents {
             self.cue(self.cues.vent, &c.vent, c.vent.volume);
@@ -724,6 +819,7 @@ mod tests {
             work: None,
             arms: None,
             health: None,
+            feed: None,
         }
     }
 
@@ -731,6 +827,117 @@ mod tests {
         let mut snapshot = AudioSnapshot::default();
         audio.drain_into(&mut snapshot);
         snapshot.events.len()
+    }
+
+    /// The volumes of `sound` played since the last drain (others dropped).
+    fn volumes(audio: &mut ShipAudio, sound: Option<Handle<Sound>>) -> Vec<f32> {
+        let mut snapshot = AudioSnapshot::default();
+        audio.drain_into(&mut snapshot);
+        snapshot
+            .events
+            .iter()
+            .filter(|e| Some(e.sound) == sound)
+            .map(|e| e.volume)
+            .collect()
+    }
+
+    #[test]
+    fn the_cameras_boot_flip_hiss_cut_out_power_down_and_buzz() {
+        use tcs_sim::cameras::Power;
+        let feed = |power, camera, battery_noise| {
+            Some(CameraFeed {
+                power,
+                boot_fraction: 0.0,
+                camera,
+                position: Vec3::ZERO,
+                yaw: 0.0,
+                pitch: 0.0,
+                charge: 1.0,
+                flip_noise: 0.0,
+                battery_noise,
+            })
+        };
+        let mut a = audio();
+        let cues = (
+            a.cues.camera_boot,
+            a.cues.camera_flip,
+            a.cues.camera_hiss,
+            a.cues.no_signal,
+            a.cues.power_down,
+            a.cues.buzz,
+            a.cues.repaired,
+        );
+        let (boot, flip, hiss, no_signal, power_down, buzz, repaired) = cues;
+        assert!(cues_loaded(&[
+            boot, flip, hiss, no_signal, power_down, buzz, repaired
+        ]));
+        let dt = 1.0 / 60.0;
+        let mut now = calm_deck();
+        a.tick(&now, dt);
+        now.feed = feed(Power::Booting, 0, 0.0);
+        a.tick(&now, dt);
+        assert_eq!(volumes(&mut a, boot).len(), 1, "boot");
+        // The first picture: static, and the hiss starts.
+        now.feed = feed(Power::On, 0, 0.0);
+        a.tick(&now, dt);
+        assert_eq!(volumes(&mut a, flip).len(), 1, "first picture");
+        // A flip, then ten seconds of watching.
+        now.feed = feed(Power::On, 1, 0.0);
+        a.tick(&now, dt);
+        assert_eq!(volumes(&mut a, flip).len(), 1, "flip");
+        for _ in 0..600 {
+            a.tick(&now, dt);
+        }
+        let quiet = volumes(&mut a, hiss);
+        let c = a.config.cameras.clone();
+        let expected = (10.0 / c.hiss_every_seconds) as usize;
+        assert!(
+            quiet.len().abs_diff(expected) <= 1,
+            "{} hisses",
+            quiet.len()
+        );
+        assert!(quiet.iter().all(|&v| (v - c.hiss.volume).abs() < 1e-6));
+        // The battery dying: louder.
+        now.feed = feed(Power::On, 1, 1.0);
+        for _ in 0..60 {
+            a.tick(&now, dt);
+        }
+        let loud = volumes(&mut a, hiss);
+        assert!(
+            loud.iter().all(|&v| (v - c.hiss_loudest).abs() < 1e-6),
+            "{loud:?}"
+        );
+        // The electrics go: NO SIGNAL, then off without a second sound.
+        now.feed = feed(Power::NoSignal, 1, 0.0);
+        a.tick(&now, dt);
+        assert_eq!(volumes(&mut a, no_signal).len(), 1);
+        now.feed = None;
+        a.tick(&now, dt);
+        assert!(volumes(&mut a, power_down).is_empty());
+        // Stepping away from a working feed: a click.
+        now.feed = feed(Power::On, 1, 0.0);
+        a.tick(&now, dt);
+        now.feed = None;
+        a.tick(&now, dt);
+        assert_eq!(volumes(&mut a, power_down).len(), 1);
+        // Damaged electrics buzz until repaired, then a clunk.
+        now.voyage.electrics_damaged = true;
+        for _ in 0..(5.0 / dt) as usize {
+            a.tick(&now, dt);
+        }
+        let buzzes = volumes(&mut a, buzz).len();
+        assert_eq!(buzzes, (5.0 / c.buzz_every_seconds).ceil() as usize);
+        now.voyage.electrics_damaged = false;
+        a.tick(&now, dt);
+        assert_eq!(volumes(&mut a, repaired).len(), 1);
+        for _ in 0..300 {
+            a.tick(&now, dt);
+        }
+        assert!(volumes(&mut a, buzz).is_empty(), "quiet once repaired");
+    }
+
+    fn cues_loaded(cues: &[Option<Handle<Sound>>]) -> bool {
+        cues.iter().all(Option::is_some)
     }
 
     #[test]

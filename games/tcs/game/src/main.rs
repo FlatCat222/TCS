@@ -317,6 +317,7 @@ impl Tcs {
             work: sim.player_work(0),
             arms: sim.arms(0),
             health: sim.health(0),
+            feed: sim.camera_feed(0),
         };
         self.audio.tick(&now, dt);
     }

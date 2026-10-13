@@ -69,6 +69,7 @@ cargo run -p tcs-game --features tracy   # run TCS with Tracy profiling
 cargo run -p tcs-game -- --safe-mode     # safe mode: software renderer, 30 Hz, lowest settings (D-072)
 cargo run -p engine-render-soft --release --example soft_bench   # time the software renderer (RAYON_NUM_THREADS=2 for a dual-core)
 cargo build -p tcs-game --release --no-default-features   # shipping build (no inspector, D-056)
+cargo run -p tcs-game --example synth_sounds -- assets/sounds   # remake the synthesized camera sounds (D-089)
 ```
 
 Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off in normal play, D-041).

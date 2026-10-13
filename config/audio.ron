@@ -91,4 +91,26 @@
         reloaded: (file: "sounds/calibrate.ogg", volume: 0.5, rate: (0.8, 0.9)),
         switch: (file: "sounds/tighten.ogg", volume: 0.35, rate: (1.3, 1.5)),
     ),
+    // The cameras (D-089). static.wav, cam_boot.wav, and buzz.wav are
+    // synthesized placeholders (games/tcs/game/examples/synth_sounds.rs).
+    cameras: (
+        // Switching on: a relay clunk, then hum and a rising whine.
+        boot: (file: "sounds/cam_boot.wav", volume: 0.6, rate: (0.98, 1.02)),
+        // Static on the first picture and on every flip.
+        flip: (file: "sounds/static.wav", volume: 0.55, rate: (0.9, 1.1)),
+        // A quiet hiss while watching, every hiss_every_seconds, rising to
+        // hiss_loudest as the battery dies.
+        hiss: (file: "sounds/static.wav", volume: 0.1, rate: (0.95, 1.05)),
+        hiss_loudest: 0.45,
+        hiss_every_seconds: 0.45,
+        // The electrics going mid-watch: a lower, louder crackle.
+        no_signal: (file: "sounds/static.wav", volume: 0.9, rate: (0.55, 0.6)),
+        // Switching off (stepping away, a hit, a flat battery): a click.
+        power_down: (file: "sounds/calibrate.ogg", volume: 0.5, rate: (0.6, 0.65)),
+        // Damaged electrics buzz until repaired, heard all over the ship
+        // like the boiler's warning hiss; a clunk when repaired.
+        buzz: (file: "sounds/buzz.wav", volume: 0.3, rate: (0.95, 1.05)),
+        buzz_every_seconds: 1.6,
+        repaired: (file: "sounds/calibrate.ogg", volume: 0.7, rate: (0.5, 0.55)),
+    ),
 )
