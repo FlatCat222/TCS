@@ -21,7 +21,7 @@
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
 | 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: the clock follows the ship, so dawn always comes on arrival; mistakes slow the ship and the clock, making the night longer in real time (about a minute). Interaction prompts ("HOLD E TO ..."), naming the button on the device in use, with a progress bar. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
 | 0.8 | Decisions from playing milestones 1 and 2 (D-078 to D-081). The delivery report on arrival, then sailing again: the next delivery, or the same night again after a failure. The first skeleton goes for the cargo, swings at anyone who gets close (a wind-up of 0.4 to 0.7 s), and never chases. Health with no number: three hits black the player out where they fall for a counted-down 30 seconds, then a few seconds' grace. Both weapons, a pouch refilled at a locker on the bridge, and holstering (work needs free hands). The COMPASS™ holds true for a while after calibrating and has a warning lamp. Each crate's lashing wears at its own pace. Pacing: an interim 40% quiet with skeletons alone. Melee weapons and more enemy types noted as future ideas. |
-| 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 3 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. |
+| 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 2 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. |
 
 ---
 
@@ -310,7 +310,7 @@ Cameras provide information about areas the player is not currently occupying. T
 
 #### Power
 
-- The cameras run on a **battery charged by the boiler** over time. A full battery gives about **3 minutes** of viewing.
+- The cameras run on a **battery charged by the boiler** over time. A full battery gives about **2 minutes** of viewing, and it recharges from empty in about 2.7 minutes (Wayne, 0.9: shortened from 3 and 4 minutes, keeping the same ratio).
 - As the battery runs low, **more and more static** creeps in, until the system shuts off.
 - After running flat, it won't boot again until the battery is back to about **25 to 30%**.
 - How fast it recharges is tuned by feel. A boiler in trouble charges it slowly or not at all, so an ignored boiler costs the cameras as well as speed.

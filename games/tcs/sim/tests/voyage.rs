@@ -916,7 +916,8 @@ fn a_skeleton_can_go_for_the_panel_and_cut_the_feed() {
     sim.push_command(Command::SetSeaState("Calm".into()));
     let look = boot_cameras(&mut sim);
     sim.push_command(Command::SpawnSkeleton);
-    // Watching all the while (the battery lasts three minutes).
+    // Watching all the while (the battery lasts two minutes; the panel
+    // goes long before).
     let at = until(&mut sim, 60.0, 170.0, electrics_damaged).expect("the panel smashed");
     assert_eq!(
         sim.voyage_status().boiler_vents,

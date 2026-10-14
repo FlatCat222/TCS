@@ -14,13 +14,13 @@
     // Hold interact this long to switch it on, then it boots.
     start_seconds: 0.5,
     boot_seconds: 3.0,
-    // A full battery: about 3 minutes of watching.
-    battery_seconds: 180.0,
+    // A full battery: 2 minutes of watching (was 3; Wayne, D-090).
+    battery_seconds: 120.0,
     // Empty to full while switched off (tune by feel).
-    recharge_seconds: 240.0,
+    recharge_seconds: 160.0,
     // After running flat, it won't boot until the battery is back to 30%.
     reboot_charge: 0.3,
-    // Static creeps in below 20% (the last 36 s), until it shuts off.
+    // Static creeps in below 20% (the last 24 s), until it shuts off.
     low_charge: 0.2,
     // Each flip starts in heavy static that clears over this long (2 s felt
     // too long in play).
