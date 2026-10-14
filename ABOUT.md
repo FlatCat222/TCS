@@ -8,6 +8,8 @@ You are a lone crew member on a night voyage. The ship looks like something out 
 
 Along the way you will keep the boiler healthy, keep the ship on course (the COMPASS™ is not as reliable as its makers claim), keep the cargo lashed down, watch the weather, keep the skeletons off the deck, and, if you see Jerry the fire dragon, turn the lights off. The night lasts from dusk until the ship arrives at dawn; every mistake makes it a little longer.
 
+Below the helm, a console shows the ship's cameras on grainy, flickering video, for as long as the battery holds out. Is that shape on the deck a skeleton, or just a barrel? Looking costs time, and the skeletons know where the wiring is.
+
 Some nights are clear, with stars to the horizon and, now and then, a meteor shower. Some are rough. Some are so foggy that you can barely see the bow.
 
 Nobody knows why the sea is like this. Everyone just deals with it.

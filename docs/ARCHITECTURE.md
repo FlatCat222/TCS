@@ -2,7 +2,7 @@
 
 How the engine is actually built right now. The plan lives in `ENGINE_HANDOFF.md`; this file describes reality and is updated as each layer lands. Decisions and their reasons are in `DECISIONS.md` (referenced as D-nnn).
 
-**Current phase:** Phase 3 (TCS systems), milestone 3, the VHS camera feed (in progress: the camera rules are in the sim, D-084; the console, panel, and cameras are in the world, D-085; the fullscreen feed is in, D-086; the VHS look is in, D-087; damage and repair are in, D-088; placeholder sounds are in, D-089; the milestone awaits a play test). Milestone 2, the skeleton and weapons (D-079 to D-082), is closed: the skeleton, the weapons, health, and pacing (interim ~40% quiet). Milestone 1, the systems core (D-076 to D-078), is closed: the night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings, interaction with prompts, the engine's in-game UI, and the delivery report with sailing again (D-078) are built; the headless voyage runner is deferred (no Pi Zero to test on). Phase 2 is **complete** (2026-10-08, D-075): the software renderer (D-073) and audio with placeholder ship sounds (D-074); the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
+**Current phase:** Phase 3 (TCS systems), milestone 4, Jerry (not started). Milestone 3, the VHS camera feed (D-083 to D-091), is closed (2026-10-14): the camera rules in the sim (D-084), the console, panel, and cameras in the world (D-085), the fullscreen feed (D-086), the VHS look (D-087), damage and repair (D-088), placeholder sounds (D-089), and a shorter battery after playing (D-090). Milestone 2, the skeleton and weapons (D-079 to D-082), is closed: the skeleton, the weapons, health, and pacing (interim ~40% quiet). Milestone 1, the systems core (D-076 to D-078), is closed: the night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings, interaction with prompts, the engine's in-game UI, and the delivery report with sailing again (D-078) are built; the headless voyage runner is deferred (no Pi Zero to test on). Phase 2 is **complete** (2026-10-08, D-075): the software renderer (D-073) and audio with placeholder ship sounds (D-074); the rapier physics upgrade is deferred. Phase 1 (Vertical Slice) is **complete** (2026-10-07, D-071). All 9 items are built: ECS and scene hierarchy, assets, the render boundary, presentation, the retro render path (meshes, water, sky, stars), a second render path with live switching, the inspector (scene tree, component editing, performance, memory, and game panels, render-path control, counting allocator), and the TCS greybox (sim ship motion, the walkable three-deck ship, the first-person controller, comfort, trip timing). Item 9, the testbed, is built (D-066), and sim state can be saved and restored (D-067). The feel test passed (D-070) and every budget is measured and met (D-071).
 
 ---
 
@@ -17,8 +17,8 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/ecs` | `engine-ecs` | Built | Own ECS: sparse sets, tuple queries, resources, reflection |
 | `crates/scene` | `engine-scene` | Built | Transform hierarchy, propagation, spatial-index hook |
 | `crates/assets` | `engine-assets` | Built (Phase 1 minimum) | Typed asset store, compact meshes, procedural shapes, versioned format |
-| `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules, the pixel font and in-game UI |
-| `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths | wgpu renderer |
+| `crates/render-api` | `engine-render-api` | Built | `RenderSnapshot`, `Renderer` trait, the look (palette, ramps, CPU reference algorithm), sky, water, upscale rules, the pixel font and in-game UI, the cheap-video (VHS) effect (D-087) |
+| `crates/render-wgpu` | `engine-render-wgpu` | Built: retro and forward paths (the retro path with the UI and VHS passes) | wgpu renderer |
 | `crates/render-soft` | `engine-render-soft` | Built: retro path (D-073) | CPU software renderer, no GPU types |
 | `crates/audio` | `engine-audio` | Built (D-074) | Sounds (decoded mono), Ogg, FLAC, and WAV decoding, the audio snapshot, the output trait; no OS audio |
 | `crates/audio-kira` | `engine-audio-kira` | Built (D-074) | The audio output on kira (cpal) |
@@ -26,7 +26,7 @@ One Cargo workspace at the repo root. Engine package names carry an `engine-` pr
 | `crates/inspector` | `engine-inspector` | Built | egui explorer (developer builds only) |
 | `crates/app` | `engine-app` | Built | Startup, main loop, fixed timestep and fallback, graphics with GPU or CPU display, render-mode switching, safe mode |
 | `games/tcs/sim` | `tcs-sim` | Clock, sea, ship motion and layout, player, trip timer, the voyage (clock, progress, director, COMPASS™, boiler, cargo, interacting), skeletons, weapons, health, the camera system | Headless TCS simulation |
-| `games/tcs/game` | `tcs-game` (bin `tcs`) | The greybox ship with its instruments, sounds, and prompts | TCS executable |
+| `games/tcs/game` | `tcs-game` (bin `tcs`) | The greybox ship with its instruments, sounds, prompts, skeletons, weapons, and cameras | TCS executable |
 | `games/testbed` | `testbed` | Built | Second project, no TCS code (D-066) |
 | `tools/` | (scripts) | `check-deps.sh` | Dependency-rule check used by CI |
 
@@ -230,21 +230,23 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/app.ron` | Logging, window, timestep and tick-rate fallback, render settings (renderer, GPU backend, vsync, internal resolution, look file, water grid, starting render mode), audio (on/off, volume), safe-mode settings |
 | `config/look.ron` | Palette, ramps, dither, fog bands |
 | `config/sea_states.ron` | Sea states: waves, fog, sky haze, star visibility; the initial state |
-| `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers) |
+| `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers, the creatures' nav graph, including the cabin for the electrical panel, D-088) |
 | `config/player.ron` | The player: speeds, acceleration, ladders, capsule size, step height, tilt drift, stumbles, spawn marker; health (D-079): hits before blacking out, heal time, blackout time |
 | `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt, comfort, head bob |
 | `config/look_test.ron` | The presentation scene: overview camera, moonlight, sky gradient, stars (the name is historical) |
-| `config/audio.ron` | The ship's sounds: wave files, intervals, and volumes per sea state; creak thresholds; footstep volumes and ladder rung spacing |
+| `config/audio.ron` | The ship's sounds: wave files, intervals, and volumes per sea state; creak thresholds; footstep volumes and ladder rung spacing; the voyage, skeleton, and weapon cues; the camera sounds (D-089) |
 | `config/voyage.ron` | The voyage (D-076): length, clock, phases, progress floor, reach for interacting; the COMPASS™, boiler, and cargo (positions, rates, job times, the COMPASS™'s hold after calibrating, each crate's wear spread, D-081) |
 | `config/instruments.ron` | The bridge clock and boiler gauge as drawn: positions, sizes, dial ramp, needle gain |
-| `config/skeletons.ron` | Skeletons (D-079): how many per phase of the night, most at once, where they climb, climb and walk speeds, dawdling, smashing, the swing (reach, cone, wind-up, recovery) |
+| `config/skeletons.ron` | Skeletons (D-079): how many per phase of the night, most at once, where they climb, climb and walk speeds, dawdling, smashing, the swing (reach, cone, wind-up, recovery), the chance of going for the electrical panel (D-088) |
 | `config/figures.ron` | How creature figures move (D-079): stride, swings, bob, climbing reach, chop, looking around |
 | `config/weapons.ron` | Weapons (D-079): the flintlock and musket (range, spread, reload and raise times, aim drift), the pouch, the ammunition locker, the skeleton target size, how long shot skeletons take to fall apart |
 | `config/held.ron` | The weapon in hand (D-079): placement, lowering, recoil, flash, crosshair |
-| `config/ui.ron` | In-game UI (D-077, D-078): the prompt's wording, palette colors, progress-bar size and position; the delivery report's wording, card color, spacing, and delay |
+| `config/ui.ron` | In-game UI (D-077, D-078): the prompt's wording, palette colors, progress-bar size and position; the delivery report's wording, card color, spacing, and delay; the weapon readout, health border, and blackout card; the camera feed's overlay and cards (D-086, D-088) |
 | `config/feed.ron` | The camera feed's cheap-video look (D-087): snow colors and rate, and the normal, after-a-flip, and low-battery amounts of snow, jitter, bleed, and the tracking band; the snow cap |
 | `config/controls.ron` | Bindings by name (D-077): interact, the weapons, and the camera console's pad buttons for the next and previous camera (D-086) |
-| `config/cameras.ron` | The camera system (D-083 to D-085): the console's place and size, the electrical panel's place and size, start and boot times, battery and recharge times, reboot share, low-battery static, flip static, charging with boiler trouble, stepping away; each camera's name, position, look, pan, sweep and rest times, offset, field of view, and whether it stands on a post |
+| `config/cameras.ron` | The camera system (D-083 to D-090): the console's place and size, the electrical panel's place and size, start and boot times, battery and recharge times, reboot share, low-battery static, flip static, charging with boiler trouble, stepping away; each camera's name, position, look, pan, sweep and rest times, offset, field of view, and whether it stands on a post; damage and repair (NO SIGNAL time, repair time, whether a vent trips the electrics, the panel's nav point and lamp); the feed's picture rate and lens offset |
+
+The testbed has its own folder, `games/testbed/config` (`app.ron`, `look.ron`, and `testbed.ron` for its scene; D-066).
 
 ## Build, test, and CI
 

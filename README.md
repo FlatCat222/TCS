@@ -2,7 +2,7 @@
 
 A first-person strategy and survival game about operating a strangely modern wooden cargo ship across a cursed sea, built on a custom Rust game engine created alongside it.
 
-> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo, and you can shoot them with a flintlock or a musket. Get too close and they swing at you: three hits and you black out. The night is paced for now at about 40% quiet. Next are the VHS camera feeds, then Jerry.
+> **Status:** Pre-production. **Phase 1 (vertical slice) is complete** (2026-10-07): a greybox three-deck ship you walk in first person while it pitches and rolls on a night sea under the stars, with an in-game inspector, a second test project, and saveable simulation state. The feel test passed and every budget is met. **Phase 2 is complete** (2026-10-08): a CPU software renderer (the game runs without any GPU) and sound (waves on the hull, creaking timbers, footsteps; placeholders). **Phase 3 is under way:** the first systems are playable (a night from dusk to dawn, the boiler, the COMPASS™, the cargo, on-screen prompts, and a delivery report on arrival). **The first enemy is in:** skeletons climb the hull and go for the cargo, and you can shoot them with a flintlock or a musket. Get too close and they swing at you: three hits and you black out. The night is paced for now at about 40% quiet. **The cameras are in:** a console under the quarterdeck shows four cameras fullscreen as cheap, staticky video while a boiler-charged battery lasts, and skeletons (or an overheated boiler) can knock out the electrics. Next is Jerry the fire dragon.
 
 ---
 
@@ -54,7 +54,7 @@ If the design document and the engine handoff disagree about game design, the de
 - **Reflection:** `bevy_reflect`, used standalone (powers the inspector and, later, scene files)
 - **Data:** `serde` with `ron` (config files and simulation snapshots) and `postcard` (binary assets)
 - **Developer tools:** `tracing` with Tracy for profiling; `egui` for the in-game inspector
-- **Own implementations:** the ECS, the render boundary, the retro look, the CPU software renderer, and the in-game UI with its pixel font
+- **Own implementations:** the ECS, the render boundary, the retro look, the CPU software renderer, the in-game UI with its pixel font, and the cheap-video (VHS) effect
 - **Planned:** `rapier` for physics, `steamworks` for Steam
 
 The full dependency list, the reasoning behind it, and the license policy are in [`ENGINE_HANDOFF.md`](ENGINE_HANDOFF.md).
@@ -212,7 +212,7 @@ CI also runs the ECS tests under Miri, GPU tests on software renderers, and a bu
 | 0 | Foundations: workspace, window, input, fixed-timestep loop, logging and profiling, CI | Done (2026-10-05) |
 | 1 | Vertical slice: ECS, assets, render boundary, retro render path, a second render path, inspector, the TCS greybox ship, and the testbed | Done (2026-10-07) |
 | 2 | CPU software renderer, audio (the physics upgrade waits until a system needs it) | Done (2026-10-08) |
-| 3 | TCS systems: night clock, boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | In progress: the systems core |
+| 3 | TCS systems: night clock, boiler, cargo, skeletons, VHS cameras, Jerry, baked lighting, audio, endless deliveries | In progress: the systems core, the skeleton and weapons, and the VHS cameras are done; next, Jerry |
 
 Phase 1 exists to answer four feel questions about the game before more is built:
 

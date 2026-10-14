@@ -1,6 +1,6 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, and the weapons are playable on the greybox)  
+> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, and the cameras are playable on the greybox)  
 > **Version:** 0.9  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
@@ -21,7 +21,7 @@
 | 0.6 | Recorded the greybox feel test (all four questions answered). Added blocky clouds with depth (thicker in the middle) as a planned sky feature. Listed sky and weather extras (independent fog, clouds, meteor showers) and hatch covers in the milestone plan. The sea never shows inside the ship. |
 | 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: the clock follows the ship, so dawn always comes on arrival; mistakes slow the ship and the clock, making the night longer in real time (about a minute). Interaction prompts ("HOLD E TO ..."), naming the button on the device in use, with a progress bar. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
 | 0.8 | Decisions from playing milestones 1 and 2 (D-078 to D-081). The delivery report on arrival, then sailing again: the next delivery, or the same night again after a failure. The first skeleton goes for the cargo, swings at anyone who gets close (a wind-up of 0.4 to 0.7 s), and never chases. Health with no number: three hits black the player out where they fall for a counted-down 30 seconds, then a few seconds' grace. Both weapons, a pouch refilled at a locker on the bridge, and holstering (work needs free hands). The COMPASS™ holds true for a while after calibrating and has a warning lamp. Each crate's lashing wears at its own pace. Pacing: an interim 40% quiet with skeletons alone. Melee weapons and more enemy types noted as future ideas. |
-| 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 2 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. |
+| 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 2 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. Built and played (milestone 3 closed 2026-10-14): flip static clears in 1 second, the battery lasts 2 minutes and recharges in about 2.7, a skeleton sometimes goes for the electrical panel and an ignored boiler that vents trips the electrics, and a feed cut that way shows "NO SIGNAL". |
 
 ---
 
@@ -227,7 +227,7 @@ Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread ove
 
 The enemies are the heart of the night. **Threats (skeletons, Jerry, storms, and the creatures still to come) should keep the player busy for most of the voyage**, with only about **10% of the night quiet** (tunable: as little as 5% if 10% feels slow in testing). The game should never feel like it is handing out busywork to fill the time.
 
-**For now** (0.8): with skeletons as the only threat, the target is about **40% quiet**; Jerry, storms, and the camera will fill most of the rest, and then the target moves toward 10%. Skeletons arrive spread through each phase (the most in the witching hours), never bunched.
+**For now** (0.8): with skeletons as the only threat, the target is about **40% quiet**; Jerry, storms, and the camera will fill most of the rest, and then the target moves toward 10%. Skeletons arrive spread through each phase (the most in the witching hours), never bunched. With the cameras in (0.9), the measured quiet is unchanged: the cameras are a tool the player spends time on by choice, not a threat, and their electrics add one chore. The 40% target stays until Jerry.
 
 **A director, not a script.** The night has phases that set how much happens:
 
@@ -245,6 +245,7 @@ Within each phase, events are scheduled from the voyage's seed with minimum and 
 - **COMPASS™ calibration** (bridge): the course slowly drifts; calibrating corrects it (section 12).
 - **Cargo lashings** (hold): rough seas loosen the straps; a loose crate can shift and break (section 6.5).
 - **The boiler** (boiler room): 2 or 3 problems per voyage (section 6.1).
+- **The electrics** (the cabin under the quarterdeck, 0.9): after a skeleton smashes the panel or the boiler vents, no cameras until repaired (section 6.3).
 
 Later chores, with the systems they belong to: relighting lanterns (with Jerry and the lighting pass), and pumping the bilge (with storms).
 
@@ -925,13 +926,13 @@ Once the feel questions are answered, the first full voyage adds the original pr
 
 **Goal:** prove that operating this weird ship while dealing with supernatural problems is fun. The goal is **not** to build the whole game at once.
 
-**Status (2026-10-12):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Pacing is tuned to an interim 40% quiet (section 5.4), and milestone 2 is closed (Wayne played it: the skeleton count is right for now). Not yet: the camera, Jerry, storms beyond sea-state motion, and the intro and arrival videos.
+**Status (2026-10-14):** the systems core is playable on the greybox: the night clock and bell, arrival by progress, the director, boiler problems, COMPASS™ calibration, cargo lashings with 8 crates (6 needed), "HOLD E TO ..." prompts, and the delivery report with retry on failure (a placeholder card for now). The first skeleton is in (GDD 8): it climbs the hull, dawdles on the main deck, then goes below and smashes crates. Both weapons are in (GDD 7): the flintlock and musket, aim that drifts with the deck, a pouch, and the ammunition locker on the bridge. Getting too close to a skeleton earns a swing; three hits black the player out where they fell, for a counted-down 30 seconds. Work needs free hands: the weapon is put away first. Pacing is tuned to an interim 40% quiet (section 5.4), and milestone 2 is closed (Wayne played it: the skeleton count is right for now). **The cameras are in** (section 6.3, milestone 3 closed 2026-10-14): the station under the quarterdeck, a battery the boiler charges (2 minutes of watching), four auto-panning cameras including a top-down view from the mast, the fullscreen VHS-style feed, and electrics that skeletons and a vented boiler can damage, repaired at the panel. Not yet: Jerry, storms beyond sea-state motion, and the intro and arrival videos.
 
 ### 22.4 Milestones After the Greybox
 
 1. **Systems core:** night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings and tracking. **Done** (2026-10-10; the headless voyage runner deferred).
 2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition. **Done** (2026-10-12), with both weapons, health, and interim pacing (0.8); the dripping water moved to the lighting pass.
-3. **VHS camera feed.**
+3. **VHS camera feed.** **Done** (2026-10-14): the camera station, battery, four cameras, the fullscreen VHS feed, damage and repair (section 6.3, 0.9).
 4. **Jerry encounter:** glow in the fog, lights-off response.
 5. **Lighting pass:** per-light lighting and consistent creature lighting, and the dripping water on climbing skeletons (0.8).
 6. **Audio pass.**
