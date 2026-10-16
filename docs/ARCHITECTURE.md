@@ -107,6 +107,7 @@ Error conventions (top of `crates/core/src/lib.rs`): `thiserror` enums in librar
 
 The only engine crate that uses `winit` (0.30) and `gilrs` directly.
 - `run(title, &WindowConfig, impl PlatformApp)` owns the event loop, translates OS events to `InputEvent`s, polls gamepads, and calls `PlatformApp::frame` per redraw (frame cap `frame_limit_hz`, D-021).
+- Window mode: the window opens in borderless fullscreen when `WindowConfig::fullscreen` is set, and the platform toggles borderless fullscreen on the current monitor itself on `fullscreen_key` (F11 by default) or Alt+Enter, for every game. The size change reaches the app as `PlatformApp::resized` like any resize (D-092).
 - `Platform` gives callbacks the input state, window size, title, `exit()`, and `window_target()` (a `WindowTarget` for GPU or CPU surface creation; no `winit` types leak upward).
 - `InputState`: held keys, mouse and gamepad buttons, gamepad axes, per-frame mouse and wheel deltas (D-023). Focus loss releases all keys.
 - `paths::user_data_dir`, `paths::find_config_dir` (D-020).
@@ -196,7 +197,7 @@ Plain data, no OS audio (D-074).
 - `graphics.rs` (D-072, D-073): the `Display` (GPU presenter or `SoftPresenter`), the active renderer (`WgpuRenderer` or `SoftRenderer`), and **render modes** (a renderer plus a path: `retro`, `forward`, `soft`). `render.renderer` is `Auto` (GPU, else software) or `Soft` (no GPU touched). Switching renderers builds the new one from CPU-side data and drops the old one. `--safe-mode`: software renderer, fallback tick rate, and the `safe_mode` settings (160x90, a coarse sea).
 - `Game` trait: `tick(dt, input)`, `extract(alpha, &mut RenderSnapshot)`, `meshes()`, `audio(&mut AudioSnapshot)` and `sounds()` (D-074), `input_event(event)`, `worlds()` (named worlds for the inspector), `debug_lines()` (readouts for the inspector's Game window), `wants_cursor_capture()` and `cursor_captured()` (mouse look; the app captures the mouse while the inspector is closed and the window has focus, Escape releases it, a click captures it again).
 - `TimingStats` logs fps, frame time, ticks per second, and tick cost once per second (`timing` target). Input events log under `input` at `debug`, off by default.
-- Render-mode switches and opening the inspector restart the frame clock, so the stall isn't counted as game time (D-055, D-058).
+- Render-mode switches, opening the inspector, and window resizes (including a fullscreen switch) restart the frame clock, so the stall isn't counted as game time (D-055, D-058, D-092).
 - `inspector` feature: owns the `Inspector` (created only when frames go through a GPU, since it draws with one), forwards raw window events to it, feeds it timing and render info and the game's `World`, applies its requests (render mode), and toggles it with **F1**.
 
 ## engine-inspector

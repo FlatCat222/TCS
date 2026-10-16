@@ -73,7 +73,7 @@ cargo build -p tcs-game --release --no-default-features   # shipping build (no i
 
 Developer logging: set `RUST_LOG=info,input=debug` to log every input event (off in normal play, D-041).
 
-In the game, **F1** opens the inspector (default `dev-tools` feature, GPU only), **F2** switches render modes live (retro / forward / soft), **F3** toggles the overview camera, **1** / **2** / **3** set the sea state, and **[** / **]** step motion comfort.
+In the game, **F1** opens the inspector (default `dev-tools` feature, GPU only), **F2** switches render modes live (retro / forward / soft), **F3** toggles the overview camera, **F11** or **Alt+Enter** toggles borderless fullscreen, **1** / **2** / **3** set the sea state, and **[** / **]** step motion comfort.
 
 GPU: `ENGINE_GPU_BACKEND=gl cargo test --workspace` runs the GPU tests on OpenGL (the low-end path). `cargo run -p engine-presentation --example gpu_probe` shows which backends work on a machine.
 

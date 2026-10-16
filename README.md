@@ -142,6 +142,7 @@ Right now you walk the greybox ship (three decks, ladders, bridge, boiler room, 
 | **Shift** | Run (gamepad: left stick click) |
 | Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
 | **Escape** | Release the mouse (click to capture it again) |
+| **F11** or **Alt+Enter** | Borderless fullscreen on and off (the key is `window.fullscreen_key` in `app.ron`) |
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
 | **F2** | Switch render mode live: retro (the game's look), forward (plain full-resolution, for comparison), or soft (the CPU software renderer, which should look the same as retro) |
 | **1** / **2** / **3** | Sea state: Calm, Moderate, Storm |
@@ -152,7 +153,7 @@ Settings live in `config/`:
 
 | File | What you can change |
 |---|---|
-| `app.ron` | Window, renderer (GPU or software) and graphics backend, vsync, internal resolution, tick rate and its fallback, water detail, audio on/off and volume, safe-mode settings, logging |
+| `app.ron` | Window (size, fullscreen at start and its key), renderer (GPU or software) and graphics backend, vsync, internal resolution, tick rate and its fallback, water detail, audio on/off and volume, safe-mode settings, logging |
 | `look.ron` | The palette, material ramps, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
