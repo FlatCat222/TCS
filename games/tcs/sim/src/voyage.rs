@@ -16,7 +16,7 @@ use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
 
 use crate::rng::SimRng;
-use crate::systems::{BoilerConfig, CargoConfig, CompassConfig};
+use crate::systems::{BoilerConfig, CargoConfig, CompassConfig, LightsConfig};
 
 /// Voyage tunables (`config/voyage.ron`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +38,8 @@ pub struct VoyageConfig {
     pub compass: CompassConfig,
     pub boiler: BoilerConfig,
     pub cargo: CargoConfig,
+    /// The ship's lights and their switch (GDD 6.4, D-093).
+    pub lights: LightsConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,6 +82,7 @@ impl Default for VoyageConfig {
             compass: CompassConfig::default(),
             boiler: BoilerConfig::default(),
             cargo: CargoConfig::default(),
+            lights: LightsConfig::default(),
         }
     }
 }

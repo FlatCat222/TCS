@@ -711,3 +711,25 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - That is the "shapes and little else" Wayne asked for.
 - One cost: with no strong light from one direction, lit surfaces are flatter than under the moon (tops and sides close in shade). The lighting pass (milestone 5) brings per-light shading, so I left it.
 - All four numbers are in config for tuning by playing. There is no way to switch the lights in the game until the switch on the bridge in step 3.
+
+### D-096: Jerry in the world, and the light switch, step 3 of milestone 4a (2026-10-17)
+**Built:**
+- **The switch:** on the bridge's starboard wall by the door (`voyage.ron`, `lights.switch_position`; an iron plate with a lever that tilts up while the lights are on). A new kind of job, a **press**: a workable with `hold_seconds` 0 is done on a fresh press of interact, once (`PlayerAction::was_held`). So holding E doesn't flicker the lights, and walking up with E already held doesn't flip it. It works **with a weapon out** (my call: it is a switch, and the moment Jerry shows is the worst time to make the player holster). The prompt reads "PRESS E TO PUT OUT THE LIGHTS" or "PRESS E TO TURN ON THE LIGHTS" (`ui.ron`, `lights_off` and `lights_on`), with no bar. `Command::SetLights` stays as a test and developer tool.
+- **The lanterns** (layout solids of the "lantern" material) turn to dark glass while the lights are out. The clock and gauge faces still glow, like luminous dials: to revisit in the lighting pass.
+- **Jerry:**
+  - A greybox dragon 20 m long: body, head, and tail in the glowing fire ramp, with dark red wings beating 0.4 times a second.
+  - He flies level at the ship's position plus `Jerry::position`, not riding its pitch and roll. He faces his way along the circle, faces the ship while coming in or once he has noticed it (mood Turning or more), and faces away while leaving.
+  - His parts carry a `DrawLight`: no ship light, and the fire parts get 0.3 of the fog (`glow_fog`).
+  - The first render showed a problem: at 600 m in a storm he was smaller than a pixel, so the "glow on the horizon" didn't exist. Now a glow box scales with his distance so it never looks smaller than 1.2° (`glow_min_degrees`): a few pixels on the horizon, hidden inside him up close.
+  - All of this is in `config/jerry.ron` (presentation numbers the sim ignores, like `cameras.ron`'s).
+- **The cameras** see Jerry and the dark the same way the player does: the feed draws the same scene, with the same lights.
+**Looked at** (`render_views` adds `jerry`, `jerry_storm_dark`, and `switch`):
+- Circling at 150 m with the lights on, he is a small bright body with dark wings, head-on toward the ship.
+- At 600 m in a storm with the lights out, he is a bright orange point that stands out against the fog and dark sea.
+- The switch's prompt reads correctly.
+- Head-on he is a narrow shape; his size and look are greybox until his final design (GDD 24).
+**Checked:**
+- A unit test: a press job is done once per press, and is not done when interact was already held on arrival.
+- A voyage test: from the bridge, a held press puts the lights out once, and the prompt changes. With the flintlock out, a press turns them on again.
+- A test of his facing.
+- fmt, clippy, the workspace tests, and dependency rules pass.

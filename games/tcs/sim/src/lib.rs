@@ -53,7 +53,7 @@ use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use crate::skeleton::{
     CrateSpot, PanelSpot, Skeleton, SkeletonConfig, SkeletonEvent, SkeletonPhase, Surroundings,
 };
-use crate::systems::{Boiler, Compass, Crate, ShipLights};
+use crate::systems::{Boiler, Compass, Crate, LightSwitch, ShipLights};
 use crate::traversal::TraversalTimer;
 use crate::voyage::{Delivery, DeliveryReport, Voyage, VoyageConfig};
 use crate::weapons::{AmmoLocker, Arms, ArmsInput, Target, WeaponsConfig};
@@ -288,6 +288,7 @@ impl Sim {
         let locker_entity = part("ammunition locker".into(), locker.position);
         let station = part("camera station".into(), config.cameras.station);
         let panel = part("electrical panel".into(), config.cameras.panel);
+        let switch = part("light switch".into(), config.voyage.lights.switch_position);
         let crates: Vec<Entity> = cargo
             .crates
             .iter()
@@ -307,6 +308,7 @@ impl Sim {
         }
         world.insert(station, CameraSystem::default());
         world.insert(panel, ElectricalPanel);
+        world.insert(switch, LightSwitch);
         // The lights are on at dusk.
         world.insert(ship, ShipLights::default());
         // Jerry: not about until his visit (sea space is ship space for him;
@@ -630,6 +632,14 @@ impl Sim {
                 });
             }
         }
+        // The light switch, always (a press, not a hold).
+        for (e, (_, t)) in world.query::<(&LightSwitch, &Transform)>().iter() {
+            workables.push(Workable {
+                entity: e,
+                position: t.translation.as_vec3(),
+                hold_seconds: 0.0,
+            });
+        }
         // The electrical panel, while the electrics are damaged.
         let damaged = world
             .query::<&CameraSystem>()
@@ -670,7 +680,9 @@ impl Sim {
             action.facing = target.map(|w| w.entity);
             // Work needs both hands: with a weapon out, holding interact does
             // nothing (the client says to put it away).
-            let holding = input.interact && arms.hands_free();
+            // (A switch is pressed, weapon or not.)
+            let press = target.is_some_and(|w| w.hold_seconds <= 0.0);
+            let holding = input.interact && (arms.hands_free() || press);
             if let Some(e) = action.step(holding, target, dt) {
                 done.push((e, player));
             }
@@ -708,6 +720,11 @@ impl Sim {
                     cameras.repair();
                 }
                 tracing::info!("electrics repaired");
+            } else if self.world.get::<LightSwitch>(e).is_some() {
+                for (_, lights) in self.world.query::<&mut ShipLights>().iter() {
+                    lights.on = !lights.on;
+                    tracing::info!(on = lights.on, "ship's lights switched");
+                }
             }
         }
         self.workables = workables;
@@ -1560,10 +1577,12 @@ impl Sim {
         let target = action.facing?;
         let (job, seconds) = self.job_of(target)?;
         let holding = action.target == Some(target);
-        let hands_free = self
-            .world
-            .get::<Arms>(player)
-            .is_none_or(|a| a.hands_free());
+        // (A switch needs no free hands.)
+        let hands_free = seconds <= 0.0
+            || self
+                .world
+                .get::<Arms>(player)
+                .is_none_or(|a| a.hands_free());
         Some(PlayerWork {
             job,
             target,
@@ -1593,6 +1612,13 @@ impl Sim {
             Some((Job::StartCameras, self.cameras_config.start_seconds))
         } else if world.get::<ElectricalPanel>(entity).is_some() {
             Some((Job::RepairElectrics, self.cameras_config.repair_seconds))
+        } else if world.get::<LightSwitch>(entity).is_some() {
+            let job = if self.lights_on() {
+                Job::LightsOff
+            } else {
+                Job::LightsOn
+            };
+            Some((job, 0.0))
         } else {
             None
         }
@@ -1837,6 +1863,7 @@ fn register_components(world: &mut World) {
     world.register_component::<ElectricalPanel>();
     world.register_component::<ShipLights>();
     world.register_component::<Jerry>();
+    world.register_component::<LightSwitch>();
 }
 
 /// Mixed into a night's seed for Jerry's schedule ("JERRY").

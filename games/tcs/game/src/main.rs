@@ -6,6 +6,7 @@ mod controls;
 mod held;
 mod hurt;
 mod instruments;
+mod jerry;
 mod look_test;
 mod prompt;
 mod report;
@@ -37,6 +38,7 @@ use crate::controls::{Bob, Look, ViewConfig};
 use crate::held::{Aim, Held, HeldConfig};
 use crate::hurt::Hurt;
 use crate::instruments::{Instruments, InstrumentsConfig};
+use crate::jerry::JerryFigure;
 use crate::look_test::{LookTest, LookTestConfig};
 use crate::prompt::{
     CameraBindings, ControlsConfig, InteractBinding, Prompt, UiConfig, WeaponBindings,
@@ -97,6 +99,8 @@ struct Tcs {
     camera_bindings: CameraBindings,
     /// The skeletons as drawn (presentation only).
     skeletons: Skeletons,
+    /// Jerry as drawn (presentation only).
+    jerry: JerryFigure,
     /// The interact prompt and progress bar, and the binding it names.
     prompt: Prompt,
     interact: InteractBinding,
@@ -168,6 +172,7 @@ impl Tcs {
             ctx.look(),
             sim.skeleton_config().max_aboard,
         );
+        let jerry = JerryFigure::new(sim.jerry_config(), &mut scene, ctx.look());
         scene.tick(&ship_pose(&sim), &player_pose(&sim));
         let audio = {
             let _memory = memory::scope(Category::Audio);
@@ -193,6 +198,7 @@ impl Tcs {
             instruments,
             camera_props,
             skeletons,
+            jerry,
             hurt: Hurt::new(ui.clone(), ctx.look()),
             report: Report::new(ui.clone(), ctx.look()),
             feed: Feed::new(ui.clone(), feed, ctx.look()),
@@ -395,6 +401,7 @@ impl Game for Tcs {
         self.instruments.tick(&mut self.scene, &status, &self.sim);
         self.camera_props.tick(&mut self.scene, &self.sim);
         self.skeletons.tick(&mut self.scene, &self.sim);
+        self.jerry.tick(&mut self.scene, &self.sim);
         self.scene.set_lights(self.sim.lights_on());
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));

@@ -28,6 +28,10 @@ pub struct UiConfig {
     pub take_shot: String,
     pub start_cameras: String,
     pub repair_electrics: String,
+    /// The light switch, a press: "PRESS <button> TO <lights_off>" while
+    /// the lights are on, "... TO <lights_on>" while they are off.
+    pub lights_off: String,
+    pub lights_on: String,
     /// Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     pub free_hands: String,
     /// Colors as palette hex: text, its shadow, and the bar's back and fill.
@@ -109,6 +113,8 @@ impl Default for UiConfig {
             take_shot: "TAKE SHOT".into(),
             start_cameras: "START THE CAMERAS".into(),
             repair_electrics: "REPAIR THE ELECTRICS".into(),
+            lights_off: "PUT OUT THE LIGHTS".into(),
+            lights_on: "TURN ON THE LIGHTS".into(),
             free_hands: "FREE YOUR HANDS".into(),
             text_color: "e8e0cc".into(),
             shadow_color: "0b0c10".into(),
@@ -398,6 +404,14 @@ impl Prompt {
             Job::TakeShot => &c.take_shot,
             Job::StartCameras => &c.start_cameras,
             Job::RepairElectrics => &c.repair_electrics,
+            Job::LightsOff => &c.lights_off,
+            Job::LightsOn => &c.lights_on,
+        };
+        // A switch is pressed, not held: no bar.
+        let verb = if matches!(work.job, Job::LightsOff | Job::LightsOn) {
+            "PRESS"
+        } else {
+            "HOLD"
         };
         let ui = &mut snapshot.ui;
         let (w, h) = c.bar_size;
@@ -408,7 +422,7 @@ impl Prompt {
             (0, text_y),
             self.text,
             Some(self.shadow),
-            format_args!("HOLD {button} TO {action}"),
+            format_args!("{verb} {button} TO {action}"),
         );
         if work.holding {
             // A dark back one pixel larger all round, filled from the left.
@@ -473,6 +487,8 @@ mod tests {
             &config.take_shot,
             &config.start_cameras,
             &config.repair_electrics,
+            &config.lights_off,
+            &config.lights_on,
         ] {
             assert!(
                 words.chars().all(engine_render_api::font::has_glyph),

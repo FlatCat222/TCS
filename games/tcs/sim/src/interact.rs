@@ -20,6 +20,9 @@ pub struct PlayerAction {
     pub facing: Option<Entity>,
     /// Seconds held so far.
     pub held: f32,
+    /// Interact was held last tick (jobs that take a press, not a hold,
+    /// happen on a fresh press).
+    pub was_held: bool,
 }
 
 /// The kinds of work on the ship (the client names them in its prompt).
@@ -37,6 +40,10 @@ pub enum Job {
     StartCameras,
     /// The electrical panel: repair the electrics (D-088).
     RepairElectrics,
+    /// The bridge switch: put the ship's lights out, or light them again
+    /// (D-093). A press, not a hold, and allowed with a weapon out.
+    LightsOff,
+    LightsOn,
 }
 
 /// The job a player faces, for the client: what it is and, while they hold
@@ -103,11 +110,19 @@ pub fn facing(
 impl PlayerAction {
     /// One tick with interact `held` (or not), facing `target`. Returns the
     /// entity whose job was just finished.
+    /// A job that takes no time (`hold_seconds` 0 or less) is done on a
+    /// fresh press, once.
     pub fn step(&mut self, held: bool, target: Option<Workable>, dt: f32) -> Option<Entity> {
+        let pressed = held && !self.was_held;
+        self.was_held = held;
         let Some(target) = target.filter(|_| held) else {
             (self.target, self.held) = (None, 0.0);
             return None;
         };
+        if target.hold_seconds <= 0.0 {
+            (self.target, self.held) = (None, 0.0);
+            return pressed.then_some(target.entity);
+        }
         if self.target != Some(target.entity) {
             self.target = Some(target.entity);
             self.held = 0.0;
@@ -175,5 +190,24 @@ mod tests {
         a.step(true, target, 1.5);
         a.step(false, target, 0.1);
         assert_eq!(a.held, 0.0, "letting go starts over");
+    }
+
+    #[test]
+    fn a_switch_flips_once_per_press() {
+        let switch = Some(Workable {
+            hold_seconds: 0.0,
+            ..thing(Vec3::ZERO)
+        });
+        let mut a = PlayerAction::default();
+        let presses = [true, true, true, false, true, false, false, true];
+        let done: Vec<bool> = presses
+            .iter()
+            .map(|&held| a.step(held, switch, 1.0 / 60.0).is_some())
+            .collect();
+        assert_eq!(done, [true, false, false, false, true, false, false, true]);
+        // Holding interact while turning to face it isn't a press.
+        let mut a = PlayerAction::default();
+        assert!(a.step(true, None, 1.0 / 60.0).is_none());
+        assert!(a.step(true, switch, 1.0 / 60.0).is_none());
     }
 }

@@ -83,4 +83,10 @@
         break_chance: 0.04,
         tighten_seconds: 2.0,
     ),
+    // The ship's lights (GDD 6.4, D-093): one switch for all of them for now,
+    // on the bridge's starboard wall by the door. Press interact (not hold)
+    // to flip it, even with a weapon out.
+    lights: (
+        switch_position: (2.75, 6.3, 12.8),
+    ),
 )

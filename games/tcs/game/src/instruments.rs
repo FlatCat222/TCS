@@ -75,6 +75,9 @@ impl Default for InstrumentsConfig {
     }
 }
 
+/// How far the light switch's lever tilts up or down from level, degrees.
+const SWITCH_TILT: f32 = 35.0;
+
 pub struct Instruments {
     config: InstrumentsConfig,
     hour_hand: Entity,
@@ -85,6 +88,8 @@ pub struct Instruments {
     lamp_on: Handle<Mesh>,
     lamp_lit: bool,
     gauge_needle: Entity,
+    /// The light switch's lever: up while the lights are on (D-096).
+    switch_lever: Entity,
     /// Per crate (config order): the crate and its two straps.
     crates: Vec<(Entity, [Entity; 2])>,
     whole_crate: Handle<Mesh>,
@@ -249,6 +254,24 @@ impl Instruments {
             );
         }
 
+        // The light switch on the bridge wall: an iron plate and a lever that
+        // points out of the wall, up while the lights are on (D-096).
+        let switch_lever = {
+            let (x, y, z) = voyage.lights.switch_position;
+            let plate = scene.add_mesh(cuboid(Vec3::new(0.04, 0.26, 0.16), ramp("iron")));
+            scene.add_part("light switch", ship, at((x + 0.03, y, z)), Some(plate));
+            let lever = {
+                let mut b = MeshBuilder::new();
+                b.add_box(
+                    Vec3::new(-0.07, 0.0, 0.0),
+                    Vec3::new(0.14, 0.04, 0.04),
+                    ramp("canvas"),
+                );
+                scene.add_mesh(b.build().expect("one box"))
+            };
+            scene.add_part("light switch lever", ship, at((x, y, z)), Some(lever))
+        };
+
         // The crates and their straps.
         let size = Vec3::from(voyage.cargo.crate_size);
         let whole_crate = scene.add_mesh(cuboid(size, ramp("wood")));
@@ -299,6 +322,7 @@ impl Instruments {
             lamp_on,
             lamp_lit: false,
             gauge_needle,
+            switch_lever,
             crates,
             whole_crate,
             broken_crate,
@@ -342,6 +366,17 @@ impl Instruments {
             let mesh = if lit { self.lamp_on } else { self.lamp_off };
             world.insert(self.compass_lamp, MeshInstance { mesh });
         }
+        // The switch's lever: tilted up with the lights on, down with them off.
+        let tilt = if sim.lights_on() {
+            -SWITCH_TILT
+        } else {
+            SWITCH_TILT
+        };
+        turn(
+            world,
+            self.switch_lever,
+            Quat::from_rotation_z(tilt.to_radians()),
+        );
         let sweep = self.config.gauge_sweep_degrees.to_radians();
         let angle = gauge_angle(status.boiler_pressure.clamp(0.0, 1.0), sweep);
         turn(
@@ -892,7 +927,113 @@ mod tests {
         let path = Path::new(&out).join("report.bmp");
         write_bmp(&path, renderer.frame().0, &look, 2);
         eprintln!("wrote {}", path.display());
+
+        // Jerry (D-096): circling 150 m off the bow with the lights on, and
+        // coming in from 600 m in a storm with the lights out. And the light
+        // switch on the bridge with its prompt.
+        let mut jerry = crate::jerry::JerryFigure::new(sim.jerry_config(), &mut scene, &look);
+        let shots = [
+            (
+                "jerry",
+                "Moderate",
+                true,
+                tcs_sim::jerry::JerryPhase::Circling,
+                150.0,
+                0.5,
+            ),
+            (
+                "jerry_storm_dark",
+                "Storm",
+                false,
+                tcs_sim::jerry::JerryPhase::Approaching,
+                600.0,
+                0.0,
+            ),
+        ];
+        for (name, sea, lights, phase, distance, suspicion) in shots {
+            sim.push_command(tcs_sim::Command::SetSeaState(sea.into()));
+            sim.push_command(tcs_sim::Command::SetLights(lights));
+            sim.tick(1.0 / 60.0);
+            for (_, j) in sim.world_mut().query::<&mut tcs_sim::jerry::Jerry>().iter() {
+                j.phase = phase;
+                j.bearing = 0.2;
+                j.distance = distance;
+                j.suspicion = suspicion;
+                j.circle_sign = 1.0;
+            }
+            for _ in 0..2 {
+                jerry.tick(&mut scene, &sim);
+                scene.set_lights(sim.lights_on());
+                scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+            }
+            let at = sim.jerry().unwrap().position(sim.jerry_config());
+            let camera = view_camera(&sim, Vec3::new(0.0, 6.6, 9.0), at);
+            snapshot.clear();
+            scene.extract(
+                1.0,
+                sim.elapsed_seconds(),
+                sim.sea(),
+                Some(camera),
+                &mut snapshot,
+            );
+            renderer.render(&snapshot, scene.meshes()).unwrap();
+            let path = Path::new(&out).join(format!("{name}.bmp"));
+            write_bmp(&path, renderer.frame().0, &look, 2);
+            eprintln!("wrote {}", path.display());
+        }
+        sim.push_command(tcs_sim::Command::SetSeaState("Moderate".into()));
+        sim.push_command(tcs_sim::Command::SetLights(true));
+        sim.tick(1.0 / 60.0);
+        for _ in 0..2 {
+            instruments.tick(&mut scene, &sim.voyage_status(), &sim);
+            scene.set_lights(sim.lights_on());
+            scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        }
+        let switch = Vec3::from(sim.voyage_config().lights.switch_position);
+        let camera = view_camera(&sim, Vec3::new(1.6, 6.6, 13.8), switch);
+        snapshot.clear();
+        scene.extract(
+            1.0,
+            sim.elapsed_seconds(),
+            sim.sea(),
+            Some(camera),
+            &mut snapshot,
+        );
+        crate::prompt::Prompt::new(load("ui.ron"), &look).draw(
+            Some(tcs_sim::interact::PlayerWork {
+                job: tcs_sim::interact::Job::LightsOff,
+                target: engine_ecs::Entity::from_raw(1, 0),
+                holding: false,
+                fraction: 0.0,
+                hands_free: true,
+            }),
+            "E",
+            "F",
+            &mut snapshot,
+        );
+        renderer.render(&snapshot, scene.meshes()).unwrap();
+        let path = Path::new(&out).join("switch.bmp");
+        write_bmp(&path, renderer.frame().0, &look, 2);
+        eprintln!("wrote {}", path.display());
         let _ = Assets::<engine_assets::Mesh>::new();
+    }
+
+    /// A camera at `eye` looking at `target` (both ship space), on the ship
+    /// as it is now.
+    fn view_camera(sim: &Sim, eye: Vec3, target: Vec3) -> Camera {
+        let ship_pose = crate::ship_pose(sim);
+        let dir = (target - eye).normalize();
+        let yaw = (-dir.x).atan2(-dir.z);
+        let pitch = dir.y.asin();
+        Camera {
+            world_position: ship_pose.transform_point(eye.as_dvec3()),
+            rotation: ship_pose.rotation()
+                * Quat::from_rotation_y(yaw)
+                * Quat::from_rotation_x(pitch),
+            fov_y: 70f32.to_radians(),
+            near: 0.05,
+            far: 3000.0,
+        }
     }
 
     fn write_bmp(path: &Path, frame: &[u8], look: &Look, scale: u32) {

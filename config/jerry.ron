@@ -55,4 +55,15 @@
     compass_error_degrees: 35.0,
     blackout_seconds: 15.0,
     shelter_height: 12.0,
+
+    // How he looks (the sim ignores these): body length (the greybox figure
+    // scales with it), wing beats a second and how far up and down, and how
+    // much fog his fire gets (0 to 1: lower glows through more of it).
+    body_length: 20.0,
+    wing_beat_hz: 0.4,
+    wing_beat_degrees: 30.0,
+    glow_fog: 0.3,
+    // His glow never looks smaller than this many degrees across: a few
+    // pixels on the horizon, hidden inside him up close.
+    glow_min_degrees: 1.2,
 )

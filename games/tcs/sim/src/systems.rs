@@ -227,6 +227,27 @@ impl Default for ShipLights {
     }
 }
 
+/// Where the lights are switched (`voyage.ron`, `lights`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LightsConfig {
+    /// The switch on the bridge wall, ship space (x, y, z): the point
+    /// players reach for. Pressing interact (not holding) flips it.
+    pub switch_position: (f32, f32, f32),
+}
+
+impl Default for LightsConfig {
+    fn default() -> Self {
+        Self {
+            switch_position: (2.75, 6.3, 12.8),
+        }
+    }
+}
+
+/// The switch for the ship's lights (on its own entity, on the bridge).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Reflect)]
+pub struct LightSwitch;
+
 /// The cargo in the hold (GDD 6.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

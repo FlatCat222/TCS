@@ -106,6 +106,9 @@ pub struct LookTest {
     sky_color: u8,
     /// The ship's lights are on (copied from the sim each tick).
     lights_on: bool,
+    /// The lanterns (layout solids of the "lantern" material): each with its
+    /// lit and its dark mesh, shown by the lights.
+    lanterns: Vec<(Entity, engine_core::Handle<Mesh>, engine_core::Handle<Mesh>)>,
 }
 
 impl LookTest {
@@ -130,6 +133,7 @@ impl LookTest {
         );
 
         let ship = spawn(&mut world, "ship", Transform::IDENTITY);
+        let mut lanterns = Vec::new();
         let mut part = |world: &mut World, name: &str, center: Vec3, mesh: Mesh| {
             let e = spawn(world, name, Transform::from_translation(center.as_dvec3()));
             let mesh = {
@@ -138,17 +142,29 @@ impl LookTest {
             };
             world.insert(e, MeshInstance { mesh });
             set_parent(world, e, ship).expect("freshly spawned entities");
+            (e, mesh)
         };
         for solid in &layout.solids {
             let (min, max) = (Vec3::from(solid.min), Vec3::from(solid.max));
             let mesh = cuboid(max - min, ramp(&solid.material));
-            part(&mut world, &solid.name, (min + max) * 0.5, mesh);
+            let (e, lit) = part(&mut world, &solid.name, (min + max) * 0.5, mesh);
+            if solid.material == "lantern" {
+                lanterns.push((e, lit, max - min));
+            }
         }
         for ladder in &layout.ladders {
             let (min, max) = (Vec3::from(ladder.min), Vec3::from(ladder.max));
             let mesh = ladder_mesh(max - min, ramp("wood"));
             part(&mut world, &ladder.name, (min + max) * 0.5, mesh);
         }
+        // Each lantern's dark glass, for when the lights are out.
+        let lanterns: Vec<_> = lanterns
+            .into_iter()
+            .map(|(e, lit, size)| {
+                let _memory = memory::scope(Category::Meshes);
+                (e, lit, meshes.insert(cuboid(size, ramp("iron"))))
+            })
+            .collect();
 
         // The player's body: a box from the feet up, seen from the overview.
         let body = spawn(&mut world, "player_body", Transform::IDENTITY);
@@ -177,6 +193,7 @@ impl LookTest {
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
             lights_on: true,
+            lanterns,
             config,
             world,
             propagation,
@@ -223,6 +240,12 @@ impl LookTest {
         e
     }
 
+    /// Adds a pivot that belongs to no part of the ship (it doesn't ride its
+    /// pitch and roll), at `local` in the world: parts can hang off it.
+    pub fn add_root(&mut self, name: &str, local: Transform) -> Entity {
+        spawn(&mut self.world, name, local)
+    }
+
     /// Shows or hides the player's body box (shown from the overview
     /// camera).
     pub fn show_body(&mut self, visible: bool) {
@@ -235,7 +258,14 @@ impl LookTest {
 
     /// Follows the sim's ship lights (GDD 6.4).
     pub fn set_lights(&mut self, on: bool) {
+        if on == self.lights_on {
+            return;
+        }
         self.lights_on = on;
+        for &(e, lit, dark) in &self.lanterns {
+            let mesh = if on { lit } else { dark };
+            self.world.insert(e, MeshInstance { mesh });
+        }
     }
 
     /// The light the ship's lights add right now: `ship_light` while they

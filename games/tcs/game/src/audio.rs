@@ -627,6 +627,8 @@ impl ShipAudio {
             Job::TakeShot | Job::StartCameras => {
                 (self.cues.working_calibrate, c.working_calibrate.clone())
             }
+            // A switch is pressed, never held.
+            Job::LightsOff | Job::LightsOn => return,
         };
         self.cue(sound, &cue, cue.volume);
     }

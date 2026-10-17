@@ -944,6 +944,45 @@ fn a_skeleton_can_go_for_the_panel_and_cut_the_feed() {
     let _ = look;
 }
 
+/// The light switch on the bridge (D-096): a press flips it, holding
+/// doesn't keep flipping it, and it works with a weapon out.
+#[test]
+fn the_bridge_switch_puts_the_lights_out_and_on() {
+    let mut sim = sim(16);
+    sim.push_command(Command::SetSeaState("Calm".into()));
+    let feet = (2.0, 5.0, 13.4);
+    stand(&mut sim, feet);
+    let switch = Vec3::from(voyage_config().lights.switch_position);
+    let eye = Vec3::new(feet.0 as f32, feet.1 as f32 + 1.6, feet.2 as f32);
+    let to = switch - eye;
+    let yaw = (-to.x).atan2(-to.z);
+    let pitch = (to.y / to.length()).asin();
+    for _ in 0..30 {
+        act(&mut sim, yaw, pitch, false, false);
+    }
+    let work = sim.player_work(0).expect("facing the switch");
+    assert_eq!(work.job, tcs_sim::interact::Job::LightsOff);
+    assert!(work.hands_free);
+    // Held for a second: one flip.
+    for _ in 0..60 {
+        act(&mut sim, yaw, pitch, false, true);
+    }
+    assert!(!sim.lights_on(), "out");
+    assert_eq!(
+        sim.player_work(0).unwrap().job,
+        tcs_sim::interact::Job::LightsOn
+    );
+    act(&mut sim, yaw, pitch, false, false);
+    // With the flintlock out, a press still works.
+    act(&mut sim, yaw, pitch, true, false);
+    for _ in 0..30 {
+        act(&mut sim, yaw, pitch, false, false);
+    }
+    assert!(!sim.arms(0).unwrap().hands_free());
+    act(&mut sim, yaw, pitch, false, true);
+    assert!(sim.lights_on(), "on again");
+}
+
 fn jerry_phase(sim: &Sim) -> JerryPhase {
     sim.voyage_status().jerry
 }

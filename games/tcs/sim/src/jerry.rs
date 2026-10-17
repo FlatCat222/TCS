@@ -80,6 +80,17 @@ pub struct JerryConfig {
     /// Something solid within this many meters above a player's head shelters
     /// them from the breath.
     pub shelter_height: f32,
+    /// Presentation only (the sim ignores them): how long his body is,
+    /// meters (the rest of the greybox figure scales with it), how his wings
+    /// beat (times a second, and degrees up and down), and how much fog
+    /// his fire gets (0 to 1: lower glows through more of it).
+    pub body_length: f32,
+    pub wing_beat_hz: f32,
+    pub wing_beat_degrees: f32,
+    pub glow_fog: f32,
+    /// His glow never looks smaller than this, degrees across (so it shows
+    /// as a few pixels on the horizon; up close it hides inside him).
+    pub glow_min_degrees: f32,
 }
 
 impl Default for JerryConfig {
@@ -112,6 +123,11 @@ impl Default for JerryConfig {
             compass_error_degrees: 35.0,
             blackout_seconds: 15.0,
             shelter_height: 12.0,
+            body_length: 20.0,
+            wing_beat_hz: 0.4,
+            wing_beat_degrees: 30.0,
+            glow_fog: 0.3,
+            glow_min_degrees: 1.2,
         }
     }
 }
