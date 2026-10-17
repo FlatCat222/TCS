@@ -79,6 +79,8 @@
         // hit landing on you.
         skeleton_swing: (file: "sounds/tighten.ogg", volume: 0.7, rate: (1.8, 2.0)),
         player_hit: (file: "sounds/break.ogg", volume: 0.9, rate: (0.45, 0.5)),
+        // The light switch on the bridge, either way: a sharp click.
+        light_switch: (file: "sounds/calibrate.ogg", volume: 0.45, rate: (1.4, 1.5)),
     ),
     // The player's weapons (D-079). shot.wav is a synthesized placeholder;
     // the musket plays it lower and louder.
@@ -112,5 +114,20 @@
         buzz: (file: "sounds/buzz.wav", volume: 0.3, rate: (0.95, 1.05)),
         buzz_every_seconds: 1.6,
         repaired: (file: "sounds/calibrate.ogg", volume: 0.7, rate: (0.5, 0.55)),
+    ),
+    // Jerry (D-097). A roar when his glow first shows and again when he roars
+    // at the ship; a full roar as he comes in; a wingbeat every
+    // wings_every_seconds while he is about; the fire breath. All but the
+    // attack roar and the breath are quieter the farther off he is: full
+    // volume within near_distance meters, far_share of it from far_distance.
+    jerry: (
+        roar: (file: "sounds/roar.wav", volume: 0.9, rate: (0.9, 1.05)),
+        attack_roar: (file: "sounds/roar.wav", volume: 1.0, rate: (0.75, 0.8)),
+        wings: (file: "sounds/wingbeat.wav", volume: 0.6, rate: (0.9, 1.1)),
+        wings_every_seconds: 2.5,
+        breath: (file: "sounds/breath.wav", volume: 1.0, rate: (0.95, 1.05)),
+        near_distance: 40.0,
+        far_distance: 1000.0,
+        far_share: 0.15,
     ),
 )

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tcs_sim::cameras::Power;
 use tcs_sim::health::Health;
 use tcs_sim::interact::{Job, PlayerWork};
+use tcs_sim::jerry::{JerryMood, JerryPhase};
 use tcs_sim::ship::ShipMotion;
 use tcs_sim::weapons::{Arms, WeaponKind};
 use tcs_sim::{CameraFeed, VoyageStatus};
@@ -29,6 +30,61 @@ pub struct AudioConfig {
     pub voyage: VoyageSoundsConfig,
     pub weapons: WeaponSoundsConfig,
     pub cameras: CameraSoundsConfig,
+    pub jerry: JerrySoundsConfig,
+}
+
+/// Jerry (D-097): a roar when his glow shows and again when he roars at the
+/// ship, a louder one as he comes in, wingbeats while he is about, and his
+/// fire breath. All but the breath are quieter the farther off he is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct JerrySoundsConfig {
+    pub roar: Cue,
+    /// Coming in to breathe fire (heard at full volume).
+    pub attack_roar: Cue,
+    /// One wingbeat every `wings_every_seconds` while he is about.
+    pub wings: Cue,
+    pub wings_every_seconds: f32,
+    pub breath: Cue,
+    /// Distance falloff: full volume at `near_distance` meters or closer,
+    /// `far_share` of it at `far_distance` or farther, in between a blend.
+    pub near_distance: f32,
+    pub far_distance: f32,
+    pub far_share: f32,
+}
+
+impl Default for JerrySoundsConfig {
+    fn default() -> Self {
+        Self {
+            roar: Cue::default(),
+            attack_roar: Cue::default(),
+            wings: Cue::default(),
+            wings_every_seconds: 2.5,
+            breath: Cue::default(),
+            near_distance: 40.0,
+            far_distance: 1000.0,
+            far_share: 0.15,
+        }
+    }
+}
+
+impl JerrySoundsConfig {
+    /// How loud he is at `distance` meters, 0 to 1.
+    pub fn loudness(&self, distance: f32) -> f32 {
+        let span = (self.far_distance - self.near_distance).max(1.0);
+        let near = ((self.far_distance - distance) / span).clamp(0.0, 1.0);
+        self.far_share + (1.0 - self.far_share) * near
+    }
+}
+
+/// What the sounds need to know about Jerry after a tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JerryHeard {
+    pub phase: JerryPhase,
+    pub mood: JerryMood,
+    pub distance: f32,
+    pub visits: u32,
+    pub breaths: u32,
 }
 
 /// The cameras (D-089): the system booting, static on each new picture, a
@@ -215,6 +271,8 @@ pub struct VoyageSoundsConfig {
     /// landing on the player.
     pub skeleton_swing: Cue,
     pub player_hit: Cue,
+    /// The light switch flipped either way.
+    pub light_switch: Cue,
 }
 
 /// The loaded sound for each voyage cue.
@@ -247,6 +305,11 @@ struct VoyageCues {
     power_down: Option<Handle<Sound>>,
     buzz: Option<Handle<Sound>>,
     repaired: Option<Handle<Sound>>,
+    light_switch: Option<Handle<Sound>>,
+    roar: Option<Handle<Sound>>,
+    attack_roar: Option<Handle<Sound>>,
+    wings: Option<Handle<Sound>>,
+    breath: Option<Handle<Sound>>,
 }
 
 /// What the ship sounds react to after one sim tick.
@@ -272,6 +335,8 @@ pub struct ShipSounds<'a> {
     pub health: Option<Health>,
     /// The camera feed the player is watching, if any.
     pub feed: Option<CameraFeed>,
+    /// Jerry after this tick (none if the sim has no Jerry).
+    pub jerry: Option<JerryHeard>,
 }
 
 pub struct ShipAudio {
@@ -309,6 +374,9 @@ pub struct ShipAudio {
     previous_feed: Option<CameraFeed>,
     hiss_in: f32,
     buzz_in: f32,
+    /// Jerry last tick, and seconds until his next wingbeat.
+    previous_jerry: Option<JerryHeard>,
+    wings_in: f32,
     /// Sounds started so far, for the inspector.
     played: u64,
     /// Sounds started since the last frame.
@@ -373,6 +441,11 @@ impl ShipAudio {
             power_down: one(&config.cameras.power_down),
             buzz: one(&config.cameras.buzz),
             repaired: one(&config.cameras.repaired),
+            light_switch: one(&v.light_switch),
+            roar: one(&config.jerry.roar),
+            attack_roar: one(&config.jerry.attack_roar),
+            wings: one(&config.jerry.wings),
+            breath: one(&config.jerry.breath),
         };
         if assets_dir.is_none() {
             tracing::warn!("no assets folder found: the ship is silent");
@@ -408,6 +481,8 @@ impl ShipAudio {
             previous_feed: None,
             hiss_in: 0.0,
             buzz_in: 0.0,
+            previous_jerry: None,
+            wings_in: 0.0,
             pending: Vec::new(),
         }
     }
@@ -430,6 +505,7 @@ impl ShipAudio {
         self.working(now.work, dt);
         self.weapons(now.arms);
         self.cameras(now, dt);
+        self.jerry(now.jerry, now.voyage.arrived, dt);
         let hits = now.health.map(|h| h.hits_taken);
         if let (Some(now), Some(before)) = (hits, std::mem::replace(&mut self.previous_hits, hits))
             && now > before
@@ -509,6 +585,41 @@ impl ShipAudio {
         }
     }
 
+    /// Jerry's sounds (D-097), from what changed since last tick: a roar when
+    /// his glow shows and when he roars at the ship, a full roar as he comes
+    /// in, the breath, and wingbeats while he is about; all but the breath
+    /// fall off with distance. Nothing in port.
+    fn jerry(&mut self, jerry: Option<JerryHeard>, arrived: bool, dt: f32) {
+        let before = std::mem::replace(&mut self.previous_jerry, jerry);
+        let c = self.config.jerry.clone();
+        let Some(j) = jerry else {
+            return;
+        };
+        let about = j.phase != JerryPhase::Gone && !arrived;
+        let near = c.loudness(j.distance);
+        if repeating(&mut self.wings_in, about, c.wings_every_seconds, dt) {
+            self.cue(self.cues.wings, &c.wings, c.wings.volume * near);
+        }
+        let Some(b) = before else {
+            return;
+        };
+        if j.visits > b.visits {
+            self.cue(self.cues.roar, &c.roar, c.roar.volume * near);
+        }
+        if j.mood == JerryMood::Roaring
+            && b.mood != JerryMood::Roaring
+            && j.phase != JerryPhase::Leaving
+        {
+            self.cue(self.cues.roar, &c.roar, c.roar.volume * near);
+        }
+        if j.phase == JerryPhase::Attacking && b.phase != JerryPhase::Attacking {
+            self.cue(self.cues.attack_roar, &c.attack_roar, c.attack_roar.volume);
+        }
+        if j.breaths > b.breaths {
+            self.cue(self.cues.breath, &c.breath, c.breath.volume);
+        }
+    }
+
     /// The voyage's sounds, from what changed since last tick: the bell on
     /// the hour, the boiler (a warning while in trouble, the vent, the fix),
     /// and jobs done (D-076).
@@ -541,6 +652,13 @@ impl ShipAudio {
         } else {
             // The first hiss comes as soon as a problem starts.
             self.warning_in = 0.0;
+        }
+        if v.lights_on != before.lights_on {
+            self.cue(
+                self.cues.light_switch,
+                &c.light_switch,
+                c.light_switch.volume,
+            );
         }
         if before.electrics_damaged && !v.electrics_damaged {
             let r = self.config.cameras.repaired.clone();
@@ -822,6 +940,7 @@ mod tests {
             arms: None,
             health: None,
             feed: None,
+            jerry: None,
         }
     }
 
@@ -948,6 +1067,97 @@ mod tests {
         assert_eq!(a.waves.len(), 4);
         assert_eq!(a.creaks.len(), 1);
         assert_eq!(a.steps.len(), 5);
+    }
+
+    /// Jerry's visit, heard (D-097): a distant roar as his glow shows,
+    /// wingbeats growing as he comes closer, a roar when he roars at the
+    /// ship, the full roar coming in, the breath; and the light switch.
+    #[test]
+    fn jerry_is_heard_coming_closer_and_the_switch_clicks() {
+        let mut a = audio();
+        let c = a.config.jerry.clone();
+        let cues = &a.cues;
+        assert!(cues_loaded(&[
+            cues.roar,
+            cues.attack_roar,
+            cues.wings,
+            cues.breath,
+            cues.light_switch
+        ]));
+        let (roar, attack, wings, breath, click) = (
+            cues.roar,
+            cues.attack_roar,
+            cues.wings,
+            cues.breath,
+            cues.light_switch,
+        );
+        let mut now = calm_deck();
+        let heard = |phase, mood, distance, visits, breaths| {
+            Some(JerryHeard {
+                phase,
+                mood,
+                distance,
+                visits,
+                breaths,
+            })
+        };
+        now.jerry = heard(JerryPhase::Gone, JerryMood::Unaware, 0.0, 0, 0);
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(count(&mut a), 0, "nothing while he's away");
+
+        // The glow shows, far off: a quiet roar and the first wingbeat.
+        now.jerry = heard(JerryPhase::Approaching, JerryMood::Unaware, 1000.0, 1, 0);
+        a.tick(&now, 1.0 / 60.0);
+        let mut snapshot = AudioSnapshot::default();
+        a.drain_into(&mut snapshot);
+        let far = |s: Option<Handle<Sound>>| {
+            snapshot
+                .events
+                .iter()
+                .find(|e| Some(e.sound) == s)
+                .map(|e| e.volume)
+        };
+        let far_roar = far(roar).expect("a roar");
+        assert!((far_roar - c.roar.volume * c.far_share).abs() < 1e-4);
+        let far_wings = far(wings).expect("a wingbeat");
+
+        // Closer: the next wingbeat comes after its interval, louder.
+        now.jerry = heard(JerryPhase::Circling, JerryMood::Turning, 100.0, 1, 0);
+        for _ in 0..(c.wings_every_seconds * 60.0) as usize + 1 {
+            a.tick(&now, 1.0 / 60.0);
+        }
+        let near = volumes(&mut a, wings);
+        assert_eq!(near.len(), 1);
+        assert!(near[0] > far_wings * 3.0, "{near:?} vs {far_wings}");
+
+        // He roars at the ship, comes in, and breathes fire.
+        now.jerry = heard(JerryPhase::Circling, JerryMood::Roaring, 100.0, 1, 0);
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(volumes(&mut a, roar).len(), 1);
+        now.jerry = heard(JerryPhase::Attacking, JerryMood::Attacking, 90.0, 1, 0);
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(volumes(&mut a, attack), [c.attack_roar.volume]);
+        now.jerry = heard(JerryPhase::Leaving, JerryMood::Roaring, 15.0, 1, 1);
+        a.tick(&now, 1.0 / 60.0);
+        let mut snapshot = AudioSnapshot::default();
+        a.drain_into(&mut snapshot);
+        let played = |s| {
+            snapshot
+                .events
+                .iter()
+                .filter(|e| Some(e.sound) == s)
+                .count()
+        };
+        assert_eq!(played(breath), 1);
+        assert_eq!(played(roar), 0, "no roar leaving");
+
+        // The lights go out: a click.
+        now.voyage.lights_on = true;
+        a.tick(&now, 1.0 / 60.0);
+        count(&mut a);
+        now.voyage.lights_on = false;
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(volumes(&mut a, click).len(), 1);
     }
 
     #[test]

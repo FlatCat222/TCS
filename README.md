@@ -186,7 +186,7 @@ Settings live in `config/`:
 | `figures.ron` | How the skeleton figures move (stride, swings, chopping) |
 | `weapons.ron` | The flintlock and musket (range, spread, reload and raise times, aim drift), the pouch, and the ammunition locker |
 | `held.ron` | How the weapon in your hands looks and moves (position, recoil, flash, crosshair) |
-| `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes |
+| `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes; the cameras; Jerry (roar, wingbeats, breath, how they fade with distance) and the light switch |
 | `controls.ron` | The interact binding (a key and a gamepad button), until there is an options menu |
 | `ui.ron` | The on-screen prompt's wording and colors, the progress bar, and the delivery report |
 

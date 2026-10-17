@@ -331,6 +331,13 @@ impl Tcs {
             arms: sim.arms(0),
             health: sim.health(0),
             feed: sim.camera_feed(0),
+            jerry: sim.jerry().map(|j| crate::audio::JerryHeard {
+                phase: j.phase,
+                mood: j.mood(sim.jerry_config()),
+                distance: j.distance,
+                visits: j.visits,
+                breaths: j.breaths,
+            }),
         };
         self.audio.tick(&now, dt);
     }

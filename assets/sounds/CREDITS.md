@@ -11,5 +11,6 @@ Placeholder sounds for TCS (D-074). All are **CC0** (public domain); credit is n
 | `steam.wav` (originally `steam hisses - Marker #1.wav`) | [Steam release sounds](https://opengameart.org/content/steam-release-sounds) | bart | CC0 1.0 |
 | `shot.wav` | Synthesized for this project (D-079): a noise crack, a 62 Hz thump, and a filtered rumble tail | TCS | CC0 1.0 |
 | `static.wav`, `cam_boot.wav`, `buzz.wav` | Synthesized for this project (D-089) by `games/tcs/game/examples/synth_sounds.rs`: crackling static; a relay clunk with hum and a rising whine; an electrical buzz | TCS | CC0 1.0 |
+| `roar.wav`, `wingbeat.wav`, `breath.wav` | Synthesized for this project (D-097) by `games/tcs/game/examples/synth_sounds.rs`: Jerry's growling roar; a deep wingbeat whoosh; a roaring, crackling fire breath | TCS | CC0 1.0 |
 
 CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/

@@ -733,3 +733,20 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - A voyage test: from the bridge, a held press puts the lights out once, and the prompt changes. With the flintlock out, a press turns them on again.
 - A test of his facing.
 - fmt, clippy, the workspace tests, and dependency rules pass.
+
+### D-097: Jerry's sounds and the switch click, step 4 of milestone 4a (2026-10-17)
+**Built** (`config/audio.ron`, `jerry`, and `voyage.light_switch`; reacting to changes in Jerry's state after each tick, like the other ship sounds):
+- **A roar** when his glow first shows, and again when he starts roaring at the ship (the mood the player reads as "very nearly coming in"). Both are scaled by distance.
+- **A full roar** as he comes in to breathe fire, at full volume.
+- **A wingbeat** every 2.5 s while he is about, scaled by distance.
+- **The fire breath**, at full volume.
+- **The light switch:** a sharp click either way (`calibrate.ogg` pitched up).
+- **No sound in port.**
+- **Distance falloff:** full volume within 40 m, 15% of it from 1000 m out, linear in between. There is no positional audio yet (audio pass, milestone 6), so he is heard all over the ship, like the boiler's warning hiss. That is fair: hearing him from anywhere is the warning that sends the player to the lights.
+**Synthesized and reproducible** like the camera sounds (D-089), all mono 16-bit 44.1 kHz (about 440 KB of files together). The camera sounds remade bit for bit.
+- `roar.wav` (1.8 s): a growling sawtooth falling from 110 to 55 Hz, with rasping filtered noise.
+- `wingbeat.wav` (0.7 s): a deep whoosh with a 45 Hz thump.
+- `breath.wav` (2.5 s): a roaring rush with a low rumble and crackles.
+- Made by `synth_sounds` and credited CC0 as our own.
+**Budget:** the roar is loaded twice (two cues name it), so about 1 MB of decoded sound at most, against 24 MB for audio. Not measured.
+**Checked:** a test walks a whole visit: nothing while he is away; the far roar at 15%; a wingbeat 1000 m out, then a much louder one at 100 m after its interval; the roar on roaring; the full attack roar; the breath; no roar while leaving; the click when the lights go out. The shipped cues load. fmt, clippy, the workspace tests, and dependency rules pass. Not yet heard in play.
