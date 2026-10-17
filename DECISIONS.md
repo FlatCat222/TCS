@@ -760,3 +760,16 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - Crate counts move a little between the two crews even without a breath (seed 2: 6 then 5 of 8), because the sim's random draws differ once anything changes. Five seeds can't say more.
 **Recommendation:** keep the interim ~40% quiet. Jerry fills only one stretch of a night, and only on most nights, so the move toward 10% quiet (GDD 5.4) waits for the fire (4b) and storms. The real test is playing: whether 30 s of warning and the run to the bridge feel tense rather than unfair, and whether he is heard and seen early enough. Every number is in `jerry.ron` and `audio.ron`.
 **Checked:** fmt, clippy, the workspace tests, and the Jerry unit and voyage tests pass, with the report run as above.
+
+### D-099: After playing 4a: the glow, the dark, the color depth, and the order (2026-10-17)
+**Wayne, after playing 4a** (everything else felt fine):
+- **Jerry's warning is too small:** in the distance, he should light up basically the whole horizon in his direction.
+- **The dark is too bright:** barely enough to make out colors. The player sees by the sky and the sea being brighter than the ship, which gives shapes away and little else.
+- **The look should move off the single hand-picked palette to a limited color depth.** The same feel, but light can have color: Jerry's glow tinting sky and fog, warm lanterns, a cold starlit deck, and fire. This changes rule 8 in CLAUDE.md and the handoff, so it is **its own step, proposed first and approved before code**. Color depth stays a fixed part of the look, not a graphics setting, because darkness is gameplay.
+- **Order:** finish 4a with the color-depth change, then the horizon glow and the darker night, and close it. Then the lighting pass (5). Then 4b, the fire: fire is mostly light, so it is built once the lighting exists.
+- **Lighting plan (confirmed):** lower settings use lighting baked on the developer's machine and shipped with the game; higher settings light live.
+  - My additions, which Wayne agreed with: bake each light on its own and add up the ones switched on while playing, since there will be several lights to toggle.
+  - Light moving creatures from a coarse grid of baked light.
+  - Fire is always lit live.
+  - Live lighting must match baked lighting's brightness, so no setting sees more in the dark.
+- **Smoke in fires:** heavy smoke on a burning deck and the decks below cuts what you can see to a few meters: enough to find your way, part of the challenge, true to real fires. It is distance fog with a smoke color and a short range while the player is in it, so the software renderer draws less there. The saving is small (the frame is already well inside budget); the real reason is play. GDD 9 and 22.4 updated.
