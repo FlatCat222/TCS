@@ -1,6 +1,6 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, and the cameras are playable on the greybox; Jerry designed)  
+> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, and the cameras are playable on the greybox; Jerry and the ship's lights are mostly built, with a limited color depth and colored light)  
 > **Version:** 1.0  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
