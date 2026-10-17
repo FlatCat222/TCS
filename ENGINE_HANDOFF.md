@@ -263,7 +263,7 @@ Deliver, in roughly this order:
 - **M2:** `sim` systems: night clock, boiler (one problem type), cargo tracking, plus a headless voyage runner in `tools`. The runner is also the Raspberry Pi Zero stress test (section 13).
 - **M3:** one skeleton (about 500 tris, chunky keyframed animation, climbs the hull with droplet particles), one weapon, limited ammo.
 - **M4:** VHS-style camera feed (low resolution, low fps, static; threat silhouettes always readable).
-- **M5:** Jerry encounter (orange glow visible in fog, lights-off response).
+- **M5:** Jerry encounter (orange glow visible in fog, lights-off response), split into 4a (Jerry and the lights) and 4b (fire and the extinguisher) in GDD 1.0 (D-093).
 - **M6:** baked lighting (per-light vertex data mixed by on/off state) and a light-probe grid for creatures, with optional live lighting on high-end settings.
 - **M7:** audio (real recorded-style sound, creaking, steam, distant thuds).
 - **M8:** endless deliveries (difficulty from routes, ship age, and enemies; retry on failure; no economy or upgrades, per GDD 0.3), intro and arrival video playback, Steam integration.

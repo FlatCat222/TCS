@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, and the cameras are playable on the greybox)  
-> **Version:** 0.9  
+> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, and the cameras are playable on the greybox; Jerry designed)  
+> **Version:** 1.0  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -22,6 +22,7 @@
 | 0.7 | Added the night clock (dusk to dawn, read on the bridge clock, ship's bell every hour) and arrival by voyage progress: the clock follows the ship, so dawn always comes on arrival; mistakes slow the ship and the clock, making the night longer in real time (about a minute). Interaction prompts ("HOLD E TO ..."), naming the button on the device in use, with a progress bar. Added pacing: the enemies are the heart of the night, with only about 10% of it quiet (5% if 10% feels slow); a director schedules threats by phase of the night; chores (COMPASS™ calibration, cargo lashings, the boiler) add pressure by competing with threats, never as busywork. The boiler stays minor: 2 or 3 problems per voyage. |
 | 0.8 | Decisions from playing milestones 1 and 2 (D-078 to D-081). The delivery report on arrival, then sailing again: the next delivery, or the same night again after a failure. The first skeleton goes for the cargo, swings at anyone who gets close (a wind-up of 0.4 to 0.7 s), and never chases. Health with no number: three hits black the player out where they fall for a counted-down 30 seconds, then a few seconds' grace. Both weapons, a pouch refilled at a locker on the bridge, and holstering (work needs free hands). The COMPASS™ holds true for a while after calibrating and has a warning lamp. Each crate's lashing wears at its own pace. Pacing: an interim 40% quiet with skeletons alone. Melee weapons and more enemy types noted as future ideas. |
 | 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 2 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. Built and played (milestone 3 closed 2026-10-14): flip static clears in 1 second, the battery lasts 2 minutes and recharges in about 2.7, a skeleton sometimes goes for the electrical panel and an ignored boiler that vents trips the electrics, and a feed cut that way shows "NO SIGNAL". |
+| 1.0 | Designed Jerry (Wayne, 2026-10-17; section 9). He doesn't seek out light, but a lit ship can be seen from far off, a dark one only up close, and a gunshot gives the ship away for a moment. A hidden suspicion builds slowly while he can see the ship (time to reach the lights, not time to relax) and shows only in what he does. If he sees the ship he breathes fire along it: everything breaks (the electrics, cargo lashings, the COMPASS™), anyone on deck blacks out briefly, and a fire starts that spreads and destroys what it reaches until it is put out with an extinguisher from the boiler room. It is harsh because it can be avoided, and never the end of a delivery if handled well. There is no moon: starlight shows shapes only, so the ship's lights matter (one switch on the bridge for now). Milestone 4 is split into 4a (Jerry and the lights) and 4b (fire and the extinguisher). Melee noted for later: quiet, but 3 to 5 hits per skeleton. |
 
 ---
 
@@ -247,7 +248,7 @@ Within each phase, events are scheduled from the voyage's seed with minimum and 
 - **The boiler** (boiler room): 2 or 3 problems per voyage (section 6.1).
 - **The electrics** (the cabin under the quarterdeck, 0.9): after a skeleton smashes the panel or the boiler vents, no cameras until repaired (section 6.3).
 
-Later chores, with the systems they belong to: relighting lanterns (with Jerry and the lighting pass), and pumping the bilge (with storms).
+Later chores, with the systems they belong to: putting out fires (with Jerry, milestone 4b), relighting lanterns (with the lighting pass), and pumping the bilge (with storms).
 
 ---
 
@@ -371,6 +372,13 @@ Lighting is a minor world/gameplay element rather than a central mystery.
 Some situations may require lights to be turned off, particularly when dealing with Jerry. Turning lights off should be a clear, immediate, meaningful decision.
 
 Lighting also serves readability: lantern glow, darkness, and Jerry's fire should all remain clearly distinguishable in the game's limited-palette look.
+
+#### The Lights (1.0)
+
+- **There is no moon.** At night only starlight remains, and in starlight, as in real life, the player makes out shapes and little else: outlines against the sky, the rail, a figure moving. With the ship's lights off the decks are nearly black. That is the cost of hiding from Jerry, and the reason the lights exist: they are how the player sees skeletons, work, and the way around the ship.
+- **For now (milestone 4a): one switch** on the bridge for all of the ship's lights. Pressing it (not holding) flips them at once, so the effect is immediate and clear (section 18.2). The bridge is where the player sees Jerry's glow, and the run there from below is part of the pressure.
+- **After the lighting pass (milestone 5):** a few lanterns and a main light in the cabin under the quarterdeck, plus lights below deck. All are part of the decision. The lights below deck show less from outside: with only those on, Jerry's suspicion still falls, just a little more slowly than with the ship fully dark.
+- **The cameras** see by the same light: with the lights off, the feeds are nearly black too.
 
 ---
 
@@ -523,6 +531,8 @@ Skeletons should be scary enough to create tension but funny enough that the gam
 
 Their animation is a good vehicle for the humor: chunky, deliberate, and deadpan.
 
+A skeleton that climbs up into a burning deck anyway, catches fire, and drops back into the sea (section 9, 1.0) is the kind of moment to aim for.
+
 ---
 
 # 9. Jerry — The Fire Dragon
@@ -563,6 +573,34 @@ If Jerry is nearby, the player may need to:
 The player does not need to fight Jerry.
 
 Jerry is an environmental threat rather than a conventional boss.
+
+### Jerry, Designed (1.0)
+
+Decided with Wayne, 2026-10-17. Every number here is a starting point, to be tuned by playing.
+
+**When he comes.** At most once a night, and not every night (about a 70% chance), at a time the director picks somewhere in the middle half of the night, so never at a fixed hour. While he is close the director sends no new skeletons; skeletons already aboard carry on. He counts as threat time for pacing (section 5.4).
+
+**How he comes and goes.** First an orange glow on the horizon, about 30 s before he is close enough to see the ship: that is the warning. Then he crosses or circles at a distance for 60 to 90 s and leaves. He only comes alongside if he has seen the ship. He can be heard too: a distant roar when he appears, then wingbeats or a low rumble that grow as he comes closer.
+
+**What he sees.** He does not seek out light (rules above), but light decides how far off he can see the ship:
+- **Lights on:** from far away.
+- **Lights off:** only up close, if his path passes near.
+- **A gunshot** gives the ship away for a moment, at long range, lights or not. Shooting a skeleton while Jerry is about is a real risk.
+- **Shooting at Jerry** does him no harm, gives the ship away, and brings him in faster than being seen would.
+- **Fog** shortens his sight just as it shortens the player's, while his fire still shows through it: in fog the player has the edge.
+
+**Suspicion.** A hidden level rises while he can see the ship and falls while he can't, more slowly than it rises, so a near miss leaves the player on edge. It builds slowly on purpose: enough time to get to the lights, not enough to stop being stressed (about 20 s of being seen from first sight to the attack). There is no meter on screen. The player reads it from what he does: drifting, then turning toward the ship, then a roar, then coming in.
+
+**If he sees the ship: the attack.** One pass of fire breath along the ship. It is meant to be a heavy setback, because it can be avoided: far more than a minor inconvenience, and never a game over. A delivery is still passable after it if the player responds well, even after failing to put the lights out in time.
+- **Everything breaks:** the electrics (as when a skeleton smashes the panel), several cargo lashings come loose, and the COMPASS™ is thrown off course. The boiler is spared.
+- **Anyone on the open deck blacks out,** for less time than a skeleton's blackout (about 15 s instead of 30): the fire is punishment enough.
+- **A fire starts** where the breath lands on the main deck (milestone 4b, below). A burning ship is a lit ship: while the fire burns and Jerry hasn't left, he can see it.
+
+**Fire (milestone 4b).** The fire spreads in steps through the ship, along the decks and down the ladders, and destroys what it reaches: crates, the electrical panel, the cameras. It never sinks the ship. Left alone it burns itself out after a while, at a heavy cost. It can always be put out.
+- **The extinguisher** hangs in the boiler room. While it is in hand the player can't use a weapon or work on anything. It has a limited charge, enough for a fire handled decently, refilled at its place in the boiler room. Putting it down (the same button as putting a weapon away) leaves it where the player stands, so it may need fetching later.
+- **Skeletons don't climb aboard while the main deck burns.** Now and then, rarely, one tries anyway: it climbs up into the flames, catches fire, and drops back into the sea (section 8). A burning skeleton that makes it aboard and spreads the fire is a possible later joke, not planned.
+
+**Still to decide:** what Jerry finally looks like (for now, a blocky greybox dragon shape in the fire colors, with a glow that reads through the fog bands), how his visits change across deliveries (milestone 7), and his path at sea.
 
 ---
 
@@ -806,8 +844,8 @@ Because the style does much of the visual work, development effort can go into m
 - **Open in the distance.** On clear nights the player can see a long way, out to an open horizon. Visibility is part of the weather: sometimes it is foggy, sometimes it is clear, independent of how rough the sea is (section 10).
 - **The night sky.** On clear nights the sky is full of small stars that twinkle subtly (each steps between a few nearby palette colors rather than fading). The sky is a little lighter at the horizon and darkest overhead, in visible bands. Haze, fog, and storms hide the stars.
 - **Meteor showers (planned).** Occasionally, on a clear night, a meteor shower crosses the sky: a few quick single-pixel streaks at a time, in palette colors and stepped like the stars, for a while and then gone. It is a small, nice-looking event, a reward for a clear night; it changes nothing in play. It costs essentially nothing to draw. When a shower happens is decided by the simulation's seeded randomness, like other weather.
-- **Clouds (planned).** Clouds are blocky, in the spirit of Minecraft's clouds, but with depth: built from chunky blocks, thicker in the middle and thinning toward the edges, so each cloud has a rounded, volumetric shape like a real cloud. They drift across the night sky in palette colors, lit faintly by the moon, and hide the stars (and meteors) behind them. Storm clouds are heavier and lower; a storm on the horizon (section 10) shows as a wall of them.
-- **A dark sea.** The sea is mostly blue-black; only wave faces turned toward the moon catch light.
+- **Clouds (planned).** Clouds are blocky, in the spirit of Minecraft's clouds, but with depth: built from chunky blocks, thicker in the middle and thinning toward the edges, so each cloud has a rounded, volumetric shape like a real cloud. They drift across the night sky in palette colors, lit faintly by the stars, and hide the stars (and meteors) behind them. Storm clouds are heavier and lower; a storm on the horizon (section 10) shows as a wall of them.
+- **A dark sea and no moon.** There is no moon (1.0). The sea is mostly blue-black under starlight, readable as shapes and a horizon, never as detail (section 6.4).
 - **Storms on the horizon.** Approaching storms are visible far away, drawn with very low detail, and gain detail as they close in (see section 10).
 - **No land in sight.** Only sea and sky during play (see section 5).
 - **The ship** is a big pirate ship repurposed as a cargo vessel, in a **dark, spruce-like wood**.
@@ -819,6 +857,8 @@ Because the style does much of the visual work, development effort can go into m
 ### 18.2 Lighting Look
 
 Lights (lanterns, candles, electric lights) should feel distinct and individually meaningful. Switching lights on and off is a core interaction, so the effect must be immediate and clear.
+
+With no moon (1.0), the ship's lights are the main light at night; starlight alone shows shapes, never detail. Near-black must still read: outlines against the sky and moving figures stay visible in the darkest bands, so darkness is dangerous, not blind.
 
 Characters and creatures should be lit consistently with the ship around them.
 
@@ -933,10 +973,12 @@ Once the feel questions are answered, the first full voyage adds the original pr
 1. **Systems core:** night clock and bell, voyage progress, the director, boiler problems, COMPASS™ calibration, cargo lashings and tracking. **Done** (2026-10-10; the headless voyage runner deferred).
 2. **Skeleton and weapon:** one skeleton climbing the hull with dripping water, one weapon with limited ammunition. **Done** (2026-10-12), with both weapons, health, and interim pacing (0.8); the dripping water moved to the lighting pass.
 3. **VHS camera feed.** **Done** (2026-10-14): the camera station, battery, four cameras, the fullscreen VHS feed, damage and repair (section 6.3, 0.9).
-4. **Jerry encounter:** glow in the fog, lights-off response.
+4. **Jerry encounter** (designed in 1.0, section 9), in two parts:
+   - **4a, Jerry:** no moon and starlight, the ship's lights and the switch, Jerry's visit (glow, sounds, path), what he sees and the hidden suspicion, and the attack breaking the systems and blacking out anyone on deck.
+   - **4b, fire:** the spreading fire, the extinguisher, skeletons kept off a burning deck (and the rare one that tries).
 5. **Lighting pass:** per-light lighting and consistent creature lighting, and the dripping water on climbing skeletons (0.8).
 6. **Audio pass.**
-7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), including tougher skeletons and other enemy types (0.8), retry on failure, intro and arrival videos, and a Steam-ready build.
+7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), including tougher skeletons and other enemy types (0.8) and melee weapons (1.0: quiet, so a way to deal with skeletons while Jerry is about, but a skeleton takes 3 to 5 hits and tougher ones many more; each hit should stagger it and cancel its swing, or melee is a trap), retry on failure, intro and arrival videos, and a Steam-ready build.
 8. **Sky and weather extras** (with the weather work): real storms, seen on the horizon before they arrive (the "one storm" of 22.3, 0.8); fog that varies on its own (section 10), blocky clouds (section 18.1), and occasional meteor showers on clear nights (section 18.1). Hatch covers (section 6.6) also come in a later milestone.
 
 ---
@@ -978,9 +1020,9 @@ These are intentionally undecided and should be resolved during development.
 - How navigation works beyond COMPASS™ calibration (charts, course changes)
 - Exact storm mechanics beyond sea-state-driven motion
 - Skeleton types and behaviors
-- Melee weapons (Wayne, 2026-10-10): each weapon with its own specialty; melee for close work, the flintlock for the middle distance, the musket for long shots
+- Melee weapons (Wayne, 2026-10-10): each weapon with its own specialty; melee for close work, the flintlock for the middle distance, the musket for long shots. In 1.0: quiet (no gunshot to give the ship away to Jerry), but 3 to 5 hits per skeleton and many more for tougher ones; planned with milestone 7
 - More enemy types beyond the skeletons and Jerry (Wayne, 2026-10-10), for example more durable skeletons, which would give the musket's power a reason to exist
-- Jerry's exact visual design and detection behavior
+- Jerry's final look and his path at sea (his detection and attack were designed in 1.0)
 - How many packages each delivery requires, and how that scales
 - How routes differ from one delivery to the next
 - How ship aging works (what breaks, how much more often)
@@ -1015,6 +1057,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved in 0.6:** the Phase 1 greybox feel test: the palette and dither look intentional, walking and running on the tilting ship feel good, stumbles read as the character stumbling (not accidental physics), and shimmer on moving edges is not a problem; the sea never shows inside the ship; clouds will be blocky, with more depth in the middle.
 
 **Resolved in 0.9:** how the cameras work (a station on the electrical deck, a battery charged by the boiler, a boot delay, fullscreen feeds that auto-pan, static on flipping and on a low battery, electrical damage repaired by hand) and the final ship's decks (3 full decks plus the quarterdeck).
+
+**Resolved in 1.0:** Jerry's detection, suspicion, and attack; fire and the extinguisher; no moon (starlight shows shapes only); the ship's lights (one switch for now, lanterns and a cabin light later).
 
 **Resolved in 0.7:** how the night clock works (dusk to dawn, read on the bridge, a bell each hour; arrival by progress, so only mistakes make a voyage late), how often the boiler acts up (2 or 3 times per voyage), and the pacing (threats are the heart of the night, about 10% of it quiet; chores add pressure, never busywork).
 
