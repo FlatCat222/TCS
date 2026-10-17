@@ -6,6 +6,7 @@ use std::path::Path;
 
 use engine_core::math::{DVec3, Vec2, Vec3};
 use engine_scene::Transform;
+use tcs_sim::jerry::{JerryConfig, JerryPhase};
 use tcs_sim::player::PlayerCommand;
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::skeleton::Skeleton;
@@ -37,6 +38,7 @@ fn sim_config(seed: u64) -> SimConfig {
         skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
         weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
         cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
+        jerry: engine_core::config::load_ron(&dir.join("jerry.ron")).unwrap(),
         seed,
     }
 }
@@ -940,6 +942,177 @@ fn a_skeleton_can_go_for_the_panel_and_cut_the_feed() {
             .all(|s| s.phase != tcs_sim::skeleton::SkeletonPhase::Smashing)
     );
     let _ = look;
+}
+
+fn jerry_phase(sim: &Sim) -> JerryPhase {
+    sim.voyage_status().jerry
+}
+
+/// Jerry (D-093): with the lights on he sees the ship, comes in, and
+/// breathes fire along it. Everything breaks, the player out on deck blacks
+/// out (for less time than a skeleton's), the one on the bridge doesn't,
+/// and no skeletons come while he is about. The same at 30 and 60 Hz.
+#[test]
+fn jerry_breathes_fire_on_a_lit_ship() {
+    let jerry: JerryConfig =
+        engine_core::config::load_ron(&config_dir().join("jerry.ron")).unwrap();
+    let mut breaths = Vec::new();
+    for hz in [30.0, 60.0] {
+        let mut sim = sim(12);
+        // Player 1 stays on the bridge, under its roof.
+        sim.push_command(Command::AddPlayer { player: 1 });
+        sim.push_command(Command::SummonJerry);
+        sim.tick(1.0 / hz);
+        assert_eq!(jerry_phase(&sim), JerryPhase::Approaching);
+        stand(&mut sim, (0.0, 2.0, -3.0)); // out on the main deck
+        let spawned = sim.voyage_status().skeletons_spawned;
+        let at = until(&mut sim, hz, 180.0, |s| {
+            s.voyage_status().jerry_breaths == 1
+        })
+        .expect("he breathed fire");
+        assert!(at > 40.0, "time to get to the lights: {at} s");
+        let s = sim.voyage_status();
+        assert!(s.lights_on);
+        assert!(s.electrics_damaged);
+        assert!(
+            s.crates_loose >= jerry.loosened_crates.0,
+            "{} loose",
+            s.crates_loose
+        );
+        assert!(
+            (s.compass_error_degrees.abs() - jerry.compass_error_degrees).abs() < 0.5,
+            "COMPASS off by {}",
+            s.compass_error_degrees
+        );
+        assert_eq!(
+            s.skeletons_spawned, spawned,
+            "no skeletons while he's about"
+        );
+        assert!(sim.health(0).unwrap().blacked_out(), "out on deck");
+        assert!(
+            !sim.health(1).unwrap().blacked_out(),
+            "sheltered on the bridge"
+        );
+        let out =
+            until(&mut sim, hz, 60.0, |s| !s.health(0).unwrap().blacked_out()).expect("came to");
+        assert!(
+            (out - f64::from(jerry.blackout_seconds)).abs() < 0.2,
+            "out for {out} s"
+        );
+        until(&mut sim, hz, 60.0, |s| jerry_phase(s) == JerryPhase::Gone).expect("he left");
+        assert_eq!(
+            sim.voyage_status().crates_intact,
+            sim.voyage_status().crates_total
+        );
+        breaths.push(at);
+    }
+    eprintln!("breath after {breaths:.1?} s (30, 60 Hz)");
+    assert!((breaths[0] - breaths[1]).abs() < 0.2, "{breaths:?}");
+}
+
+/// A dark ship he never passes close to rides out his visit.
+#[test]
+fn a_dark_ship_rides_out_jerrys_visit() {
+    let mut config = sim_config(13);
+    config.jerry.closest_distance = (250.0, 250.0);
+    let mut sim = Sim::new(config).unwrap();
+    sim.push_command(Command::SetLights(false));
+    sim.push_command(Command::SummonJerry);
+    let gone = until(&mut sim, 60.0, 300.0, |s| {
+        s.ticks() > 1 && jerry_phase(s) == JerryPhase::Gone
+    })
+    .expect("he left");
+    let s = sim.voyage_status();
+    assert!(!s.lights_on);
+    assert_eq!(s.jerry_breaths, 0);
+    assert!(!s.electrics_damaged);
+    assert!(gone > 100.0, "a long visit: {gone} s");
+    assert_eq!(sim.jerry().unwrap().suspicion, 0.0);
+}
+
+/// A shot fired on the ship reaches him: with the lights off, he sees the
+/// ship for a moment.
+#[test]
+fn a_shot_gives_a_dark_ship_away() {
+    let mut config = sim_config(14);
+    config.jerry.closest_distance = (250.0, 250.0);
+    let mut sim = Sim::new(config).unwrap();
+    sim.push_command(Command::SetLights(false));
+    sim.push_command(Command::SummonJerry);
+    until(&mut sim, 60.0, 60.0, |s| {
+        jerry_phase(s) == JerryPhase::Circling
+    })
+    .expect("circling");
+    assert!(!sim.jerry().unwrap().sees_ship);
+    // Draw, then fire at the floor.
+    act(&mut sim, 0.0, -1.2, true, false);
+    for _ in 0..30 {
+        act(&mut sim, 0.0, -1.2, false, false);
+    }
+    act(&mut sim, 0.0, -1.2, true, false);
+    assert_eq!(sim.arms(0).unwrap().shots, 1);
+    act(&mut sim, 0.0, -1.2, false, false);
+    let j = sim.jerry().unwrap();
+    assert!(j.sees_ship && j.suspicion > 0.0, "{j:?}");
+}
+
+/// His visit comes on the nights the schedule says, when it says; sailing
+/// again turns the lights back on and sends him away.
+#[test]
+fn jerry_comes_when_the_night_says_and_not_in_port() {
+    let at = (1..50)
+        .map(|seed| {
+            let s = sim(seed);
+            let at = s
+                .world()
+                .query::<&Voyage>()
+                .iter()
+                .next()
+                .unwrap()
+                .1
+                .jerry_at;
+            (seed, at)
+        })
+        .collect::<Vec<_>>();
+    let nights = at.iter().filter(|(_, a)| a.is_some()).count();
+    assert!((25..=45).contains(&nights), "{nights} of 49 nights");
+    let (seed, when) = at.iter().find_map(|&(s, a)| a.map(|a| (s, a))).unwrap();
+    let mut sim = sim(seed);
+    until(&mut sim, 30.0, 1200.0, |s| {
+        jerry_phase(s) != JerryPhase::Gone
+    })
+    .expect("he came");
+    let progress = sim.voyage_status().progress;
+    assert!(
+        (progress - when).abs() < 0.001,
+        "at {progress}, scheduled {when}"
+    );
+
+    sim.push_command(Command::SetLights(false));
+    arrive(&mut sim, |_| {});
+    assert_eq!(jerry_phase(&sim), JerryPhase::Gone, "not in port");
+    sim.push_command(Command::SailAgain);
+    sim.tick(1.0 / 60.0);
+    assert!(sim.voyage_status().lights_on, "lights on at dusk");
+}
+
+/// A snapshot in the middle of his visit continues exactly.
+#[test]
+fn a_snapshot_during_jerrys_visit_continues_exactly() {
+    let mut a = sim(15);
+    a.push_command(Command::SummonJerry);
+    for _ in 0..60 * 40 {
+        a.tick(1.0 / 60.0);
+    }
+    let saved = a.snapshot().unwrap();
+    let mut b = sim(98);
+    b.restore(&saved).unwrap();
+    for _ in 0..60 * 40 {
+        a.tick(1.0 / 60.0);
+        b.tick(1.0 / 60.0);
+    }
+    assert_eq!(a.jerry(), b.jerry());
+    assert_eq!(a.voyage_status(), b.voyage_status());
 }
 
 /// Pacing (D-081): how much of the night is quiet with a stand-in crew that

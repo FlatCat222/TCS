@@ -121,6 +121,9 @@ pub struct Voyage {
     /// Skeletons that have started climbing this voyage (including any
     /// from the developer key).
     pub skeletons_spawned: u32,
+    /// When Jerry comes, as a point in the night (progress), until his
+    /// visit starts; none if he stays away tonight (D-093).
+    pub jerry_at: Option<f64>,
     /// Intact crates when the ship arrived (the delivery report counts
     /// these, not whatever happens after).
     pub crates_delivered: u32,

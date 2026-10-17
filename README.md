@@ -164,6 +164,7 @@ You also hear waves against the hull (more often and louder in rougher seas), ti
 | **F3** | Overview camera (shows the player as a red box) |
 | **F4** | Start a boiler problem now, for testing (developer builds) |
 | **F5** | Send a skeleton up the hull now, for testing (developer builds) |
+| **F7** | Jerry shows on the horizon now, for testing (developer builds) |
 | **[** / **]** | Motion comfort down / up by 25% (scales view tilt, head bob, and stumbles) |
 
 Settings live in `config/`:
@@ -180,6 +181,7 @@ Settings live in `config/`:
 | `voyage.ron` | The night: voyage length, the clock, phases; the COMPASS™ drift, boiler problems, cargo lashings, how long each job takes |
 | `instruments.ron` | Where the bridge clock and boiler gauge are and how they look |
 | `skeletons.ron` | Skeletons: how many come each part of the night, how fast they climb and walk, how long they dawdle and take to smash a crate, how close you can get before they swing |
+| `jerry.ron` | Jerry the fire dragon: how often and when he comes, how far he sees the ship with its lights on and off, how a gunshot gives it away, how fast he grows suspicious, and what his fire breath breaks |
 | `figures.ron` | How the skeleton figures move (stride, swings, chopping) |
 | `weapons.ron` | The flintlock and musket (range, spread, reload and raise times, aim drift), the pouch, and the ammunition locker |
 | `held.ron` | How the weapon in your hands looks and moves (position, recoil, flash, crosshair) |

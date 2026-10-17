@@ -678,3 +678,21 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 3. **Jerry in the world:** the greybox dragon and its glow, which reads through the fog bands; the switch on the bridge ("PRESS E TO PUT OUT THE LIGHTS", a new press-not-hold kind of prompt); the cameras seeing by the same light.
 4. **Sounds:** the distant roar, the wingbeats or rumble growing with distance, the breath; synthesized placeholders through `synth_sounds`.
 5. **Pacing check** with the stand-in crew (it switches the lights off when it sees the glow), then playing, and closing 4a.
+
+### D-094: Jerry's rules in the sim, step 1 of milestone 4a (2026-10-17)
+**Built** (`games/tcs/sim/src/jerry.rs`, `config/jerry.ron`; every number a starting point to tune by playing):
+- **The visit:** `Voyage::jerry_at`, drawn per night from a separate stream of the delivery seed (`seed ^ JERRY_STREAM`), so adding Jerry changed nothing else about a seed's night (every earlier test passes unchanged). 70% of nights, somewhere between 25% and 75% of the way through. The glow shows 1000 m out; 30 s later he is circling at 300 m for 60 to 90 s, with one closer pass in the middle (60 to 220 m, picked per visit); then 25 s to leave. Dawn ends a visit wherever it is.
+- **Sight:** 350 m with the lights on, 90 m with them off, capped by the sea state's `fog_end` (Storm's 220 m hides even a lit ship at 300 m). With the lights on, he can see the ship about 28 s after the glow, and suspicion takes 20 s to fill, so **the breath comes about 54 s after the glow** if nothing is done (6 s of that is him coming in). Suspicion drains over 40 s.
+- **Gunshots:** every shot (`run_arms` now collects the eye and aim of each) shows the ship as if lit for 3 s. One aimed within 8° of him adds half a suspicion.
+- **What the player reads:** `Jerry::mood`, which is Unaware, Turning from 0.35, Roaring from 0.7, or Attacking. The suspicion number itself is never shown.
+- **The breath:** damages the electrics, loosens 2 to 4 random intact crates to 0.15 (loose below 0.35), throws the COMPASS™ 35° off with no hold, and knocks out anyone with nothing solid within 12 m above their head for 15 s (`Health::knock_out`). Inside the bridge, the cabin, or below decks counts as sheltered; the open main deck and the quarterdeck outside the bridge don't. One breath per visit, then he leaves.
+- **The director:** no skeletons spawn while he is about (from the glow until he is gone). The skeletons still to come wait, keeping their spacing (their times shift with the progress made during his visit). He counts as busy time.
+- **The lights:** `ShipLights` on the ship, on at dusk and after sailing again. `Command::SetLights` stands in for the bridge switch until step 3.
+- **Developer key F7** summons him (`Command::SummonJerry`). For now he shows only in the log and the inspector: nothing draws him until step 3.
+**Pacing** (`pacing_report`, a stand-in crew that never switches the lights off, so every visit ends in a breath): 31 to 46% quiet, about 40% on average (was 33 to 48%, about 41%). That crew's response to Jerry comes in step 5.
+**Checked:** unit tests (a lit ship spotted when expected and breathed on; a dark ship he never passes close to goes unseen; a close pass sees even a dark ship; suspicion drains more slowly than it rises; the moods in order; a gunshot reveals a dark ship for its 3 s; shooting at him adds suspicion and a wide miss doesn't; fog hides the ship; the same visit at 30 and 60 Hz; about 7 nights in 10). Voyage tests:
+- the breath at about the same moment at 30 and 60 Hz, with everything breaking, the player on deck out for 15 s while the one on the bridge is not, and no skeletons during the visit
+- a dark ship riding out a far visit
+- a shot fired through the sim giving a dark ship away
+- the visit coming at its scheduled point, gone in port, lights on after sailing again
+- a snapshot mid-visit continuing exactly

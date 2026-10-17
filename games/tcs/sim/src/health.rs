@@ -62,6 +62,17 @@ impl Health {
         false
     }
 
+    /// Knocked out for `seconds` whatever their hits (Jerry's breath,
+    /// D-093). True if it blacks them out (not if they already are).
+    pub fn knock_out(&mut self, seconds: f32) -> bool {
+        if self.blacked_out() {
+            return false;
+        }
+        self.blackout = seconds.max(0.01);
+        self.blackouts += 1;
+        true
+    }
+
     /// Advances `dt` seconds. True on the tick the player comes to.
     pub fn step(&mut self, config: &PlayerConfig, dt: f32) -> bool {
         if self.blacked_out() {

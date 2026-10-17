@@ -1,0 +1,58 @@
+// Jerry, the fire dragon (GDD 9, D-093). At most one visit a night: a glow
+// on the horizon, a while circling the ship at a distance, then gone. He
+// sees a lit ship from far off, a dark one only up close; a gunshot gives
+// the ship away for a moment. Seeing it builds a hidden suspicion; when it
+// is full he comes in and breathes fire along the ship once.
+// Distances in meters, times in seconds. Restart the game to apply changes.
+(
+    // How often he comes (0 to 1) and when (points in the night, 0 at dusk,
+    // 1 at arrival).
+    night_chance: 0.7,
+    window: (0.25, 0.75),
+
+    // His path: how high he flies, where his glow first shows, how long he
+    // takes to come in, how long he circles and how far off (in to his
+    // closest pass at the middle, picked each visit), and how long he takes
+    // to leave.
+    altitude: 30.0,
+    horizon_distance: 1000.0,
+    approach_seconds: 30.0,
+    linger_seconds: (60.0, 90.0),
+    circle_distance: 300.0,
+    closest_distance: (60.0, 220.0),
+    circle_degrees_per_second: 3.0,
+    leave_seconds: 25.0,
+
+    // His sight: with the ship's lights on and off. Fog caps it at the sea
+    // state's fog_end times fog_sight.
+    lit_sight: 350.0,
+    dark_sight: 90.0,
+    fog_sight: 1.0,
+
+    // Gunshots: any shot shows the ship as if lit for a moment; one aimed
+    // within shot_at_degrees of him adds shot_at_suspicion (0 to 1).
+    shot_reveal_seconds: 3.0,
+    shot_at_degrees: 8.0,
+    shot_at_suspicion: 0.5,
+
+    // Suspicion: seconds of seeing the ship to fill it, of not seeing it to
+    // empty it. He turns toward the ship from turn_at, roars from roar_at.
+    suspicion_rise_seconds: 20.0,
+    suspicion_fall_seconds: 40.0,
+    turn_at: 0.35,
+    roar_at: 0.7,
+
+    // The attack: seconds to come in, and how close.
+    attack_seconds: 6.0,
+    breath_distance: 15.0,
+
+    // What the breath does: loosens some crates' lashings (picked between)
+    // to loosened_lashing, throws the COMPASS off course, and blacks out
+    // anyone on the open deck (nothing solid within shelter_height above
+    // their head). It also breaks the electrics.
+    loosened_crates: (2, 4),
+    loosened_lashing: 0.15,
+    compass_error_degrees: 35.0,
+    blackout_seconds: 15.0,
+    shelter_height: 12.0,
+)

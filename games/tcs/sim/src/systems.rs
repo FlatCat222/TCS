@@ -213,6 +213,20 @@ impl Boiler {
     }
 }
 
+/// The ship's lights (GDD 6.4, D-093): on at dusk. There is no moon, so
+/// with them off the ship is nearly dark, and Jerry can only see it up
+/// close. One switch for all of them for now (sim state, on the ship).
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct ShipLights {
+    pub on: bool,
+}
+
+impl Default for ShipLights {
+    fn default() -> Self {
+        Self { on: true }
+    }
+}
+
 /// The cargo in the hold (GDD 6.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

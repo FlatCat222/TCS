@@ -21,6 +21,7 @@ use engine_platform::{InputEvent, InputState, KeyCode};
 use engine_render_api::{Camera, RenderSnapshot};
 use engine_scene::{GlobalTransform, Name, PreviousGlobalTransform};
 use tcs_sim::cameras::CamerasConfig;
+use tcs_sim::jerry::JerryConfig;
 use tcs_sim::player::{PlayerConfig, PlayerState};
 use tcs_sim::sea::{SeaStates, SeaStatesConfig};
 use tcs_sim::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
@@ -63,6 +64,10 @@ const SKELETON_KEY: KeyCode = KeyCode::F5;
 /// Developer key: damage the electrics now (developer builds only).
 #[cfg(feature = "dev-tools")]
 const ELECTRICS_KEY: KeyCode = KeyCode::F6;
+
+/// Developer key: Jerry shows on the horizon now (developer builds only).
+#[cfg(feature = "dev-tools")]
+const JERRY_KEY: KeyCode = KeyCode::F7;
 
 /// Keys that step the comfort setting down and up, and by how much (until
 /// an options menu exists).
@@ -122,6 +127,7 @@ impl Tcs {
         let skeletons: SkeletonConfig = ctx.load_config("skeletons.ron")?;
         let weapons: WeaponsConfig = ctx.load_config("weapons.ron")?;
         let cameras: CamerasConfig = ctx.load_config("cameras.ron")?;
+        let jerry: JerryConfig = ctx.load_config("jerry.ron")?;
         let view: ViewConfig = ctx.load_config("view.ron")?;
         let scene: LookTestConfig = ctx.load_config("look_test.ron")?;
         let audio: AudioConfig = ctx.load_config("audio.ron")?;
@@ -144,6 +150,7 @@ impl Tcs {
             skeletons,
             weapons,
             cameras,
+            jerry,
             seed,
         })?;
         let instruments = Instruments::new(
@@ -416,6 +423,10 @@ impl Game for Tcs {
                 #[cfg(feature = "dev-tools")]
                 if code == ELECTRICS_KEY {
                     self.sim.push_command(Command::DamageElectrics);
+                }
+                #[cfg(feature = "dev-tools")]
+                if code == JERRY_KEY {
+                    self.sim.push_command(Command::SummonJerry);
                 }
                 if code == OVERVIEW_KEY {
                     self.overview = !self.overview;

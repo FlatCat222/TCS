@@ -418,6 +418,7 @@ mod tests {
             skeletons: tcs_sim::skeleton::SkeletonConfig::default(),
             weapons: tcs_sim::weapons::WeaponsConfig::default(),
             cameras: tcs_sim::cameras::CamerasConfig::default(),
+            jerry: tcs_sim::jerry::JerryConfig::default(),
             seed: 1,
         })
         .unwrap()

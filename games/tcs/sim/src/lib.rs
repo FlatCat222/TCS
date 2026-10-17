@@ -12,11 +12,12 @@
 //! the night clock and progress, the director, and the ship's systems (the
 //! COMPASS™, the boiler, the cargo) that players work on (D-076); the
 //! skeletons, the players' weapons, and their health (D-079 to D-081); the
-//! camera system (D-083).
+//! camera system (D-083); Jerry and the ship's lights (D-093).
 
 pub mod cameras;
 pub mod health;
 pub mod interact;
+pub mod jerry;
 pub mod layout;
 pub mod nav;
 pub mod player;
@@ -42,6 +43,7 @@ use engine_core::math::Vec3;
 use crate::cameras::{CameraSystem, CamerasConfig, ElectricalPanel, Power, ViewerInput};
 use crate::health::Health;
 use crate::interact::{Job, PlayerAction, PlayerWork, Workable};
+use crate::jerry::{Jerry, JerryConfig, JerryEvent, JerryPhase, Sight};
 use crate::layout::{Box3, LayoutError, Marker, ShipGeometry};
 use crate::nav::{NavError, NavGraph};
 use crate::player::{Player, PlayerCommand, PlayerConfig, PlayerInput, PlayerState, ShipFrame};
@@ -51,7 +53,7 @@ use crate::ship::{ShipConfig, ShipMotion, ShipMotionConfig};
 use crate::skeleton::{
     CrateSpot, PanelSpot, Skeleton, SkeletonConfig, SkeletonEvent, SkeletonPhase, Surroundings,
 };
-use crate::systems::{Boiler, Compass, Crate};
+use crate::systems::{Boiler, Compass, Crate, ShipLights};
 use crate::traversal::TraversalTimer;
 use crate::voyage::{Delivery, DeliveryReport, Voyage, VoyageConfig};
 use crate::weapons::{AmmoLocker, Arms, ArmsInput, Target, WeaponsConfig};
@@ -70,6 +72,8 @@ pub struct SimConfig {
     pub weapons: WeaponsConfig,
     /// The ship's cameras (`config/cameras.ron`).
     pub cameras: CamerasConfig,
+    /// Jerry (`config/jerry.ron`).
+    pub jerry: JerryConfig,
     /// Seeds all sim randomness. The host picks it.
     pub seed: u64,
 }
@@ -114,6 +118,12 @@ pub enum Command {
     /// Developer tool: damage the electrics now (as a skeleton smashing the
     /// panel would). Not part of the schedule.
     DamageElectrics,
+    /// Developer tool: Jerry shows on the horizon now (if he isn't already
+    /// about), on top of the night's schedule.
+    SummonJerry,
+    /// The ship's lights on or off (GDD 6.4). For now this stands in for
+    /// the switch on the bridge (milestone 4a, step 3).
+    SetLights(bool),
     /// After arrival, set off again from dusk: the next delivery if this
     /// one passed, the same delivery (same seed) if it failed (GDD 5.2,
     /// D-078). Ignored before arrival.
@@ -141,6 +151,7 @@ pub struct Sim {
     skeleton_config: SkeletonConfig,
     weapons_config: WeaponsConfig,
     cameras_config: CamerasConfig,
+    jerry_config: JerryConfig,
     /// Where creatures walk, and the points skeletons wander between.
     nav: NavGraph,
     wander_points: Vec<usize>,
@@ -156,6 +167,9 @@ pub struct Sim {
     events: Vec<SkeletonEvent>,
     /// Players skeletons can hit this tick: entity and feet.
     hittable: Vec<(Entity, Vec3)>,
+    /// Shots fired this tick: the eye and the aim, ship space (Jerry hears
+    /// them).
+    shots: Vec<(Vec3, Vec3)>,
 }
 
 impl Sim {
@@ -253,7 +267,12 @@ impl Sim {
             voyage: night_voyage,
             compass: night_compass,
             crate_wear,
-        } = night(&config.voyage, &config.skeletons, delivery.seed);
+        } = night(
+            &config.voyage,
+            &config.skeletons,
+            &config.jerry,
+            delivery.seed,
+        );
         world.insert(voyage, delivery);
         world.insert(voyage, night_voyage);
         let mut part = |name: String, position: (f32, f32, f32)| {
@@ -288,6 +307,13 @@ impl Sim {
         }
         world.insert(station, CameraSystem::default());
         world.insert(panel, ElectricalPanel);
+        // The lights are on at dusk.
+        world.insert(ship, ShipLights::default());
+        // Jerry: not about until his visit (sea space is ship space for him;
+        // he has no transform).
+        let jerry = world.spawn();
+        world.insert(jerry, Name::new("jerry"));
+        world.insert(jerry, Jerry::default());
 
         register_components(&mut world);
         let spawn = Vec3::from(spawn);
@@ -312,6 +338,7 @@ impl Sim {
             skeleton_config: config.skeletons,
             weapons_config: config.weapons,
             cameras_config: config.cameras,
+            jerry_config: config.jerry,
             nav,
             wander_points,
             panel_stand,
@@ -323,6 +350,7 @@ impl Sim {
             crate_spots: Vec::new(),
             events: Vec::new(),
             hittable: Vec::new(),
+            shots: Vec::new(),
             marker_names: config
                 .ship
                 .layout
@@ -355,6 +383,7 @@ impl Sim {
         self.move_players(dt);
         self.work(dt as f32);
         self.run_arms(dt as f32);
+        self.run_jerry(dt as f32);
         self.run_skeletons(dt as f32);
         self.run_health(dt as f32);
         self.run_voyage(dt);
@@ -402,6 +431,25 @@ impl Sim {
                     for (_, cameras) in self.world.query::<&mut CameraSystem>().iter() {
                         cameras.damage(&self.cameras_config);
                         tracing::info!("electrics damaged (developer key)");
+                    }
+                }
+                Command::SummonJerry => {
+                    if !self.arrived() {
+                        let config = &self.jerry_config;
+                        for (_, jerry) in self.world.query::<&mut Jerry>().iter() {
+                            if !jerry.present() {
+                                jerry.arrive(config, &mut self.rng);
+                                tracing::info!("Jerry summoned (developer key)");
+                            }
+                        }
+                    }
+                }
+                Command::SetLights(on) => {
+                    if let Some(lights) = self.world.get_mut::<ShipLights>(self.ship)
+                        && lights.on != on
+                    {
+                        lights.on = on;
+                        tracing::info!(on, "ship's lights switched");
                     }
                 }
                 Command::SpawnSkeleton => {
@@ -690,6 +738,8 @@ impl Sim {
         }
         let mut felled = std::mem::take(&mut self.felled);
         felled.clear();
+        let mut shots = std::mem::take(&mut self.shots);
+        shots.clear();
         let time = self.elapsed_seconds;
         let viewer = camera_viewer(world);
         let mut players = world.query::<(&Transform, &PlayerInput, &PlayerState, &mut Arms)>();
@@ -712,6 +762,10 @@ impl Sim {
             let (drift_yaw, drift_pitch) =
                 weapons::aim_drift(weapon, roll, pitch, time, state.comfort);
             let eye = t.translation.as_vec3() + Vec3::Y * eye_height;
+            shots.push((
+                eye,
+                weapons::direction(input.yaw + drift_yaw, input.pitch + drift_pitch),
+            ));
             let hit = weapons::shoot(
                 weapon,
                 weapons,
@@ -738,6 +792,114 @@ impl Sim {
         }
         self.targets = targets;
         self.felled = felled;
+        self.shots = shots;
+    }
+
+    /// Jerry (GDD 9, D-093): his visit starts when the night's schedule says
+    /// (or the developer key), he hears this tick's shots, looks for the
+    /// ship by its lights through the fog, and if he spots it he breathes
+    /// fire along it once.
+    fn run_jerry(&mut self, dt: f32) {
+        let config = &self.jerry_config;
+        let world = &self.world;
+        let mut voyages = world.query::<&mut Voyage>();
+        let Some((_, voyage)) = voyages.iter().next() else {
+            return;
+        };
+        let mut jerries = world.query::<&mut Jerry>();
+        let Some((_, jerry)) = jerries.iter().next() else {
+            return;
+        };
+        if voyage.arrived {
+            // No visits in port.
+            jerry.phase = JerryPhase::Gone;
+            return;
+        }
+        if voyage.jerry_at.is_some_and(|at| voyage.progress >= at) && !jerry.present() {
+            voyage.jerry_at = None;
+            jerry.arrive(config, &mut self.rng);
+        }
+        for &(eye, dir) in &self.shots {
+            jerry.shot(config, eye, dir);
+        }
+        let lights_on = world.get::<ShipLights>(self.ship).is_none_or(|l| l.on);
+        let sight = Sight {
+            lights_on,
+            fog_end: self.sea.fog_end,
+        };
+        let event = jerry.step(config, sight, dt);
+        drop(jerries);
+        drop(voyages);
+        match event {
+            Some(JerryEvent::Appeared) => tracing::info!("Jerry's glow on the horizon"),
+            Some(JerryEvent::Spotted) => tracing::info!("Jerry spotted the ship"),
+            Some(JerryEvent::Gone) => tracing::info!("Jerry is gone"),
+            Some(JerryEvent::Breath) => self.breath(),
+            None => {}
+        }
+    }
+
+    /// Jerry's fire breath along the ship (GDD 9, 1.0): the electrics break,
+    /// several lashings come loose, the COMPASS™ is thrown off course, and
+    /// anyone on the open deck blacks out. (The fire it starts comes in
+    /// milestone 4b.)
+    fn breath(&mut self) {
+        let config = &self.jerry_config;
+        let world = &self.world;
+        for (_, cameras) in world.query::<&mut CameraSystem>().iter() {
+            cameras.damage(&self.cameras_config);
+        }
+        let max = self.voyage_config.compass.max_error_degrees.max(0.0);
+        for (_, compass) in world.query::<&mut Compass>().iter() {
+            compass.error_degrees =
+                (compass.drift_sign * config.compass_error_degrees).clamp(-max, max);
+            compass.hold = 0.0;
+        }
+        // Some intact crates, picked at random. (Once a night at most: the
+        // allocation doesn't matter.)
+        let mut intact: Vec<Entity> = world
+            .query::<&Crate>()
+            .iter()
+            .filter(|(_, c)| c.intact)
+            .map(|(e, _)| e)
+            .collect();
+        intact.sort_unstable_by_key(|e| e.index());
+        let (lo, hi) = config.loosened_crates;
+        let mut count = lo + (self.rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32;
+        let mut picked = Vec::new();
+        while count > 0 && !intact.is_empty() {
+            let i = (self.rng.next_u64() % intact.len() as u64) as usize;
+            picked.push(intact.swap_remove(i));
+            count -= 1;
+        }
+        for (e, c) in world.query::<&mut Crate>().iter() {
+            if picked.contains(&e) {
+                c.lashing = c.lashing.min(config.loosened_lashing);
+            }
+        }
+        let loosened = picked.len();
+        // Anyone out in the open.
+        let Some(geometry) = world.get::<ShipGeometry>(self.ship) else {
+            return;
+        };
+        let eye_height = self.voyage_config.interact.eye_height;
+        let mut out = 0;
+        for (_, (t, health)) in world.query::<(&Transform, &mut Health)>().iter() {
+            let eye = t.translation.as_vec3() + Vec3::Y * eye_height;
+            let sheltered = geometry
+                .solids
+                .iter()
+                .filter_map(|b| weapons::ray_box(eye, Vec3::Y, b))
+                .any(|d| d <= config.shelter_height);
+            if !sheltered && health.knock_out(config.blackout_seconds) {
+                out += 1;
+            }
+        }
+        tracing::info!(
+            crates_loosened = loosened,
+            players_out = out,
+            "Jerry breathed fire along the ship"
+        );
     }
 
     /// Skeletons (D-079): the director sends the next one when it is due
@@ -757,7 +919,14 @@ impl Sim {
                     .get(v.next_skeleton as usize)
                     .is_some_and(|&t| v.progress >= t)
             });
-        if due && self.spawn_skeleton() {
+        // No new skeletons while Jerry is about (D-093): the schedule waits
+        // for him (`run_voyage`).
+        let jerry = self
+            .world
+            .query::<&Jerry>()
+            .iter()
+            .any(|(_, j)| j.present());
+        if due && !jerry && self.spawn_skeleton() {
             for (_, v) in self.world.query::<&mut Voyage>().iter() {
                 v.next_skeleton += 1;
             }
@@ -979,6 +1148,9 @@ impl Sim {
             .query::<&Skeleton>()
             .iter()
             .any(|(_, sk)| sk.standing());
+        // So does Jerry, from his glow on the horizon until he is gone.
+        let jerry = world.query::<&Jerry>().iter().any(|(_, j)| j.present());
+        busy |= jerry;
 
         // Lashings loosen with the sea; a roll turning around steeply makes
         // loose crates shift.
@@ -1000,9 +1172,23 @@ impl Sim {
             intact += u32::from(c.intact);
         }
 
+        let before = voyage.progress;
         voyage.advance(config, course * speed, busy, dt);
+        if jerry {
+            // The skeletons still to come wait while he is about, keeping
+            // their spacing.
+            let moved = voyage.progress - before;
+            let next = voyage.next_skeleton as usize;
+            for t in voyage.skeleton_times.iter_mut().skip(next) {
+                *t += moved;
+            }
+        }
         if voyage.arrived {
             voyage.crates_delivered = intact;
+            // Dawn: he is gone, wherever he was.
+            for (_, j) in world.query::<&mut Jerry>().iter() {
+                j.phase = JerryPhase::Gone;
+            }
             tracing::info!(
                 crates = intact,
                 required = config.cargo.required,
@@ -1145,7 +1331,12 @@ impl Sim {
                 delivery.number += 1;
                 delivery.seed = self.rng.next_u64();
             }
-            let n = night(config, &self.skeleton_config, delivery.seed);
+            let n = night(
+                config,
+                &self.skeleton_config,
+                &self.jerry_config,
+                delivery.seed,
+            );
             *voyage = n.voyage.clone();
             next = Some(n);
         }
@@ -1212,6 +1403,17 @@ impl Sim {
         for (_, cameras) in world.query::<&mut CameraSystem>().iter() {
             *cameras = CameraSystem::default();
         }
+        // Lights on at dusk; Jerry not about (his visits counted on).
+        for (_, lights) in world.query::<&mut ShipLights>().iter() {
+            *lights = ShipLights::default();
+        }
+        for (_, jerry) in world.query::<&mut Jerry>().iter() {
+            *jerry = Jerry {
+                visits: jerry.visits,
+                breaths: jerry.breaths,
+                ..Jerry::default()
+            };
+        }
         // So players don't slide from where they stood to the spawn point.
         self.propagation.run(&self.world);
         tracing::info!(
@@ -1263,6 +1465,11 @@ impl Sim {
         if let Some((_, c)) = world.query::<&CameraSystem>().iter().next() {
             s.electrics_damaged = c.damaged;
         }
+        s.lights_on = world.get::<ShipLights>(self.ship).is_none_or(|l| l.on);
+        if let Some((_, j)) = world.query::<&Jerry>().iter().next() {
+            s.jerry = j.phase;
+            s.jerry_breaths = j.breaths;
+        }
         for (_, sk) in world.query::<&Skeleton>().iter() {
             match sk.phase {
                 SkeletonPhase::Climbing => s.skeletons_climbing += 1,
@@ -1273,6 +1480,21 @@ impl Sim {
             s.skeletons_aboard += u32::from(sk.aboard());
         }
         s
+    }
+
+    /// Jerry's tunables in use.
+    pub fn jerry_config(&self) -> &JerryConfig {
+        &self.jerry_config
+    }
+
+    /// Jerry's state, for drawing and sounds (whether or not he is about).
+    pub fn jerry(&self) -> Option<Jerry> {
+        self.world.query::<&Jerry>().iter().next().map(|(_, j)| *j)
+    }
+
+    /// The ship's lights are on.
+    pub fn lights_on(&self) -> bool {
+        self.world.get::<ShipLights>(self.ship).is_none_or(|l| l.on)
     }
 
     /// The skeletons tunables in use.
@@ -1506,6 +1728,12 @@ pub struct VoyageStatus {
     pub skeletons_spawned: u32,
     /// The electrics are damaged: no cameras until repaired at the panel.
     pub electrics_damaged: bool,
+    /// The ship's lights are on.
+    pub lights_on: bool,
+    /// Where Jerry is in his visit, and how many times he has breathed fire
+    /// on the ship (all deliveries).
+    pub jerry: JerryPhase,
+    pub jerry_breaths: u32,
 }
 
 /// A skeleton as the client draws it (`Sim::skeletons`).
@@ -1607,7 +1835,12 @@ fn register_components(world: &mut World) {
     world.register_component::<Crate>();
     world.register_component::<CameraSystem>();
     world.register_component::<ElectricalPanel>();
+    world.register_component::<ShipLights>();
+    world.register_component::<Jerry>();
 }
+
+/// Mixed into a night's seed for Jerry's schedule ("JERRY").
+const JERRY_STREAM: u64 = 0x4A_45_52_52_59;
 
 /// A delivery's night, all drawn from its seed (the same seed gives the same
 /// night, D-078).
@@ -1620,11 +1853,19 @@ struct Night {
     crate_wear: Vec<f32>,
 }
 
-fn night(config: &VoyageConfig, skeletons: &SkeletonConfig, seed: u64) -> Night {
+fn night(
+    config: &VoyageConfig,
+    skeletons: &SkeletonConfig,
+    jerry: &JerryConfig,
+    seed: u64,
+) -> Night {
     let mut rng = SimRng::new(seed);
     let mut voyage = Voyage::new(config, &mut rng);
     voyage.skeleton_times =
         skeleton::schedule(skeletons, &config.phases, config.night_hours, &mut rng);
+    // Jerry draws from his own stream, so the rest of a seed's night stays
+    // as it was before him.
+    voyage.jerry_at = jerry.schedule(&mut SimRng::new(seed ^ JERRY_STREAM));
     let compass = Compass::new(&config.compass, &mut rng);
     let (lo, hi) = config.cargo.wear_spread;
     let crate_wear = config
@@ -1683,6 +1924,7 @@ mod tests {
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
             cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
+            jerry: engine_core::config::load_ron(&dir.join("jerry.ron")).unwrap(),
             seed: 1,
         })
         .unwrap()
@@ -1915,6 +2157,7 @@ mod tests {
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
             cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
+            jerry: engine_core::config::load_ron(&dir.join("jerry.ron")).unwrap(),
             seed: 1,
         });
         assert_eq!(
@@ -1998,6 +2241,7 @@ mod tests {
             skeletons: engine_core::config::load_ron(&dir.join("skeletons.ron")).unwrap(),
             weapons: engine_core::config::load_ron(&dir.join("weapons.ron")).unwrap(),
             cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
+            jerry: engine_core::config::load_ron(&dir.join("jerry.ron")).unwrap(),
             seed,
         })
         .unwrap()

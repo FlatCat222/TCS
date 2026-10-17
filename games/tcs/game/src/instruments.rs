@@ -469,6 +469,7 @@ mod tests {
             skeletons: load("skeletons.ron"),
             weapons: load("weapons.ron"),
             cameras: load("cameras.ron"),
+            jerry: load("jerry.ron"),
             seed: 5,
         })
         .unwrap();
