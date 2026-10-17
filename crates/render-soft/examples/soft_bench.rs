@@ -92,7 +92,7 @@ fn main() {
             fog: Fog {
                 start: 40.0,
                 end: 400.0,
-                color: look.ramps()[ramp("sea") as usize].colors[3],
+                color: look.ramp(ramp("sea"), 0).colors[3],
             },
             clear_color: 0,
             water: Some(Water {

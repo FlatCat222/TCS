@@ -1,33 +1,60 @@
-// The retro look: one fixed palette and the light-to-dark ramps built from it.
-// Placeholder palette for TCS (DECISIONS.md D-034), to be art-directed later.
+// The retro look (D-034, D-100): a limited color depth, the materials, and
+// the colors light can have. Placeholder values, to be art-directed later.
 //
-// - `palette`: up to 256 colors as "rrggbb" hex. Order does not matter.
-// - `ramps`: material families. `colors` run from brightest (fully lit) to
-//   darkest; every entry must be a palette color. Meshes refer to ramps by
-//   position in this list, so append new ramps rather than reordering.
-// - `emissive`: the ramp ignores lighting (always drawn at its first color).
+// - `levels`: the color cube. Each channel may only take these values
+//   (0 to 255, ascending, at most 8); every combination is one color. They
+//   sit closer together in the darks, where the game lives. The same levels
+//   on all three channels keep greys grey.
+// - `extra_colors`: hand-picked shades added to the cube (at most 256 colors
+//   in all). Every color in the game snaps to the nearest of them all.
+// - `light_steps`: how many colors each material has from fully lit to
+//   black. Light picks a step and dithers to the next.
+// - `tints`: the colors light can have, as multipliers ("ffffff" is plain
+//   white, tint "white", always there). Each material gets its own ramp per
+//   tint, snapped to the cube.
+// - `materials`: a base color (fully lit by white light), or for the sky and
+//   the stars a hand-made list of colors, brightest first. Meshes refer to
+//   materials by position in this list, so append new ones rather than
+//   reordering. `emissive`: glows, ignoring light and its color.
 // - `dither`: ordered (Bayer) dithering at band edges. `matrix_size` is 2, 4,
 //   or 8. `strength` 0 gives hard bands, 1 full dithering.
 // - `fog_bands`: how many discrete fog densities between clear and full fog.
 (
-    palette: [
+    levels: (
+        red:   [0, 24, 52, 92, 150, 230],
+        green: [0, 24, 52, 92, 150, 230],
+        blue:  [0, 24, 52, 92, 150, 230],
+    ),
+    // The first hand-picked palette (D-034), kept as extra shades: the dark
+    // blues, browns, and greys the night is made of.
+    extra_colors: [
         "0b0c10", "141a26", "1d2b3f", "27405a", "355a73", "4a7a8c", "b7d0c8", "1f3d26",
         "3c8a4a", "2a1c14", "3f2a1d", "5a3c26", "7a5433", "9c7044", "6b5a42", "8f7a58",
         "b8a27a", "d8c79c", "2b2e33", "44484f", "62666d", "868a8f", "5c3a12", "9a5d17",
         "d89a2b", "f4d36b", "7a1f0e", "c2401a", "f07a24", "ffc15e", "e8e0cc", "b3262e",
     ],
-    ramps: [
-        (name: "sea",          colors: ["27405a", "1d2b3f", "141a26", "0b0c10"]),
-        (name: "foam",         colors: ["b7d0c8", "4a7a8c", "355a73", "27405a", "1d2b3f", "0b0c10"]),
+    light_steps: 6,
+    tints: [
+        // No moon: a cold, faint starlight.
+        (name: "starlight", color: "8c9fd6"),
+        // The ship's lamps.
+        (name: "lamplight", color: "ffe2b0"),
+        // Fire: Jerry's breath, burning decks.
+        (name: "fire",      color: "ff9a5a"),
+    ],
+    materials: [
+        (name: "sea",          color: "27405a"),
+        (name: "foam",         color: "b7d0c8"),
+        // The sky runs from the horizon (first) to the zenith (last).
         (name: "sky",          colors: ["1d2b3f", "141a26", "0b0c10"]),
-        (name: "wood",         colors: ["9c7044", "7a5433", "5a3c26", "3f2a1d", "2a1c14", "0b0c10"]),
-        (name: "canvas",       colors: ["d8c79c", "b8a27a", "8f7a58", "6b5a42", "3f2a1d", "2a1c14", "0b0c10"]),
-        (name: "iron",         colors: ["868a8f", "62666d", "44484f", "2b2e33", "141a26", "0b0c10"]),
-        (name: "bone",         colors: ["e8e0cc", "b8a27a", "868a8f", "62666d", "44484f", "2b2e33", "0b0c10"]),
-        (name: "lantern",      colors: ["f4d36b", "d89a2b", "9a5d17", "5c3a12", "2a1c14", "0b0c10"], emissive: true),
-        (name: "fire",         colors: ["ffc15e", "f07a24", "c2401a", "7a1f0e", "2a1c14", "0b0c10"], emissive: true),
-        (name: "signal_red",   colors: ["b3262e", "7a1f0e", "2a1c14", "0b0c10"]),
-        (name: "signal_green", colors: ["3c8a4a", "1f3d26", "141a26", "0b0c10"]),
+        (name: "wood",         color: "9c7044"),
+        (name: "canvas",       color: "d8c79c"),
+        (name: "iron",         color: "868a8f"),
+        (name: "bone",         color: "e8e0cc"),
+        (name: "lantern",      color: "f4d36b", emissive: true),
+        (name: "fire",         color: "ffc15e", emissive: true),
+        (name: "signal_red",   color: "b3262e"),
+        (name: "signal_green", color: "3c8a4a"),
         // Stars twinkle one step dimmer and back; brightest first.
         (name: "stars",        colors: ["e8e0cc", "b7d0c8", "868a8f", "62666d", "44484f"], emissive: true),
     ],

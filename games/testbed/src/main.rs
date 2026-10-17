@@ -17,7 +17,8 @@ use engine_core::memory::{self, Category};
 use engine_ecs::World;
 use engine_platform::InputState;
 use engine_render_api::{
-    Camera, DirectionalLight, Fog, Lighting, MeshInstance, RenderSnapshot, extract_meshes,
+    Camera, DirectionalLight, DrawLight, Fog, Lighting, MeshInstance, RenderSnapshot,
+    extract_meshes,
 };
 use engine_scene::{
     Name, PreviousGlobalTransform, Transform, TransformPropagation, insert_transform,
@@ -143,11 +144,11 @@ impl Testbed {
             meshes,
             time: 0.0,
             last_dt: 0.0,
-            clear_color: look
-                .ramps()
-                .get(usize::from(ramp("sky")))
-                .and_then(|r| r.colors.first().copied())
-                .unwrap_or(0),
+            clear_color: if look.material_count() > 0 {
+                look.ramp(ramp("sky"), 0).colors[0]
+            } else {
+                0
+            },
         };
         testbed.step(0.0);
         record_previous_transforms(&testbed.world);
@@ -211,6 +212,7 @@ impl Game for Testbed {
                 direction: Vec3::new(-0.4, -1.0, -0.3).normalize(),
                 intensity: 0.9,
             }),
+            tint: 0,
         };
         snapshot.fog = Fog {
             start: 200.0,
@@ -222,7 +224,7 @@ impl Game for Testbed {
             &self.world,
             alpha,
             snapshot.camera.world_position,
-            0.0,
+            DrawLight::NONE,
             snapshot,
         );
     }

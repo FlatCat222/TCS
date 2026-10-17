@@ -535,7 +535,9 @@ impl Game for Tcs {
                             .draw(&camera, &aim, weapons, alpha, tick, snapshot);
                         // In the player's hands, lit like the ship.
                         for draw in &mut snapshot.draws[start..] {
-                            draw.light = self.scene.ship_light();
+                            let light = self.scene.ship_light();
+                            draw.light = light.light;
+                            draw.tint = light.tint;
                         }
                     }
                 }

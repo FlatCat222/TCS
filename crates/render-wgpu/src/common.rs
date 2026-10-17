@@ -154,7 +154,7 @@ impl DrawUniforms {
             let mut w = Writer(&mut self.staging[i * stride..(i + 1) * stride], 0);
             w.f32s(&model.to_cols_array());
             w.f32s(&draw.model.to_cols_array());
-            w.f32s(&[draw.light, draw.fog, 0.0, 0.0]);
+            w.f32s(&[draw.light, draw.fog, f32::from(draw.tint), 0.0]);
         }
         gpu.queue.write_buffer(&self.buffer, 0, &self.staging);
     }

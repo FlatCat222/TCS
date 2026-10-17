@@ -173,7 +173,7 @@ Settings live in `config/`:
 | File | What you can change |
 |---|---|
 | `app.ron` | Window, renderer (GPU or software) and graphics backend, vsync, internal resolution, tick rate and its fallback, water detail, audio on/off and volume, safe-mode settings, logging |
-| `look.ron` | The palette, material ramps, dither strength, fog bands |
+| `look.ron` | The color depth (levels per channel and hand-picked shades), the colors light can have, the materials, dither strength, fog bands |
 | `sea_states.ron` | Calm / Moderate / Storm: waves, fog distance, sky haze, stars; which one the game starts in |
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
 | `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start; health: hits before blacking out, healing, how long you're out |

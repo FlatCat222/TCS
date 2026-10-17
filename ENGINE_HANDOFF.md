@@ -161,7 +161,7 @@ Highly preferred, not a top priority. **Not built in Phase 0 or Phase 1**, but t
 
 Treat violations of these as bugs:
 1. **One internal resolution:** default 320x180, rendered offscreen, upscaled by **integer scale with nearest-neighbor** (letterbox otherwise). Configurable, **capped at 640x360** so the look is never lost. The one exception below 320x180 is a last-resort **low-detail fallback at exactly 160x90** for very weak hardware (section 15), with the same palette, banding, dither, and integer scaling.
-2. **One fixed palette** (about 32 colors) with light-to-dark ramps per material family. Final color is quantized to the palette.
+2. **One fixed, limited color depth** (D-100, replacing "one fixed palette of about 32 colors"): a color cube of a few levels per channel plus hand-picked shades, at most 256 colors, all in `look.ron`. Materials have base colors; light comes in a few fixed colors (tints), and each material gets a light-to-dark ramp per tint, snapped to the palette. Final color is always a palette color. The depth is part of the look, never a graphics setting.
 3. **Banded lighting and fog** with **ordered dithering** at band edges. No smooth gradients.
 4. **Low-poly, flat-shaded meshes.** Roughly 500 triangles maximum per skeleton. Models may be fairly detailed since low resolution creates the style.
 5. **One pixel density for all art and UI.** UI is drawn into the same low-res framebuffer (or a deliberately lower one) with a bitmap pixel font. Crisp high-res UI over low-res art is a bug. (The egui **inspector/debug overlay is exempt**, since it is developer tooling and drawn at native resolution on top.)

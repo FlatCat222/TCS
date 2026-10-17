@@ -40,7 +40,7 @@ fn fs_sky(in: SkyOut) -> @location(0) u32 {
     let dir = normalize(p.xyz / p.w);
     let elevation = asin(clamp(dir.y, -1.0, 1.0));
     let light = 1.0 - clamp(elevation / max(sky.params.x, 0.0001), 0.0, 1.0);
-    return shade_lit(sky.iparams.x, light, sky.params.y, in.clip);
+    return shade_lit(ramp_row(sky.iparams.x, 0u), light, sky.params.y, in.clip);
 }
 
 struct StarOut {
@@ -60,7 +60,7 @@ fn vs_star(@location(0) dir_rank: vec4<f32>, @location(1) star: vec4<f32>) -> St
     let c = frame.view_proj * vec4<f32>(dir_rank.xyz, 0.0);
     out.clip = vec4<f32>(c.xy, c.w * 0.9999, c.w);
 
-    let ramp = min(sky.iparams.y, u32(textureDimensions(ramps).y) - 1u);
+    let ramp = min(ramp_row(sky.iparams.y, 0u), u32(textureDimensions(ramps).y) - 1u);
     let last = ramp_entry(ramp, 0u) - 1u;
     let base = u32(floor(star.x * f32(last)));
     // Triangle wave 0..1..0; the dimmer half of each cycle is one step darker.

@@ -1,12 +1,30 @@
-//! The retro look, as data and a specified per-pixel algorithm (D-034).
+//! The retro look, as data and a specified per-pixel algorithm (D-034,
+//! D-100).
+//!
+//! # Colors
+//! The palette is a **color cube**: a few levels per channel
+//! ([`LevelsConfig`], closer together in the darks), every combination one
+//! palette entry, plus any hand-picked `extra_colors`, at most 256 in all.
+//! Colors snap to the nearest palette entry. Frames stay one palette index per
+//! pixel.
+//!
+//! **Materials** have a base color (or, like the sky and the stars, a
+//! hand-made list of colors). Light has a color too, from a small set of
+//! **tints** (tint 0 is always white). For every material and tint the look
+//! builds a **ramp**: `light_steps` colors from fully lit (base times tint)
+//! down to black, each snapped to the nearest cube color. A hand-made list
+//! is the same ramp for every tint; an emissive material ignores the tint.
 //!
 //! # The algorithm
 //! For each pixel at low-res screen position `(x, y)`:
 //! 1. **Light level** `l` in `[0, 1]` from [`light_level`] (ambient plus
-//!    one directional light). Emissive ramps use `l = 1`.
-//! 2. **Ramp step.** With `n` colors in the ramp, `s = (1 - l) * (n - 1)`.
-//!    Take `floor(s)`, and step one further when `fract(s) > t`, where `t` is
-//!    the dither threshold below. The step's color is the lit color.
+//!    one directional light, plus a draw's own light) and a **tint**: the
+//!    draw's when its own light is the stronger, the scene's otherwise.
+//!    Emissive materials use `l = 1`.
+//! 2. **Ramp step.** The ramp for the material and tint has `n` colors;
+//!    `s = (1 - l) * (n - 1)`. Take `floor(s)`, and step one further when
+//!    `fract(s) > t`, where `t` is the dither threshold below. The step's
+//!    color is the lit color.
 //! 3. **Fog.** `f` in `[0, 1]` from [`fog_factor`]. It is banded into
 //!    `fog_bands` levels: `k = floor(f * fog_bands + 0.5)`. The pixel shows the fog
 //!    color when `bayer(x, y) < k / fog_bands`, else the lit color. Each band
@@ -16,7 +34,9 @@
 //! `bayer(x, y) = (B[y mod m][x mod m] + 0.5) / m^2` for the standard Bayer
 //! matrix `B` of size `m`. At `strength = 0`, steps round to hard bands.
 //!
-//! Every output is a palette index, so no pixel can fall outside the palette.
+//! Every output is a palette index, so no pixel can fall outside the cube.
+//! Ramps are stored as rows `material * tint_count + tint` (what the GPU
+//! uploads).
 
 use std::collections::HashMap;
 
@@ -25,29 +45,68 @@ use serde::{Deserialize, Serialize};
 
 use crate::snapshot::{Fog, Lighting};
 
-/// Index of a ramp in the look definition (what mesh vertices store).
+/// Index of a material in the look definition (what mesh vertices store).
 pub type RampId = u8;
+
+/// Index of a light tint (0 is always white).
+pub type TintId = u8;
 
 /// The most colors a ramp may have (GPU renderers store ramps in a fixed-width
 /// table).
 pub const MAX_RAMP_LEN: usize = 30;
 
+/// The most levels one channel of the color cube may have.
+pub const MAX_LEVELS: usize = 8;
+
+/// The most ramp rows (materials times tints): the GPU's ramp table height.
+pub const MAX_RAMP_ROWS: usize = 2048;
+
 /// The look as written in `config/look.ron`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LookConfig {
-    /// `"rrggbb"` hex colors.
-    pub palette: Vec<String>,
-    pub ramps: Vec<RampConfig>,
+    pub levels: LevelsConfig,
+    /// Colors added to the cube, as `"rrggbb"` (hand-picked shades the cube
+    /// lacks). The cube and these together are at most 256.
+    #[serde(default)]
+    pub extra_colors: Vec<String>,
+    /// Colors in each generated ramp, from fully lit to black.
+    pub light_steps: u32,
+    /// Light colors beyond white (tint 0), as `"rrggbb"` multipliers.
+    #[serde(default)]
+    pub tints: Vec<TintConfig>,
+    pub materials: Vec<MaterialConfig>,
     pub dither: DitherConfig,
     pub fog_bands: u32,
 }
 
+/// The color cube: the values (0 to 255) each channel may take, ascending.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RampConfig {
+pub struct LevelsConfig {
+    pub red: Vec<u8>,
+    pub green: Vec<u8>,
+    pub blue: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TintConfig {
     pub name: String,
-    /// Brightest first, as palette hex colors.
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialConfig {
+    pub name: String,
+    /// The base color, fully lit by white light. Either this or `colors`
+    /// (empty for none).
+    #[serde(default)]
+    pub color: String,
+    /// A hand-made ramp, brightest first (the sky, the stars): the same for
+    /// every tint.
+    #[serde(default)]
     pub colors: Vec<String>,
     #[serde(default)]
     pub emissive: bool,
@@ -64,24 +123,26 @@ pub struct DitherConfig {
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum LookError {
-    #[error("palette is empty")]
-    EmptyPalette,
-    #[error("palette has {0} colors; the limit is 256")]
-    PaletteTooLarge(usize),
+    #[error("the {0} levels must be 1 to {MAX_LEVELS} values, ascending")]
+    BadLevels(&'static str),
+    #[error("the color cube has {0} colors; the limit is 256")]
+    TooManyColors(usize),
     #[error("{0:?} is not a valid \"rrggbb\" color")]
     BadColor(String),
-    #[error("palette lists {0} twice")]
-    DuplicateColor(String),
-    #[error("ramp {ramp:?} uses {color}, which is not in the palette")]
-    ColorNotInPalette { ramp: String, color: String },
-    #[error("ramp {0:?} has no colors")]
-    EmptyRamp(String),
-    #[error("ramp {ramp:?} has {len} colors; the limit is {MAX_RAMP_LEN}")]
+    #[error("material {0:?} needs a color or a list of colors (not both)")]
+    MaterialNeedsColor(String),
+    #[error("material {ramp:?} has {len} colors; the limit is {MAX_RAMP_LEN}")]
     RampTooLong { ramp: String, len: usize },
-    #[error("two ramps are named {0:?}")]
-    DuplicateRamp(String),
-    #[error("{0} ramps; the limit is 256")]
-    TooManyRamps(usize),
+    #[error("two materials are named {0:?}")]
+    DuplicateMaterial(String),
+    #[error("two tints are named {0:?}")]
+    DuplicateTint(String),
+    #[error("{0} materials; the limit is 256")]
+    TooManyMaterials(usize),
+    #[error("{materials} materials times {tints} tints is over {MAX_RAMP_ROWS} ramps")]
+    TooManyRamps { materials: usize, tints: usize },
+    #[error("light_steps must be 2 to {MAX_RAMP_LEN} (got {0})")]
+    BadLightSteps(u32),
     #[error("dither matrix size must be 2, 4, or 8 (got {0})")]
     BadDitherSize(u32),
     #[error("dither strength must be in 0..=1 (got {0})")]
@@ -90,9 +151,10 @@ pub enum LookError {
     NoFogBands,
 }
 
-/// One validated ramp: palette indices, brightest first.
+/// One generated ramp: palette indices, brightest first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ramp {
+    /// The material's name.
     pub name: String,
     pub colors: Vec<u8>,
     pub emissive: bool,
@@ -101,9 +163,14 @@ pub struct Ramp {
 /// The validated look, ready to render with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Look {
+    levels: [Vec<u8>; 3],
     palette: Vec<[u8; 3]>,
+    /// Rows `material * tint_count + tint`.
     ramps: Vec<Ramp>,
-    ramp_ids: HashMap<String, RampId>,
+    materials: usize,
+    tints: usize,
+    material_ids: HashMap<String, RampId>,
+    tint_ids: HashMap<String, TintId>,
     bayer: Vec<f32>,
     matrix_size: u32,
     dither_strength: f32,
@@ -112,14 +179,22 @@ pub struct Look {
 
 impl LookConfig {
     /// A minimal grey look, used when `look.ron` is missing so the game still
-    /// runs (handoff section 15). One ramp, "grey", from white to black.
+    /// runs (handoff section 15). One material, "grey".
     pub fn fallback() -> Self {
-        let greys = ["ffffff", "c8c8c8", "969696", "646464", "323232", "000000"];
+        let levels = vec![0, 50, 100, 150, 200, 255];
         Self {
-            palette: greys.map(String::from).to_vec(),
-            ramps: vec![RampConfig {
+            levels: LevelsConfig {
+                red: levels.clone(),
+                green: levels.clone(),
+                blue: levels,
+            },
+            extra_colors: Vec::new(),
+            light_steps: 6,
+            tints: Vec::new(),
+            materials: vec![MaterialConfig {
                 name: "grey".into(),
-                colors: greys.map(String::from).to_vec(),
+                color: "c8c8c8".into(),
+                colors: Vec::new(),
                 emissive: false,
             }],
             dither: DitherConfig {
@@ -135,59 +210,111 @@ impl Look {
     /// Validates a config. Every problem an artist could make in the file is
     /// reported as a [`LookError`] instead of rendering wrong.
     pub fn new(config: &LookConfig) -> Result<Self, LookError> {
-        if config.palette.is_empty() {
-            return Err(LookError::EmptyPalette);
-        }
-        if config.palette.len() > 256 {
-            return Err(LookError::PaletteTooLarge(config.palette.len()));
-        }
-        let mut palette = Vec::with_capacity(config.palette.len());
-        let mut index_of = HashMap::new();
-        for hex in &config.palette {
-            let rgb = parse_hex(hex)?;
-            if index_of.insert(rgb, palette.len() as u8).is_some() {
-                return Err(LookError::DuplicateColor(hex.clone()));
+        let check_levels = |name: &'static str, l: &[u8]| {
+            let ascending = l.windows(2).all(|w| w[0] < w[1]);
+            if l.is_empty() || l.len() > MAX_LEVELS || !ascending {
+                Err(LookError::BadLevels(name))
+            } else {
+                Ok(l.to_vec())
             }
-            palette.push(rgb);
+        };
+        let levels = [
+            check_levels("red", &config.levels.red)?,
+            check_levels("green", &config.levels.green)?,
+            check_levels("blue", &config.levels.blue)?,
+        ];
+        let count = levels.iter().map(Vec::len).product::<usize>() + config.extra_colors.len();
+        if count > 256 {
+            return Err(LookError::TooManyColors(count));
+        }
+        let mut palette = Vec::with_capacity(count);
+        for &r in &levels[0] {
+            for &g in &levels[1] {
+                for &b in &levels[2] {
+                    palette.push([r, g, b]);
+                }
+            }
+        }
+        for hex in &config.extra_colors {
+            palette.push(parse_hex(hex)?);
         }
 
-        if config.ramps.len() > 256 {
-            return Err(LookError::TooManyRamps(config.ramps.len()));
+        if !(2..=MAX_RAMP_LEN as u32).contains(&config.light_steps) {
+            return Err(LookError::BadLightSteps(config.light_steps));
         }
-        let mut ramps = Vec::with_capacity(config.ramps.len());
-        let mut ramp_ids = HashMap::new();
-        for (i, r) in config.ramps.iter().enumerate() {
-            if r.colors.is_empty() {
-                return Err(LookError::EmptyRamp(r.name.clone()));
+        let mut tint_colors = vec![[255u8; 3]];
+        let mut tint_ids = HashMap::from([("white".to_owned(), 0)]);
+        for t in &config.tints {
+            let id = tint_colors.len() as TintId;
+            if tint_ids.insert(t.name.clone(), id).is_some() {
+                return Err(LookError::DuplicateTint(t.name.clone()));
             }
-            if r.colors.len() > MAX_RAMP_LEN {
-                return Err(LookError::RampTooLong {
-                    ramp: r.name.clone(),
-                    len: r.colors.len(),
-                });
-            }
-            if ramp_ids.insert(r.name.clone(), i as RampId).is_some() {
-                return Err(LookError::DuplicateRamp(r.name.clone()));
-            }
-            let colors = r
-                .colors
-                .iter()
-                .map(|hex| {
-                    let rgb = parse_hex(hex)?;
-                    index_of
-                        .get(&rgb)
-                        .copied()
-                        .ok_or_else(|| LookError::ColorNotInPalette {
-                            ramp: r.name.clone(),
-                            color: hex.clone(),
-                        })
-                })
-                .collect::<Result<Vec<u8>, _>>()?;
-            ramps.push(Ramp {
-                name: r.name.clone(),
-                colors,
-                emissive: r.emissive,
+            tint_colors.push(parse_hex(&t.color)?);
+        }
+        if config.materials.len() > 256 {
+            return Err(LookError::TooManyMaterials(config.materials.len()));
+        }
+        if config.materials.len() * tint_colors.len() > MAX_RAMP_ROWS {
+            return Err(LookError::TooManyRamps {
+                materials: config.materials.len(),
+                tints: tint_colors.len(),
             });
+        }
+
+        let mut look = Self {
+            levels,
+            palette,
+            ramps: Vec::new(),
+            materials: config.materials.len(),
+            tints: tint_colors.len(),
+            material_ids: HashMap::new(),
+            tint_ids,
+            bayer: Vec::new(),
+            matrix_size: 0,
+            dither_strength: 0.0,
+            fog_bands: 0,
+        };
+        for (i, m) in config.materials.iter().enumerate() {
+            if look
+                .material_ids
+                .insert(m.name.clone(), i as RampId)
+                .is_some()
+            {
+                return Err(LookError::DuplicateMaterial(m.name.clone()));
+            }
+            let ramp = |colors: Vec<u8>| Ramp {
+                name: m.name.clone(),
+                colors,
+                emissive: m.emissive,
+            };
+            match (m.color.is_empty(), m.colors.is_empty()) {
+                (true, false) => {
+                    if m.colors.len() > MAX_RAMP_LEN {
+                        return Err(LookError::RampTooLong {
+                            ramp: m.name.clone(),
+                            len: m.colors.len(),
+                        });
+                    }
+                    let colors = m
+                        .colors
+                        .iter()
+                        .map(|hex| Ok(look.nearest(parse_hex(hex)?)))
+                        .collect::<Result<Vec<u8>, LookError>>()?;
+                    for _ in 0..look.tints {
+                        look.ramps.push(ramp(colors.clone()));
+                    }
+                }
+                (false, true) => {
+                    let base = parse_hex(&m.color)?;
+                    for tint in &tint_colors {
+                        // Glowing things ignore the light's color.
+                        let tint = if m.emissive { &[255u8; 3] } else { tint };
+                        let colors = look.generated_ramp(base, *tint, config.light_steps);
+                        look.ramps.push(ramp(colors));
+                    }
+                }
+                _ => return Err(LookError::MaterialNeedsColor(m.name.clone())),
+            }
         }
 
         let DitherConfig {
@@ -203,29 +330,89 @@ impl Look {
         if config.fog_bands == 0 {
             return Err(LookError::NoFogBands);
         }
-
-        Ok(Self {
-            palette,
-            ramps,
-            ramp_ids,
-            bayer: bayer_thresholds(matrix_size),
-            matrix_size,
-            dither_strength: strength,
-            fog_bands: config.fog_bands,
-        })
+        look.bayer = bayer_thresholds(matrix_size);
+        look.matrix_size = matrix_size;
+        look.dither_strength = strength;
+        look.fog_bands = config.fog_bands;
+        Ok(look)
     }
 
+    /// `steps` colors from `base` lit by `tint` down to black, each snapped
+    /// to the cube.
+    fn generated_ramp(&self, base: [u8; 3], tint: [u8; 3], steps: u32) -> Vec<u8> {
+        (0..steps)
+            .map(|j| {
+                let f = 1.0 - j as f32 / (steps - 1) as f32;
+                let c = |k: usize| f32::from(base[k]) * f32::from(tint[k]) / 255.0 * f;
+                self.nearest_f([c(0), c(1), c(2)])
+            })
+            .collect()
+    }
+
+    /// The palette index of the color nearest `rgb` (cube or extra, from
+    /// any palette color, hue weighed above brightness).
+    pub fn nearest(&self, rgb: [u8; 3]) -> u8 {
+        self.nearest_f(rgb.map(f32::from))
+    }
+
+    fn nearest_f(&self, rgb: [f32; 3]) -> u8 {
+        // In luma and two color differences (YCoCg), with hue counting double
+        // so a shade keeps its hue as it darkens rather than drifting toward a
+        // closer color of another hue.
+        let ycocg = |[r, g, b]: [f32; 3]| [(r + 2.0 * g + b) / 4.0, r - b, g - (r + b) / 2.0];
+        let target = ycocg(rgb);
+        let distance = |c: &[u8; 3]| {
+            let p = ycocg(c.map(f32::from));
+            let d = |k: usize| p[k] - target[k];
+            d(0) * d(0) + 2.0 * (d(1) * d(1) + d(2) * d(2))
+        };
+        let mut best = 0;
+        for (i, c) in self.palette.iter().enumerate() {
+            if distance(c) < distance(&self.palette[best]) {
+                best = i;
+            }
+        }
+        best as u8
+    }
+
+    /// The cube's colors, by palette index.
     pub fn palette(&self) -> &[[u8; 3]] {
         &self.palette
     }
 
+    /// Every ramp, row `material * tint_count + tint` (for uploading).
     pub fn ramps(&self) -> &[Ramp] {
         &self.ramps
     }
 
-    /// Looks up a ramp by name, e.g. `look.ramp_id("wood")`.
+    /// The ramp for `material` lit with `tint`, clamped to the last row like
+    /// the GPU's table lookup. Panics if the look has no materials.
+    pub fn ramp(&self, material: RampId, tint: TintId) -> &Ramp {
+        let row = self.row(material, tint);
+        &self.ramps[row]
+    }
+
+    fn row(&self, material: RampId, tint: TintId) -> usize {
+        let row = usize::from(material) * self.tints + usize::from(tint);
+        row.min(self.ramps.len().saturating_sub(1))
+    }
+
+    /// Looks up a material by name, e.g. `look.ramp_id("wood")`.
     pub fn ramp_id(&self, name: &str) -> Option<RampId> {
-        self.ramp_ids.get(name).copied()
+        self.material_ids.get(name).copied()
+    }
+
+    /// Looks up a light tint by name ("white" is always 0).
+    pub fn tint_id(&self, name: &str) -> Option<TintId> {
+        self.tint_ids.get(name).copied()
+    }
+
+    pub fn material_count(&self) -> usize {
+        self.materials
+    }
+
+    pub fn tint_count(&self) -> usize {
+        self.tints
     }
 
     pub fn matrix_size(&self) -> u32 {
@@ -254,10 +441,10 @@ impl Look {
         &self.bayer
     }
 
-    /// Step 2 of the algorithm: the palette index for `ramp` at light level
-    /// `light`, dithered at pixel `(x, y)`.
-    pub fn lit_color(&self, ramp: RampId, light: f32, x: u32, y: u32) -> u8 {
-        let ramp = &self.ramps[ramp as usize];
+    /// Step 2 of the algorithm: the palette index for `material` lit with
+    /// `tint` at light level `light`, dithered at pixel `(x, y)`.
+    pub fn lit_color(&self, material: RampId, tint: TintId, light: f32, x: u32, y: u32) -> u8 {
+        let ramp = self.ramp(material, tint);
         let light = if ramp.emissive {
             1.0
         } else {
@@ -274,7 +461,17 @@ impl Look {
     /// The full per-pixel algorithm: lit ramp color, then banded dithered fog.
     /// `fog` is the unbanded factor from [`fog_factor`]; `fog_color` a
     /// palette index.
-    pub fn shade(&self, ramp: RampId, light: f32, fog: f32, fog_color: u8, x: u32, y: u32) -> u8 {
+    #[allow(clippy::too_many_arguments)]
+    pub fn shade(
+        &self,
+        material: RampId,
+        tint: TintId,
+        light: f32,
+        fog: f32,
+        fog_color: u8,
+        x: u32,
+        y: u32,
+    ) -> u8 {
         let bands = self.fog_bands as f32;
         // floor(x + 0.5), not round(): WGSL rounds half to even, Rust half
         // away from zero, and the GPU must match exactly.
@@ -282,7 +479,7 @@ impl Look {
         if self.bayer(x, y) < density {
             fog_color
         } else {
-            self.lit_color(ramp, light, x, y)
+            self.lit_color(material, tint, light, x, y)
         }
     }
 }
@@ -294,6 +491,18 @@ pub fn light_level(normal: Vec3, lighting: &Lighting) -> f32 {
         d.intensity * normal.dot(-d.direction.normalize_or_zero()).max(0.0)
     });
     (lighting.ambient + direct).clamp(0.0, 1.0)
+}
+
+/// Step 1 for a draw with its own `light` and `tint` (`DrawItem`): the
+/// level is the scene's plus the draw's, and the tint is the draw's when its
+/// own light is the stronger, the scene's otherwise.
+pub fn draw_light(scene_light: f32, scene_tint: TintId, light: f32, tint: TintId) -> (f32, TintId) {
+    let tint = if light > scene_light {
+        tint
+    } else {
+        scene_tint
+    };
+    (scene_light + light, tint)
 }
 
 /// Step 3 input: unbanded fog factor for a point `distance` from the camera.
@@ -332,7 +541,8 @@ fn bayer_thresholds(m: u32) -> Vec<f32> {
         .collect()
 }
 
-fn parse_hex(hex: &str) -> Result<[u8; 3], LookError> {
+/// Parses `"rrggbb"` (or `"#rrggbb"`).
+pub fn parse_hex(hex: &str) -> Result<[u8; 3], LookError> {
     let bad = || LookError::BadColor(hex.to_owned());
     let digits = hex.strip_prefix('#').unwrap_or(hex);
     if digits.len() != 6 || !digits.is_ascii() {
@@ -348,22 +558,37 @@ mod tests {
     use crate::snapshot::DirectionalLight;
 
     fn test_config() -> LookConfig {
+        let levels = vec![0, 64, 128, 192, 255];
         LookConfig {
-            palette: ["000000", "404040", "808080", "c0c0c0", "ffffff", "ff8000"]
-                .map(String::from)
-                .to_vec(),
-            ramps: vec![
-                RampConfig {
+            levels: LevelsConfig {
+                red: levels.clone(),
+                green: levels.clone(),
+                blue: levels,
+            },
+            extra_colors: Vec::new(),
+            light_steps: 5,
+            tints: vec![TintConfig {
+                name: "blue".into(),
+                color: "8080ff".into(),
+            }],
+            materials: vec![
+                MaterialConfig {
                     name: "grey".into(),
-                    colors: ["ffffff", "c0c0c0", "808080", "404040", "000000"]
-                        .map(String::from)
-                        .to_vec(),
+                    color: "ffffff".into(),
+                    colors: Vec::new(),
                     emissive: false,
                 },
-                RampConfig {
+                MaterialConfig {
                     name: "glow".into(),
-                    colors: ["ff8000", "000000"].map(String::from).to_vec(),
+                    color: "ff8000".into(),
+                    colors: Vec::new(),
                     emissive: true,
+                },
+                MaterialConfig {
+                    name: "sky".into(),
+                    color: String::new(),
+                    colors: vec!["404040".into(), "000000".into()],
+                    emissive: false,
                 },
             ],
             dither: DitherConfig {
@@ -401,20 +626,52 @@ mod tests {
     }
 
     #[test]
+    fn the_palette_is_the_cube_and_colors_snap_to_it() {
+        let look = look();
+        assert_eq!(look.palette().len(), 125);
+        assert_eq!(look.palette()[0], [0, 0, 0]);
+        assert_eq!(look.palette()[124], [255, 255, 255]);
+        let i = look.nearest([70, 120, 250]);
+        assert_eq!(look.palette()[i as usize], [64, 128, 255]);
+    }
+
+    #[test]
+    fn generated_ramps_run_from_lit_to_black_in_the_lights_color() {
+        let look = look();
+        let grey = look.ramp_id("grey").unwrap();
+        let white = look.ramp(grey, 0);
+        assert_eq!(white.colors.len(), 5);
+        let rgb = |i: u8| look.palette()[i as usize];
+        assert_eq!(rgb(white.colors[0]), [255, 255, 255]);
+        assert_eq!(rgb(white.colors[2]), [128, 128, 128]);
+        assert_eq!(rgb(*white.colors.last().unwrap()), [0, 0, 0]);
+        // Under blue light, white is blue.
+        let blue = look.tint_id("blue").unwrap();
+        assert_eq!(rgb(look.ramp(grey, blue).colors[0]), [128, 128, 255]);
+        // A hand-made ramp is the same whatever the light.
+        let sky = look.ramp_id("sky").unwrap();
+        assert_eq!(look.ramp(sky, 0), look.ramp(sky, blue));
+        assert_eq!(rgb(look.ramp(sky, 0).colors[0]), [64, 64, 64]);
+    }
+
+    #[test]
     fn full_light_and_darkness_hit_ramp_ends() {
         let look = look();
         let grey = look.ramp_id("grey").unwrap();
+        let ramp = look.ramp(grey, 0).colors.clone();
         for (x, y) in [(0, 0), (1, 2), (3, 3)] {
-            assert_eq!(look.lit_color(grey, 1.0, x, y), 4, "white palette index");
-            assert_eq!(look.lit_color(grey, 0.0, x, y), 0, "black palette index");
+            assert_eq!(look.lit_color(grey, 0, 1.0, x, y), ramp[0]);
+            assert_eq!(look.lit_color(grey, 0, 0.0, x, y), ramp[4]);
         }
     }
 
     #[test]
-    fn emissive_ramp_ignores_darkness() {
+    fn emissive_materials_ignore_darkness_and_the_lights_color() {
         let look = look();
         let glow = look.ramp_id("glow").unwrap();
-        assert_eq!(look.lit_color(glow, 0.0, 2, 1), 5);
+        let blue = look.tint_id("blue").unwrap();
+        let c = look.lit_color(glow, blue, 0.0, 2, 1);
+        assert_eq!(look.palette()[c as usize], [255, 128, 0]);
     }
 
     #[test]
@@ -423,15 +680,18 @@ mod tests {
         // each neighbour.
         let look = look();
         let grey = look.ramp_id("grey").unwrap();
+        let ramp = look.ramp(grey, 0).colors.clone();
         let light = 1.0 - 0.5 / 4.0; // s = 0.5 between step 0 and step 1
         let mut counts = HashMap::new();
         for y in 0..4 {
             for x in 0..4 {
-                *counts.entry(look.lit_color(grey, light, x, y)).or_insert(0) += 1;
+                *counts
+                    .entry(look.lit_color(grey, 0, light, x, y))
+                    .or_insert(0) += 1;
             }
         }
-        assert_eq!(counts.get(&4), Some(&8));
-        assert_eq!(counts.get(&3), Some(&8));
+        assert_eq!(counts.get(&ramp[0]), Some(&8));
+        assert_eq!(counts.get(&ramp[1]), Some(&8));
     }
 
     #[test]
@@ -440,10 +700,11 @@ mod tests {
         config.dither.strength = 0.0;
         let look = Look::new(&config).unwrap();
         let grey = look.ramp_id("grey").unwrap();
+        let top = look.ramp(grey, 0).colors[0];
         let light = 1.0 - 0.4 / 4.0; // s = 0.4, rounds down everywhere
         for y in 0..4 {
             for x in 0..4 {
-                assert_eq!(look.lit_color(grey, light, x, y), 4);
+                assert_eq!(look.lit_color(grey, 0, light, x, y), top);
             }
         }
     }
@@ -452,9 +713,10 @@ mod tests {
     fn fog_bands_are_fixed_densities() {
         let look = look();
         let grey = look.ramp_id("grey").unwrap();
+        let fog = 7;
         let fogged = |f: f32| {
             (0..16)
-                .filter(|i| look.shade(grey, 1.0, f, 2, i % 4, i / 4) == 2)
+                .filter(|i| look.shade(grey, 0, 1.0, f, fog, i % 4, i / 4) == fog)
                 .count()
         };
         assert_eq!(fogged(0.0), 0);
@@ -472,10 +734,18 @@ mod tests {
                 direction: Vec3::NEG_Y,
                 intensity: 0.6,
             }),
+            tint: 0,
         };
         assert!((light_level(Vec3::Y, &lighting) - 0.8).abs() < 1e-6);
         assert!((light_level(Vec3::NEG_Y, &lighting) - 0.2).abs() < 1e-6);
         assert!((light_level(Vec3::X, &lighting) - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_draws_own_light_wins_the_tint_when_stronger() {
+        assert_eq!(draw_light(0.2, 1, 0.5, 2), (0.7, 2));
+        assert_eq!(draw_light(0.6, 1, 0.5, 2), (1.1, 1));
+        assert_eq!(draw_light(0.2, 1, 0.0, 2), (0.2, 1));
     }
 
     #[test]
@@ -497,27 +767,39 @@ mod tests {
             edit(&mut c);
             Look::new(&c).unwrap_err()
         };
-        assert_eq!(check(|c| c.palette.clear()), LookError::EmptyPalette);
+        assert_eq!(check(|c| c.levels.red.clear()), LookError::BadLevels("red"));
         assert_eq!(
-            check(|c| c.palette[0] = "zz0000".into()),
+            check(|c| c.levels.green = vec![0, 128, 64]),
+            LookError::BadLevels("green")
+        );
+        assert_eq!(
+            check(|c| {
+                c.levels.red = vec![0, 1, 2, 3, 4, 5, 6, 7];
+                c.levels.green = vec![0, 1, 2, 3, 4, 5, 6, 7];
+            }),
+            LookError::TooManyColors(320)
+        );
+        assert_eq!(
+            check(|c| c.materials[0].color = "zz0000".into()),
             LookError::BadColor("zz0000".into())
         );
         assert_eq!(
-            check(|c| c.palette[1] = "000000".into()),
-            LookError::DuplicateColor("000000".into())
-        );
-        assert!(matches!(
-            check(|c| c.ramps[0].colors.push("123456".into())),
-            LookError::ColorNotInPalette { .. }
-        ));
-        assert_eq!(
-            check(|c| c.ramps[1].name = "grey".into()),
-            LookError::DuplicateRamp("grey".into())
+            check(|c| c.materials[0].colors = vec!["000000".into()]),
+            LookError::MaterialNeedsColor("grey".into())
         );
         assert_eq!(
-            check(|c| c.ramps[0].colors.clear()),
-            LookError::EmptyRamp("grey".into())
+            check(|c| c.materials[0].color.clear()),
+            LookError::MaterialNeedsColor("grey".into())
         );
+        assert_eq!(
+            check(|c| c.materials[1].name = "grey".into()),
+            LookError::DuplicateMaterial("grey".into())
+        );
+        assert_eq!(
+            check(|c| c.tints[0].name = "white".into()),
+            LookError::DuplicateTint("white".into())
+        );
+        assert_eq!(check(|c| c.light_steps = 1), LookError::BadLightSteps(1));
         assert_eq!(
             check(|c| c.dither.matrix_size = 3),
             LookError::BadDitherSize(3)
@@ -540,10 +822,13 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/look.ron");
         let config: LookConfig = engine_core::config::load_ron(&path).unwrap();
         let look = Look::new(&config).unwrap();
-        assert_eq!(look.palette().len(), 32);
+        assert!(look.palette().len() <= 256);
         for name in ["sea", "wood", "canvas", "iron", "bone", "lantern", "fire"] {
-            assert!(look.ramp_id(name).is_some(), "missing ramp {name}");
+            assert!(look.ramp_id(name).is_some(), "missing material {name}");
         }
-        assert!(look.ramps()[look.ramp_id("fire").unwrap() as usize].emissive);
+        for name in ["starlight", "lamplight", "fire"] {
+            assert!(look.tint_id(name).is_some(), "missing tint {name}");
+        }
+        assert!(look.ramp(look.ramp_id("fire").unwrap(), 0).emissive);
     }
 }

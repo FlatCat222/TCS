@@ -52,10 +52,12 @@ impl JerryFigure {
         let glow = DrawLight {
             light: 0.0,
             fog: config.glow_fog,
+            tint: 0,
         };
         let dark = DrawLight {
             light: 0.0,
             fog: 1.0,
+            tint: 0,
         };
         let mut parts = Vec::new();
         let mut piece = |scene: &mut LookTest, name, parent, local, size, ramp, light| {

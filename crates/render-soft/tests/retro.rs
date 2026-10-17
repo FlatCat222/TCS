@@ -93,6 +93,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
             direction: Vec3::NEG_Z,
             intensity: 0.4,
         }),
+        tint: 0,
     };
     let fog = Fog {
         start: 10.0,
@@ -122,7 +123,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
             let ndc_y = 1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32;
             let ray = Vec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0);
             let dist = distance * ray.length();
-            let expected = look.shade(wood, light, fog_factor(dist, &fog), fog_color, x, y);
+            let expected = look.shade(wood, 0, light, fog_factor(dist, &fog), fog_color, x, y);
             if pixels[(y * SIZE.0 + x) as usize] != expected {
                 mismatches += 1;
             }
@@ -154,6 +155,7 @@ fn matches_the_wgpu_golden_cube_scene() {
             DrawItem {
                 light: 0.0,
                 fog: 1.0,
+                tint: 0,
                 mesh: wood,
                 model: Mat4::from_rotation_translation(
                     Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),

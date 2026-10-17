@@ -21,5 +21,5 @@ fn fs_main(in: VertexOut) -> @location(0) u32 {
     if (is_dry(in.world)) {
         discard;
     }
-    return shade(water.ramp.x, n, in.world, in.clip, vec2<f32>(0.0, 1.0));
+    return shade(water.ramp.x, n, in.world, in.clip, vec3<f32>(0.0, 1.0, 0.0));
 }

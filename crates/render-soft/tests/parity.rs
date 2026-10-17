@@ -81,11 +81,7 @@ fn software_and_wgpu_retro_frames_match() {
         fog: Fog {
             start: 30.0,
             end: 250.0,
-            color: look.ramps()[ramp("sea") as usize]
-                .colors
-                .last()
-                .copied()
-                .unwrap(),
+            color: look.ramp(ramp("sea"), 0).colors.last().copied().unwrap(),
         },
         clear_color: 0,
         water: Some(Water {
@@ -118,7 +114,7 @@ fn software_and_wgpu_retro_frames_match() {
     };
     // A prompt and a progress bar, like the game draws (D-077).
     let mut snapshot = snapshot;
-    let white = look.ramps()[ramp("bone") as usize].colors[0];
+    let white = look.ramp(ramp("bone"), 0).colors[0];
     snapshot.ui.text(
         engine_render_api::Anchor::BottomCenter,
         (0, -14),
@@ -150,7 +146,7 @@ fn software_and_wgpu_retro_frames_match() {
         colors >= 8,
         "only {colors} colors: the scene is missing parts"
     );
-    let star_color = look.ramps()[ramp("stars") as usize].colors[0];
+    let star_color = look.ramp(ramp("stars"), 0).colors[0];
     assert!(seen[usize::from(star_color)], "no bright stars drawn");
     // The UI is drawn by the same CPU code on both: every UI pixel matches
     // exactly (the bottom 24 rows hold the prompt and bar).

@@ -160,7 +160,17 @@ impl WaterMesh {
                     n = -n;
                 }
                 let light = light_level(n, lighting);
-                setup_triangle(clip, size, false, water.ramp, light, 1.0, true, out);
+                setup_triangle(
+                    clip,
+                    size,
+                    false,
+                    water.ramp,
+                    lighting.tint,
+                    light,
+                    1.0,
+                    true,
+                    out,
+                );
             }
         });
     }

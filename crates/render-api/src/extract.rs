@@ -25,6 +25,17 @@ pub struct MeshInstance {
 pub struct DrawLight {
     pub light: f32,
     pub fog: f32,
+    /// The light's color (a look tint).
+    pub tint: u8,
+}
+
+impl DrawLight {
+    /// No light of its own, the usual fog.
+    pub const NONE: Self = Self {
+        light: 0.0,
+        fog: 1.0,
+        tint: 0,
+    };
 }
 
 /// Marks an entity whose mesh is not drawn right now.
@@ -34,23 +45,24 @@ pub struct Hidden;
 /// Adds a draw item for every visible [`MeshInstance`]: at its world
 /// transform `alpha` of the way from the previous tick (entities without a
 /// `PreviousGlobalTransform` draw where they are), placed relative to `eye`
-/// (D-004), with `light` added to its lighting and the usual fog, unless it
-/// has a [`DrawLight`] of its own. Does not allocate beyond the snapshot's
-/// reused list.
+/// (D-004), with `base`'s light, fog, and tint, unless it has a
+/// [`DrawLight`] of its own. Does not allocate beyond the snapshot's reused
+/// list.
 pub fn extract_meshes(
     world: &World,
     alpha: f32,
     eye: DVec3,
-    light: f32,
+    base: DrawLight,
     snapshot: &mut RenderSnapshot,
 ) {
     let lit = |e: Entity, mesh, model| {
-        let own = world.get::<DrawLight>(e).map(|d| *d);
+        let own = world.get::<DrawLight>(e).map_or(base, |d| *d);
         DrawItem {
             mesh,
             model,
-            light: own.map_or(light, |d| d.light),
-            fog: own.map_or(1.0, |d| d.fog),
+            light: own.light,
+            fog: own.fog,
+            tint: own.tint,
         }
     };
     let mut moving = world.query_filtered::<
@@ -115,7 +127,7 @@ mod tests {
 
         let mut snapshot = RenderSnapshot::default();
         let eye = DVec3::new(0.0, 1.0, 0.0);
-        extract_meshes(&world, 0.5, eye, 0.0, &mut snapshot);
+        extract_meshes(&world, 0.5, eye, DrawLight::NONE, &mut snapshot);
         assert_eq!(snapshot.draws.len(), 2, "the hidden one is skipped");
         assert!(
             snapshot
@@ -152,14 +164,24 @@ mod tests {
             DrawLight {
                 light: 0.0,
                 fog: 0.2,
+                tint: 0,
             },
         );
         TransformPropagation::new().run(&world);
 
         let mut snapshot = RenderSnapshot::default();
-        extract_meshes(&world, 1.0, DVec3::ZERO, 0.4, &mut snapshot);
-        let mut got: Vec<(f32, f32)> = snapshot.draws.iter().map(|d| (d.light, d.fog)).collect();
+        let base = DrawLight {
+            light: 0.4,
+            fog: 1.0,
+            tint: 3,
+        };
+        extract_meshes(&world, 1.0, DVec3::ZERO, base, &mut snapshot);
+        let mut got: Vec<(f32, f32, u8)> = snapshot
+            .draws
+            .iter()
+            .map(|d| (d.light, d.fog, d.tint))
+            .collect();
         got.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert_eq!(got, [(0.0, 0.2), (0.4, 1.0)]);
+        assert_eq!(got, [(0.0, 0.2, 0), (0.4, 1.0, 3)]);
     }
 }

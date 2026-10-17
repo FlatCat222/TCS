@@ -26,7 +26,7 @@ mod water;
 use engine_assets::{Assets, Mesh};
 use engine_core::jobs;
 use engine_core::math::{Mat3, Mat4, Vec3, Vec4};
-use engine_render_api::look::{fog_factor, light_level};
+use engine_render_api::look::{draw_light, fog_factor, light_level};
 use engine_render_api::{
     Fog, Look, RenderError, RenderSnapshot, Renderer, WaterGrid, clamp_internal_resolution,
 };
@@ -161,7 +161,12 @@ impl SoftRenderer {
                     snorm(first.normal[2]),
                 );
                 let normal = (to_world_normal * n).normalize_or_zero();
-                let light = light_level(normal, &snapshot.lighting) + draw.light;
+                let (light, tint) = draw_light(
+                    light_level(normal, &snapshot.lighting),
+                    snapshot.lighting.tint,
+                    draw.light,
+                    draw.tint,
+                );
                 setup_triangle(
                     [
                         self.clip_scratch[a],
@@ -171,6 +176,7 @@ impl SoftRenderer {
                     self.size,
                     true,
                     first.ramp,
+                    tint,
                     light,
                     draw.fog,
                     false,
@@ -255,7 +261,16 @@ fn draw_band(band: &mut Band, input: &FrameInput<'_>) {
                 }
             }
             let fog = fog_factor(view.length(), &input.fog) * tri.fog;
-            band.color[i] = shade::shade(look, tri.ramp, tri.light, fog, input.fog.color, x, y);
+            band.color[i] = shade::shade(
+                look,
+                tri.ramp,
+                tri.tint,
+                tri.light,
+                fog,
+                input.fog.color,
+                x,
+                y,
+            );
             band.depth[i] = depth;
         });
     }

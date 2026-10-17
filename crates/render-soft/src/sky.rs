@@ -5,7 +5,7 @@ use engine_core::math::{Mat4, Quat, Vec3};
 use engine_render_api::sky::{StarPoint, generate_stars};
 use engine_render_api::{Look, Sky, Stars};
 
-use crate::shade::{clamp_ramp, fog_density};
+use crate::shade::fog_density;
 
 /// Twinkle clock wraps after this many cycles to stay precise in `f32` (as
 /// on the GPU).
@@ -36,7 +36,7 @@ impl SkyFrame {
         let sin_elevation = self.up.dot(ray) / ray.length();
         let elevation = sin_elevation.clamp(-1.0, 1.0).asin();
         let light = 1.0 - (elevation / self.gradient_radians.max(0.0001)).clamp(0.0, 1.0);
-        crate::shade::shade(look, self.ramp, light, self.haze, fog_color, x, y)
+        crate::shade::shade(look, self.ramp, 0, light, self.haze, fog_color, x, y)
     }
 }
 
@@ -77,10 +77,10 @@ impl StarField {
             self.points = generate_stars(stars.count, stars.seed, stars.min_elevation_degrees);
             self.key = Some(key);
         }
-        let Some(ramp) = clamp_ramp(look, stars.ramp) else {
+        if look.ramps().is_empty() {
             return;
-        };
-        let colors = &look.ramps()[ramp as usize].colors;
+        }
+        let colors = &look.ramp(stars.ramp, 0).colors;
         let last = colors.len() as u32 - 1;
         let clock = (stars.time * f64::from(stars.twinkle_hz)).rem_euclid(TWINKLE_WRAP) as f32;
         let density = fog_density(look, haze);

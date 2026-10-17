@@ -102,6 +102,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
             direction: Vec3::NEG_Z,
             intensity: 0.4,
         }),
+        tint: 0,
     };
     let fog = Fog {
         start: 10.0,
@@ -135,7 +136,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
             let ndc_y = 1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32;
             let ray = Vec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0);
             let dist = distance * ray.length();
-            let expected = look.shade(wood, light, fog_factor(dist, &fog), fog_color, x, y);
+            let expected = look.shade(wood, 0, light, fog_factor(dist, &fog), fog_color, x, y);
             if gpu_pixels[(y * SIZE.0 + x) as usize] != expected {
                 mismatches += 1;
             }
@@ -175,6 +176,7 @@ fn per_draw_light_and_fog_match_the_cpu_reference() {
             direction: Vec3::NEG_Z,
             intensity: 0.12,
         }),
+        tint: 0,
     };
     let fog = Fog {
         start: 10.0,
@@ -183,11 +185,19 @@ fn per_draw_light_and_fog_match_the_cpu_reference() {
     };
     let camera = Camera::default();
     let (extra, fog_scale) = (0.37, 0.5);
+    // The scene in starlight, the draw's own light in lamplight (D-100).
+    let starlight = look.tint_id("starlight").unwrap();
+    let lamplight = look.tint_id("lamplight").unwrap();
+    let lighting = Lighting {
+        tint: starlight,
+        ..lighting
+    };
     let snapshot = RenderSnapshot {
         camera,
         draws: vec![DrawItem {
             light: extra,
             fog: fog_scale,
+            tint: lamplight,
             ..DrawItem::new(
                 plane,
                 Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
@@ -199,7 +209,9 @@ fn per_draw_light_and_fog_match_the_cpu_reference() {
     };
     let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
 
-    let light = engine_render_api::look::light_level(Vec3::Z, &lighting) + extra;
+    let scene = engine_render_api::look::light_level(Vec3::Z, &lighting);
+    let (light, tint) = engine_render_api::look::draw_light(scene, starlight, extra, lamplight);
+    assert_eq!(tint, lamplight, "the draw's light is the stronger");
     let tan = (camera.fov_y / 2.0).tan();
     let aspect = SIZE.0 as f32 / SIZE.1 as f32;
     let mut mismatches = 0;
@@ -210,12 +222,12 @@ fn per_draw_light_and_fog_match_the_cpu_reference() {
             let ndc_y = 1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32;
             let ray = Vec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0);
             let f = fog_factor(distance * ray.length(), &fog);
-            let expected = look.shade(wood, light, f * fog_scale, fog_color, x, y);
+            let expected = look.shade(wood, tint, light, f * fog_scale, fog_color, x, y);
             let pixel = gpu_pixels[(y * SIZE.0 + x) as usize];
             mismatches += u32::from(pixel != expected);
             // Not a vacuous match: without the draw's light and fog scale,
             // the picture would differ.
-            let without = look.shade(wood, light - extra, f, fog_color, x, y);
+            let without = look.shade(wood, starlight, scene, f, fog_color, x, y);
             plain += u32::from(pixel != without);
         }
     }
@@ -245,6 +257,7 @@ fn golden_cube_scene() {
             DrawItem {
                 light: 0.0,
                 fog: 1.0,
+                tint: 0,
                 mesh: wood,
                 model: Mat4::from_rotation_translation(
                     Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),
@@ -279,6 +292,7 @@ fn missing_meshes_are_skipped_and_unloaded_meshes_freed() {
     let draw = |mesh| DrawItem {
         light: 0.0,
         fog: 1.0,
+        tint: 0,
         mesh,
         model: Mat4::from_translation(Vec3::new(0.0, 0.0, -5.0)),
     };
@@ -534,6 +548,7 @@ fn sky_matches_cpu_reference() {
             let elevation = dir.y.clamp(-1.0, 1.0).asin().to_degrees();
             let expected = look.shade(
                 sky_ramp,
+                0,
                 sky_light(elevation, gradient),
                 haze,
                 fog_color,
@@ -560,7 +575,7 @@ fn stars_show_when_visible_and_vanish_when_not() {
     let Some(gpu) = gpu() else { return };
     let look = tcs_look();
     let star_ramp = look.ramp_id("stars").unwrap();
-    let star_colors = &look.ramps()[star_ramp as usize].colors;
+    let star_colors = &look.ramp(star_ramp, 0).colors;
     let count_star_pixels = |visibility: f32| {
         let snapshot = RenderSnapshot {
             camera: sky_camera(60.0),
@@ -610,6 +625,7 @@ fn render_path_switches_live_and_back() {
         draws: vec![DrawItem {
             light: 0.0,
             fog: 1.0,
+            tint: 0,
             mesh: cube,
             model: Mat4::from_rotation_translation(
                 Quat::from_rotation_y(0.7),
@@ -692,10 +708,15 @@ fn forward_path_is_smooth_full_color() {
     colors.sort_unstable();
     colors.dedup();
     eprintln!("forward path distinct colors: {}", colors.len());
+    // Smooth: many shades, most of them outside the palette.
+    let outside = colors
+        .iter()
+        .filter(|c| !look.palette().contains(c))
+        .count();
     assert!(
-        colors.len() > look.palette().len(),
-        "smooth fog should exceed the {}-color palette",
-        look.palette().len()
+        colors.len() > 32 && outside * 2 > colors.len(),
+        "{} colors, {outside} outside the palette: the forward path should be smooth",
+        colors.len()
     );
 }
 
@@ -717,6 +738,7 @@ fn vhs_matches_the_cpu_reference_exactly() {
             DrawItem {
                 light: 0.0,
                 fog: 1.0,
+                tint: 0,
                 mesh: wood,
                 model: Mat4::from_rotation_translation(
                     Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),

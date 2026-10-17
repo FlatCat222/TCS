@@ -15,8 +15,8 @@ use engine_core::math::{Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
-    Camera, DirectionalLight, DryBox, Fog, Hidden, Lighting, Look, MeshInstance, RenderSnapshot,
-    Sky, Stars, Water, extract_meshes,
+    Camera, DirectionalLight, DrawLight, DryBox, Fog, Hidden, Lighting, Look, MeshInstance,
+    RenderSnapshot, Sky, Stars, Water, extract_meshes,
 };
 use engine_scene::{
     GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
@@ -45,6 +45,10 @@ pub struct LookTestConfig {
     /// Light the ship's own lights add to everything drawn on the ship
     /// while they are on (not the sea or sky).
     pub ship_light: f32,
+    /// The colors of starlight and of the ship's lights: tint names from
+    /// `look.ron` (D-100).
+    pub starlight_tint: String,
+    pub ship_light_tint: String,
     /// The sky ramp spans this many degrees above the horizon.
     pub sky_gradient_degrees: f32,
     pub star_count: u32,
@@ -67,6 +71,8 @@ impl Default for LookTestConfig {
             starlight_direction: (0.2, -1.0, 0.3),
             starlight_intensity: 0.12,
             ship_light: 0.45,
+            starlight_tint: "starlight".into(),
+            ship_light_tint: "lamplight".into(),
             sky_gradient_degrees: 35.0,
             star_count: 450,
             star_seed: 2026,
@@ -102,6 +108,9 @@ pub struct LookTest {
     sea_ramp: u8,
     sky_ramp: u8,
     star_ramp: u8,
+    /// The look tints for starlight and the ship's lights.
+    starlight_tint: u8,
+    ship_light_tint: u8,
     fog_color: u8,
     sky_color: u8,
     /// The ship's lights are on (copied from the sim each tick).
@@ -190,6 +199,8 @@ impl LookTest {
             sea_ramp: ramp("sea"),
             sky_ramp: ramp("sky"),
             star_ramp: ramp("stars"),
+            starlight_tint: look.tint_id(&config.starlight_tint).unwrap_or(0),
+            ship_light_tint: look.tint_id(&config.ship_light_tint).unwrap_or(0),
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
             lights_on: true,
@@ -268,13 +279,18 @@ impl LookTest {
         }
     }
 
-    /// The light the ship's lights add right now: `ship_light` while they
-    /// are on, nothing while they are off.
-    pub fn ship_light(&self) -> f32 {
-        if self.lights_on {
-            self.config.ship_light
-        } else {
-            0.0
+    /// The light the ship's lights add right now (`ship_light`, in their
+    /// color, while they are on; nothing while they are off), for everything
+    /// drawn on the ship.
+    pub fn ship_light(&self) -> DrawLight {
+        DrawLight {
+            light: if self.lights_on {
+                self.config.ship_light
+            } else {
+                0.0
+            },
+            fog: 1.0,
+            tint: self.ship_light_tint,
         }
     }
 
@@ -322,6 +338,7 @@ impl LookTest {
                 direction: Vec3::from(c.starlight_direction).normalize_or(Vec3::NEG_Y),
                 intensity: c.starlight_intensity,
             }),
+            tint: self.starlight_tint,
         };
         snapshot.fog = Fog {
             start: sea.fog_start,
@@ -445,11 +462,12 @@ fn camera_transform(c: &LookTestConfig) -> Transform {
     Transform::from_translation(eye.as_dvec3()).with_rotation(rotation)
 }
 
-/// Palette index of a `"rrggbb"` color, or 0 if it is not in the palette.
+/// Palette index of the color nearest `"rrggbb"` (D-100: every color snaps
+/// to the look's palette).
 pub fn palette_index(look: &Look, hex: &str) -> u8 {
     let parse = |i: usize| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
     let rgb = [parse(0), parse(2), parse(4)];
-    look.palette().iter().position(|&c| c == rgb).unwrap_or(0) as u8
+    look.nearest(rgb)
 }
 
 #[cfg(test)]

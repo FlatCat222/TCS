@@ -247,11 +247,15 @@ impl ForwardPath {
             });
         let fog = self.rgb(snapshot.fog.color);
         let ramps = self.look.ramps();
+        let tints = self.look.tint_count();
+        // Each material's white-light ramp (row `material * tints`).
         let ramp_end = |ramp: u8, last: bool| {
-            ramps.get(usize::from(ramp)).map_or(Vec3::ZERO, |r| {
-                let i = if last { r.colors.len() - 1 } else { 0 };
-                self.rgb(r.colors[i])
-            })
+            ramps
+                .get(usize::from(ramp) * tints)
+                .map_or(Vec3::ZERO, |r| {
+                    let i = if last { r.colors.len() - 1 } else { 0 };
+                    self.rgb(r.colors[i])
+                })
         };
         let (horizon, zenith, gradient, haze) =
             snapshot
@@ -281,7 +285,7 @@ impl ForwardPath {
         w.f32s(&[horizon.x, horizon.y, horizon.z, 1.0]);
         w.f32s(&[zenith.x, zenith.y, zenith.z, 1.0]);
         w.f32s(&[gradient, haze, 0.0, 0.0]);
-        for ramp in ramps.iter().take(256) {
+        for ramp in ramps.iter().step_by(tints.max(1)).take(256) {
             let c = self.rgb(ramp.colors[0]);
             w.f32s(&[c.x, c.y, c.z, if ramp.emissive { 1.0 } else { 0.0 }]);
         }

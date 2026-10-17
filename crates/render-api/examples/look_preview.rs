@@ -7,9 +7,9 @@
 //!
 //! Layout, top to bottom:
 //! - the palette, one swatch per color;
-//! - one row per ramp: its colors as swatches, then a light gradient from
-//!   fully lit (left) to dark (right), banded and dithered exactly as the
-//!   game will draw it;
+//! - one row per material: its white-light ramp as swatches, then a light
+//!   gradient per tint from fully lit (left) to dark (right), banded and
+//!   dithered exactly as the game will draw it;
 //! - a fog strip: lit wood fading into fog from left to right.
 
 use std::path::{Path, PathBuf};
@@ -51,9 +51,12 @@ fn main() {
 
     // Ramps: swatches, then a dithered light gradient.
     let gradient_x = 70;
-    let row_h = 13;
-    for (r, ramp) in look.ramps().iter().enumerate() {
-        let top = 14 + r as u32 * row_h;
+    let row_h = 11;
+    let tints = look.tint_count() as u32;
+    let span = (W - gradient_x) / tints;
+    for m in 0..look.material_count() {
+        let ramp = look.ramp(m as u8, 0);
+        let top = 14 + m as u32 * row_h;
         for (i, &color) in ramp.colors.iter().enumerate() {
             for y in top..top + row_h - 2 {
                 for x in 0..7 {
@@ -61,17 +64,19 @@ fn main() {
                 }
             }
         }
-        for x in gradient_x..W {
-            let light = 1.0 - (x - gradient_x) as f32 / (W - 1 - gradient_x) as f32;
+        // One gradient per light tint, side by side.
+        for x in gradient_x..gradient_x + span * tints {
+            let (tint, along) = ((x - gradient_x) / span, (x - gradient_x) % span);
+            let light = 1.0 - along as f32 / (span - 1) as f32;
             for y in top..top + row_h - 2 {
-                put(x, y, look.lit_color(r as u8, light, x, y));
+                put(x, y, look.lit_color(m as u8, tint as u8, light, x, y));
             }
         }
     }
 
     // Fog strip: wood at good light, fog density rising left to right.
     let wood = look.ramp_id("wood").expect("wood ramp");
-    let fog_color = palette_index(&look, [0x27, 0x40, 0x5a]);
+    let fog_color = look.nearest([0x27, 0x40, 0x5a]);
     let fog = Fog {
         start: 0.0,
         end: (W - 1) as f32,
@@ -80,7 +85,7 @@ fn main() {
     for x in 0..W {
         let f = look::fog_factor(x as f32, &fog);
         for y in 160..H {
-            put(x, y, look.shade(wood, 0.8, f, fog_color, x, y));
+            put(x, y, look.shade(wood, 0, 0.8, f, fog_color, x, y));
         }
     }
 
@@ -88,13 +93,6 @@ fn main() {
     assert_eq!(viewport.scale, SCALE);
     write_bmp(&out, &frame, &look, SCALE).expect("write preview");
     println!("wrote {}", out.display());
-}
-
-fn palette_index(look: &Look, rgb: [u8; 3]) -> u8 {
-    look.palette()
-        .iter()
-        .position(|&c| c == rgb)
-        .expect("color in palette") as u8
 }
 
 /// Writes the palette-indexed frame as a 24-bit BMP, nearest-neighbor scaled.

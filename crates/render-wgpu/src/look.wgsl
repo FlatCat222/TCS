@@ -12,7 +12,8 @@ struct Frame {
     light: vec4<f32>,
     // x: ambient; y: fog start; z: fog end; w: dither strength.
     params: vec4<f32>,
-    // x: fog color index; y: fog bands; z: Bayer matrix size.
+    // x: fog color index; y: fog bands; z: Bayer matrix size; w: tint count
+    // (low 16 bits) and the scene's tint (high 16 bits).
     iparams: vec4<u32>,
     // Bayer thresholds, row-major, four per vec4.
     bayer: array<vec4<f32>, 16>,
@@ -26,6 +27,12 @@ fn bayer(xy: vec2<u32>) -> f32 {
     let m = frame.iparams.z;
     let i = (xy.y % m) * m + (xy.x % m);
     return frame.bayer[i / 4u][i % 4u];
+}
+
+// The ramp row for `material` lit with `tint` (`Look::ramp`; clamped to the
+// table in `shade_lit`).
+fn ramp_row(material: u32, tint: u32) -> u32 {
+    return material * (frame.iparams.w & 0xffffu) + tint;
 }
 
 fn ramp_entry(ramp: u32, column: u32) -> u32 {
@@ -64,14 +71,18 @@ fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, frag: vec4<f32>) -> u32 {
     return lit;
 }
 
-// Palette index for a surface of `ramp` with world-space unit `normal`, at
-// camera-relative position `world`, drawn at framebuffer position `frag`.
+// Palette index for a surface of `material` with world-space unit `normal`,
+// at camera-relative position `world`, drawn at framebuffer position `frag`.
 // `draw.x` is light added to the scene's (`DrawItem::light`), `draw.y` scales
-// the fog (`DrawItem::fog`).
-fn shade(ramp: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>, draw: vec2<f32>) -> u32 {
+// the fog (`DrawItem::fog`), `draw.z` is that light's tint (`DrawItem::tint`).
+fn shade(material: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>, draw: vec3<f32>) -> u32 {
     // 1. Light level: ambient + intensity * max(0, dot(n, -dir)), clamped
-    // like `look::light_level`, plus the draw's own.
-    let light = clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0) + draw.x;
+    // like `look::light_level`, plus the draw's own; the draw's tint where
+    // its light is the stronger (`look::draw_light`).
+    let scene = clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0);
+    let light = scene + draw.x;
+    let tint = select(frame.iparams.w >> 16u, u32(draw.z), draw.x > scene);
+    let ramp = ramp_row(material, tint);
     // Fog factor from distance (linear between start and end).
     let range = frame.params.z - frame.params.y;
     let dist = length(world);

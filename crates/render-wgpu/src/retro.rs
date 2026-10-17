@@ -34,6 +34,8 @@ pub(crate) struct RetroPath {
     matrix_size: u32,
     dither_strength: f32,
     fog_bands: u32,
+    /// Ramp rows per material (`Look::tint_count`).
+    tint_count: u32,
     /// The palette-indexed output at the internal resolution.
     frame: wgpu::Texture,
     frame_view: wgpu::TextureView,
@@ -111,6 +113,7 @@ impl RetroPath {
             matrix_size: 4,
             dither_strength: 1.0,
             fog_bands: 1,
+            tint_count: 1,
             frame,
             frame_view,
             size,
@@ -159,6 +162,7 @@ impl RetroPath {
         self.matrix_size = look.matrix_size();
         self.dither_strength = look.dither_strength();
         self.fog_bands = look.fog_bands();
+        self.tint_count = look.tint_count() as u32;
     }
 
     pub fn render(
@@ -260,7 +264,7 @@ impl RetroPath {
             u32::from(snapshot.fog.color),
             self.fog_bands,
             self.matrix_size,
-            0,
+            self.tint_count | (u32::from(snapshot.lighting.tint) << 16),
         ]);
         w.f32s(&self.bayer);
         gpu.queue.write_buffer(&self.frame_uniform, 0, &bytes);

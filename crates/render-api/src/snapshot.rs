@@ -65,6 +65,9 @@ pub struct DrawItem {
     /// that glows through the fog, like a fire far off). The unbanded fog
     /// factor is multiplied by it.
     pub fog: f32,
+    /// The color of the draw's own light (a look tint), used where its own
+    /// light is stronger than the scene's (`look::draw_light`).
+    pub tint: u8,
 }
 
 impl DrawItem {
@@ -75,6 +78,7 @@ impl DrawItem {
             model,
             light: 0.0,
             fog: 1.0,
+            tint: 0,
         }
     }
 }
@@ -92,6 +96,8 @@ pub struct DirectionalLight {
 pub struct Lighting {
     pub ambient: f32,
     pub directional: Option<DirectionalLight>,
+    /// The color of the scene's light (a look tint; 0 is white).
+    pub tint: u8,
 }
 
 impl Default for Lighting {
@@ -102,6 +108,7 @@ impl Default for Lighting {
                 direction: Vec3::new(-0.4, -1.0, -0.3),
                 intensity: 0.65,
             }),
+            tint: 0,
         }
     }
 }

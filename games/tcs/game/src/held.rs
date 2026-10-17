@@ -217,6 +217,7 @@ impl Held {
         snapshot.draws.push(DrawItem {
             light: 0.0,
             fog: 1.0,
+            tint: 0,
             mesh,
             model: Mat4::from_rotation_translation(rotation, position),
         });

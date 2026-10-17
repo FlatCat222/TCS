@@ -21,6 +21,8 @@ pub(crate) struct ScreenTri {
     /// `(screen x, screen y, depth, 1 / w)` for each corner.
     pub v: [Vec4; 3],
     pub ramp: u8,
+    /// The light's tint: with `ramp` (the material), picks the ramp row.
+    pub tint: u8,
     pub light: f32,
     /// Scales the fog factor (1 as usual, 0 none; `DrawItem::fog`).
     pub fog: f32,
@@ -39,6 +41,7 @@ pub(crate) fn setup_triangle(
     size: (u32, u32),
     cull_back: bool,
     ramp: u8,
+    tint: u8,
     light: f32,
     fog: f32,
     water: bool,
@@ -91,6 +94,7 @@ pub(crate) fn setup_triangle(
         out.push(ScreenTri {
             v,
             ramp,
+            tint,
             light,
             fog,
             water,
@@ -277,7 +281,7 @@ mod tests {
 
     fn tris(clip: [ClipVert; 3], cull: bool) -> Vec<ScreenTri> {
         let mut out = Vec::new();
-        setup_triangle(clip, (8, 8), cull, 0, 1.0, 1.0, false, &mut out);
+        setup_triangle(clip, (8, 8), cull, 0, 0, 1.0, 1.0, false, &mut out);
         out
     }
 

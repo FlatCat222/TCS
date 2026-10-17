@@ -1,17 +1,23 @@
-// The testbed's own palette and ramps: a bright daytime look, nothing like
-// TCS, to show the look is data (D-066). Same format as TCS's config/look.ron.
+// The testbed's own look: a bright daytime look, nothing like TCS, to show
+// the look is data (D-066). Same format as TCS's config/look.ron (D-100).
 (
-    palette: [
+    levels: (
+        red:   [16, 60, 110, 160, 210, 245],
+        green: [16, 60, 110, 160, 210, 245],
+        blue:  [16, 60, 110, 160, 210, 245],
+    ),
+    extra_colors: [
         "101418", "2c3e50", "4f6d8a", "8fb3d0", "d6e6f2",
         "2e4a1f", "4c7a32", "7fb35a", "b8e08e",
         "5a2f1e", "9c4f2c", "d9824a", "f5c08a",
         "3a3a4a", "6a6a80", "a8a8c0", "ececf5",
     ],
-    ramps: [
+    light_steps: 5,
+    materials: [
         (name: "sky",    colors: ["d6e6f2", "8fb3d0", "4f6d8a", "2c3e50", "101418"]),
-        (name: "grass",  colors: ["b8e08e", "7fb35a", "4c7a32", "2e4a1f", "101418"]),
-        (name: "clay",   colors: ["f5c08a", "d9824a", "9c4f2c", "5a2f1e", "101418"]),
-        (name: "stone",  colors: ["ececf5", "a8a8c0", "6a6a80", "3a3a4a", "101418"]),
+        (name: "grass",  color: "b8e08e"),
+        (name: "clay",   color: "f5c08a"),
+        (name: "stone",  color: "ececf5"),
     ],
     dither: (matrix_size: 4, strength: 1.0),
     fog_bands: 4,

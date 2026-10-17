@@ -773,3 +773,30 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
   - Fire is always lit live.
   - Live lighting must match baked lighting's brightness, so no setting sees more in the dark.
 - **Smoke in fires:** heavy smoke on a burning deck and the decks below cuts what you can see to a few meters: enough to find your way, part of the challenge, true to real fires. It is distance fog with a smoke color and a short range while the player is in it, so the software renderer draws less there. The saving is small (the frame is already well inside budget); the real reason is play. GDD 9 and 22.4 updated.
+
+### D-100: A limited color depth instead of one hand-picked palette (2026-10-17)
+**Decision (Wayne, approving my proposal after playing 4a):** the look moves from one fixed palette of 32 hand-picked colors to a fixed, limited color depth, so light can have color (Jerry's glow, warm lamps, cold starlight, fire). Same feel: 320x180, integer scaling, banded light and fog, ordered dithering, one pixel density, no smooth gradients. Rule 8 in CLAUDE.md and section 5 rule 2 of the handoff are rewritten. The depth is part of the look, not a graphics setting, since darkness is gameplay.
+**How it works:**
+- **The palette** is a color cube plus extras. The cube is 6 levels per channel (0, 24, 52, 92, 150, 230; closer together in the darks), 216 colors. The extras are the old 32 hand-picked colors, kept as `extra_colors` (the night's dark blues, browns, and greys). That makes 248 colors, still one byte per pixel. So the frame, the VHS effect, the on-screen text, how frames are shown, and the software renderer's output are all untouched.
+- **Materials** have a base color, or a hand-made list of colors (the sky and the stars).
+- **Light has a color from a small set of tints:** white, starlight (8c9fd6), lamplight (ffe2b0), and fire (ff9a5a).
+- **Ramps are generated:** each material gets one ramp per tint, 6 colors from base times tint down to black, each snapped to the nearest palette color. Shading is unchanged (light picks a ramp step and dithers to the next), so a surface still dithers between just two colors.
+- **The tint:** the scene has one (starlight). A draw's own light (the ship's lamps) has its own, and wins where it is the stronger (`look::draw_light`). The GPU reads the row `material * tint_count + tint` from the same ramp table.
+- **Config:** `look_test.ron` names the scene's tints (`starlight_tint`, `ship_light_tint`). `DrawItem`, `DrawLight`, and `Lighting` gained a `tint`, and `extract_meshes` takes a base `DrawLight`.
+**Changed from the proposal:**
+- The proposal multiplied light into each color channel and dithered each channel separately. That would mix up to four colors on one surface, a speckle noisier than today. The per-tint ramps (how Quake did colored light on a fixed palette) keep two-color dithering.
+- The first preview had different levels per channel: greys and creams drifted purple and green as they darkened. Shared levels plus the old colors fixed that.
+- Plain nearest-color matching turned canvas olive. Matching now weighs hue twice as much as brightness (in YCoCg), so a shade keeps its hue as it darkens.
+**Looked at:** `look_preview` and before/after `render_views`.
+- The ship looks much as before, warmed by lamplight.
+- Skeletons read as warm bone where they were grey-blue.
+- With the lights off the hold is darker and nearly colorless (the direction Wayne asked for).
+- The sea is darker than before under starlight. The next step (the darker night) tunes the sea to sit brighter than the ship.
+**Checked:**
+- New look tests: the cube, snapping, generated ramps under a tint, emissive ignoring tint, a draw's tint winning, validation.
+- The GPU per-draw test now also covers a draw's lamplight winning over starlight: 0 of 57,600 pixels differ from the CPU reference on OpenGL and DX12.
+- Software vs GPU: 6 of 57,600 pixels differ on DX12, 7 on OpenGL. The sky is 6 pixels off on OpenGL, as before.
+- The golden cube scene was rewritten and looked at.
+- The forward test now checks for many colors, mostly outside the palette, instead of "more than the palette".
+- fmt, clippy, the workspace tests, and dependency rules pass.
+**Budgets:** the software renderer takes 5.09 ms average on 2 threads (7.85 ms worst) of 10, unchanged. Ramp rows go from 12 to 48 (one byte each per color), and each draw's uniform gains one float.
