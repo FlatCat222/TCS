@@ -61,6 +61,10 @@ pub struct JerryConfig {
     /// not seeing it to empty it again.
     pub suspicion_rise_seconds: f32,
     pub suspicion_fall_seconds: f32,
+    /// Seconds of seeing a dark ship (a close pass, lights out, no shot) to
+    /// fill it: slower, so a close pass is a scare the player can ride out,
+    /// unless something gives the ship away (D-098).
+    pub dark_suspicion_rise_seconds: f32,
     /// From this much suspicion he turns toward the ship, and from this much
     /// he roars (what the player reads him by).
     pub turn_at: f32,
@@ -114,6 +118,7 @@ impl Default for JerryConfig {
             shot_at_suspicion: 0.5,
             suspicion_rise_seconds: 20.0,
             suspicion_fall_seconds: 40.0,
+            dark_suspicion_rise_seconds: 45.0,
             turn_at: 0.35,
             roar_at: 0.7,
             attack_seconds: 6.0,
@@ -366,7 +371,13 @@ impl Jerry {
         self.reveal_left = (self.reveal_left - dt).max(0.0);
         if self.watching() {
             if self.sees_ship {
-                self.suspicion += dt / config.suspicion_rise_seconds.max(0.1);
+                let lit = sight.lights_on || self.reveal_left > 0.0;
+                let rise = if lit {
+                    config.suspicion_rise_seconds
+                } else {
+                    config.dark_suspicion_rise_seconds
+                };
+                self.suspicion += dt / rise.max(0.1);
             } else {
                 self.suspicion -= dt / config.suspicion_fall_seconds.max(0.1);
             }
@@ -486,6 +497,28 @@ mod tests {
             seen |= j.sees_ship;
         }
         assert!(seen);
+    }
+
+    /// The closest, longest pass the config allows sees a dark ship for
+    /// longer than a lit one takes to fill his suspicion, but a dark ship
+    /// fills it more slowly (D-098): he turns and roars, and leaves.
+    #[test]
+    fn the_closest_longest_pass_scares_a_dark_ship_but_spares_it() {
+        let config = JerryConfig::default();
+        let mut j = visit(&config);
+        j.closest = config.closest_distance.0;
+        j.phase_seconds = config.linger_seconds.1;
+        let (mut seen, mut most) = (0.0, 0.0f32);
+        while j.present() {
+            j.step(&config, sight(false), 1.0 / 60.0);
+            if j.sees_ship {
+                seen += 1.0 / 60.0;
+            }
+            most = most.max(j.suspicion);
+        }
+        assert!(seen > config.suspicion_rise_seconds, "seen for {seen} s");
+        assert!(most >= config.turn_at && most < 1.0, "most {most}");
+        assert_eq!(j.breaths, 0);
     }
 
     #[test]

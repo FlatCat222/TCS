@@ -1156,7 +1156,9 @@ fn a_snapshot_during_jerrys_visit_continues_exactly() {
 
 /// Pacing (D-081): how much of the night is quiet with a stand-in crew that
 /// deals with things after a human-ish delay. Prints quiet time per phase
-/// for a few seeds. Run with
+/// for a few seeds, with a crew that puts the lights out `lights_off` s after
+/// Jerry's glow shows (in time, and too late; D-098) and turns them on again
+/// `LIGHTS_ON` s after he is gone. Run with
 /// `cargo test -p tcs-sim --test voyage pacing -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -1169,98 +1171,123 @@ fn pacing_report() {
     const COMPASS: f64 = 20.0;
     const CRATES: f64 = 30.0;
     const ELECTRICS: f64 = 40.0; // to the cabin, then four seconds' repair
+    const LIGHTS_ON: f64 = 5.0;
     let dt = 1.0 / 30.0;
-    for seed in 1..=5 {
-        let mut sim = sim(seed);
-        let mut aboard_since: HashMap<(u32, u32), f64> = HashMap::new();
-        let (mut boiler_since, mut compass_since, mut crates_since) = (None, None, None);
-        let mut electrics_since = None;
-        let phases = config.phases.len();
-        let (mut busy, mut total) = (vec![0.0; phases], vec![0.0; phases]);
-        let mut skeletons = 0;
-        let mut t = 0.0;
-        while !sim.voyage_status().arrived && t < config.length_seconds * 2.0 {
-            sim.tick(dt);
-            t += dt;
+    for lights_off in [15.0, 60.0] {
+        eprintln!("crew puts the lights out {lights_off} s after the glow:");
+        for seed in 1..=5 {
+            let mut sim = sim(seed);
+            let (mut jerry_since, mut gone_since) = (None, None);
+            let mut aboard_since: HashMap<(u32, u32), f64> = HashMap::new();
+            let (mut boiler_since, mut compass_since, mut crates_since) = (None, None, None);
+            let mut electrics_since = None;
+            let phases = config.phases.len();
+            let (mut busy, mut total) = (vec![0.0; phases], vec![0.0; phases]);
+            let mut skeletons = 0;
+            let mut t = 0.0;
+            while !sim.voyage_status().arrived && t < config.length_seconds * 2.0 {
+                sim.tick(dt);
+                t += dt;
+                let s = sim.voyage_status();
+                let compass = s.compass_error_degrees.abs() >= config.compass.attention_degrees;
+                let need = compass
+                    || s.boiler_fault
+                    || s.crates_loose > 0
+                    || s.electrics_damaged
+                    || s.jerry != JerryPhase::Gone
+                    || s.skeletons_climbing + s.skeletons_aboard > 0;
+                total[s.phase] += dt;
+                if need {
+                    busy[s.phase] += dt;
+                }
+                skeletons = s.skeletons_spawned;
+                // The crew, after its delays.
+                let since = |flag: bool, since: &mut Option<f64>| -> bool {
+                    match (flag, *since) {
+                        (false, _) => {
+                            *since = None;
+                            false
+                        }
+                        (true, None) => {
+                            *since = Some(t);
+                            false
+                        }
+                        (true, Some(t0)) => t - t0 >= 0.0,
+                    }
+                };
+                // The lights: out a while after his glow shows, on again a while
+                // after he is gone.
+                let about = s.jerry != JerryPhase::Gone;
+                if since(about, &mut jerry_since)
+                    && t - jerry_since.unwrap() >= lights_off
+                    && s.lights_on
+                {
+                    sim.push_command(Command::SetLights(false));
+                }
+                if since(!about && !s.lights_on, &mut gone_since)
+                    && t - gone_since.unwrap() >= LIGHTS_ON
+                {
+                    sim.push_command(Command::SetLights(true));
+                }
+                let world = sim.world_mut();
+                if since(s.boiler_fault, &mut boiler_since) && t - boiler_since.unwrap() >= BOILER {
+                    for (_, b) in world.query::<&mut Boiler>().iter() {
+                        b.fault = false;
+                    }
+                }
+                if since(s.electrics_damaged, &mut electrics_since)
+                    && t - electrics_since.unwrap() >= ELECTRICS
+                {
+                    for (_, c) in world.query::<&mut tcs_sim::cameras::CameraSystem>().iter() {
+                        c.repair();
+                    }
+                }
+                if since(compass, &mut compass_since) && t - compass_since.unwrap() >= COMPASS {
+                    for (_, c) in world.query::<&mut Compass>().iter() {
+                        c.error_degrees = 0.0;
+                        c.hold = 25.0;
+                    }
+                }
+                if since(s.crates_loose > 0, &mut crates_since)
+                    && t - crates_since.unwrap() >= CRATES
+                {
+                    for (_, c) in world.query::<&mut Crate>().iter() {
+                        if c.intact {
+                            c.lashing = 1.0;
+                        }
+                    }
+                }
+                let mut gone = Vec::new();
+                for (e, sk) in world.query::<&Skeleton>().iter() {
+                    if sk.aboard() {
+                        let t0 = *aboard_since.entry((e.index(), e.generation())).or_insert(t);
+                        if t - t0 >= SKELETON {
+                            gone.push(e);
+                        }
+                    }
+                }
+                for e in gone {
+                    engine_scene::despawn_recursive(world, e);
+                }
+            }
+            let quiet: Vec<String> = config
+                .phases
+                .iter()
+                .zip(busy.iter().zip(&total))
+                .map(|(p, (b, t))| format!("{} {:.0}%", p.name, 100.0 * (1.0 - b / t.max(1e-9))))
+                .collect();
+            let all = 1.0 - busy.iter().sum::<f64>() / total.iter().sum::<f64>();
             let s = sim.voyage_status();
-            let compass = s.compass_error_degrees.abs() >= config.compass.attention_degrees;
-            let need = compass
-                || s.boiler_fault
-                || s.crates_loose > 0
-                || s.electrics_damaged
-                || s.skeletons_climbing + s.skeletons_aboard > 0;
-            total[s.phase] += dt;
-            if need {
-                busy[s.phase] += dt;
-            }
-            skeletons = s.skeletons_spawned;
-            // The crew, after its delays.
-            let since = |flag: bool, since: &mut Option<f64>| -> bool {
-                match (flag, *since) {
-                    (false, _) => {
-                        *since = None;
-                        false
-                    }
-                    (true, None) => {
-                        *since = Some(t);
-                        false
-                    }
-                    (true, Some(t0)) => t - t0 >= 0.0,
-                }
-            };
-            let world = sim.world_mut();
-            if since(s.boiler_fault, &mut boiler_since) && t - boiler_since.unwrap() >= BOILER {
-                for (_, b) in world.query::<&mut Boiler>().iter() {
-                    b.fault = false;
-                }
-            }
-            if since(s.electrics_damaged, &mut electrics_since)
-                && t - electrics_since.unwrap() >= ELECTRICS
-            {
-                for (_, c) in world.query::<&mut tcs_sim::cameras::CameraSystem>().iter() {
-                    c.repair();
-                }
-            }
-            if since(compass, &mut compass_since) && t - compass_since.unwrap() >= COMPASS {
-                for (_, c) in world.query::<&mut Compass>().iter() {
-                    c.error_degrees = 0.0;
-                    c.hold = 25.0;
-                }
-            }
-            if since(s.crates_loose > 0, &mut crates_since) && t - crates_since.unwrap() >= CRATES {
-                for (_, c) in world.query::<&mut Crate>().iter() {
-                    if c.intact {
-                        c.lashing = 1.0;
-                    }
-                }
-            }
-            let mut gone = Vec::new();
-            for (e, sk) in world.query::<&Skeleton>().iter() {
-                if sk.aboard() {
-                    let t0 = *aboard_since.entry((e.index(), e.generation())).or_insert(t);
-                    if t - t0 >= SKELETON {
-                        gone.push(e);
-                    }
-                }
-            }
-            for e in gone {
-                engine_scene::despawn_recursive(world, e);
-            }
+            let jerry = sim.jerry().unwrap();
+            eprintln!(
+                "  seed {seed}: quiet {:.0}% ({}); {skeletons} skeletons; {} of {} crates; Jerry: {} visit, {} breath",
+                all * 100.0,
+                quiet.join(", "),
+                s.crates_intact,
+                s.crates_total,
+                jerry.visits,
+                jerry.breaths,
+            );
         }
-        let quiet: Vec<String> = config
-            .phases
-            .iter()
-            .zip(busy.iter().zip(&total))
-            .map(|(p, (b, t))| format!("{} {:.0}%", p.name, 100.0 * (1.0 - b / t.max(1e-9))))
-            .collect();
-        let all = 1.0 - busy.iter().sum::<f64>() / total.iter().sum::<f64>();
-        let s = sim.voyage_status();
-        eprintln!(
-            "seed {seed}: quiet {:.0}% ({}); {skeletons} skeletons; {} of {} crates",
-            all * 100.0,
-            quiet.join(", "),
-            s.crates_intact,
-            s.crates_total
-        );
     }
 }

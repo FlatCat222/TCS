@@ -39,6 +39,9 @@
     // empty it. He turns toward the ship from turn_at, roars from roar_at.
     suspicion_rise_seconds: 20.0,
     suspicion_fall_seconds: 40.0,
+    // A dark ship seen up close (a close pass with the lights out, no shot)
+    // fills it more slowly: a scare to ride out, not a sure attack.
+    dark_suspicion_rise_seconds: 45.0,
     turn_at: 0.35,
     roar_at: 0.7,
 
