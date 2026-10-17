@@ -111,10 +111,10 @@ fn matches_cpu_reference_on_a_facing_plane() {
     let camera = Camera::default();
     let snapshot = RenderSnapshot {
         camera,
-        draws: vec![DrawItem {
-            mesh: plane,
-            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
-        }],
+        draws: vec![DrawItem::new(
+            plane,
+            Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
+        )],
         lighting,
         fog,
         clear_color: 0,
@@ -149,6 +149,85 @@ fn matches_cpu_reference_on_a_facing_plane() {
     );
 }
 
+/// A draw's own light and fog scale (D-095): added to the scene's light, and
+/// multiplying the fog factor, exactly as the CPU reference does.
+#[test]
+fn per_draw_light_and_fog_match_the_cpu_reference() {
+    let Some(gpu) = gpu() else { return };
+    let look = tcs_look();
+    let wood = look.ramp_id("wood").unwrap();
+    let fog_color = 3;
+    let distance = 12.0;
+    let mut b = MeshBuilder::new();
+    let h = 500.0;
+    b.flat_quad(
+        Vec3::new(-h, -h, 0.0),
+        Vec3::new(h, -h, 0.0),
+        Vec3::new(h, h, 0.0),
+        Vec3::new(-h, h, 0.0),
+        wood,
+    );
+    let mut meshes = Assets::new();
+    let plane = meshes.insert(b.build().unwrap());
+    let lighting = Lighting {
+        ambient: 0.06,
+        directional: Some(DirectionalLight {
+            direction: Vec3::NEG_Z,
+            intensity: 0.12,
+        }),
+    };
+    let fog = Fog {
+        start: 10.0,
+        end: 15.0,
+        color: fog_color,
+    };
+    let camera = Camera::default();
+    let (extra, fog_scale) = (0.37, 0.5);
+    let snapshot = RenderSnapshot {
+        camera,
+        draws: vec![DrawItem {
+            light: extra,
+            fog: fog_scale,
+            ..DrawItem::new(
+                plane,
+                Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
+            )
+        }],
+        lighting,
+        fog,
+        ..Default::default()
+    };
+    let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
+
+    let light = engine_render_api::look::light_level(Vec3::Z, &lighting) + extra;
+    let tan = (camera.fov_y / 2.0).tan();
+    let aspect = SIZE.0 as f32 / SIZE.1 as f32;
+    let mut mismatches = 0;
+    let mut plain = 0;
+    for y in 0..SIZE.1 {
+        for x in 0..SIZE.0 {
+            let ndc_x = 2.0 * (x as f32 + 0.5) / SIZE.0 as f32 - 1.0;
+            let ndc_y = 1.0 - 2.0 * (y as f32 + 0.5) / SIZE.1 as f32;
+            let ray = Vec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0);
+            let f = fog_factor(distance * ray.length(), &fog);
+            let expected = look.shade(wood, light, f * fog_scale, fog_color, x, y);
+            let pixel = gpu_pixels[(y * SIZE.0 + x) as usize];
+            mismatches += u32::from(pixel != expected);
+            // Not a vacuous match: without the draw's light and fog scale,
+            // the picture would differ.
+            let without = look.shade(wood, light - extra, f, fog_color, x, y);
+            plain += u32::from(pixel != without);
+        }
+    }
+    let total = SIZE.0 * SIZE.1;
+    eprintln!("CPU/GPU mismatches: {mismatches} of {total} pixels");
+    assert!(
+        mismatches * 200 <= total,
+        "{mismatches} of {total} pixels differ from the CPU reference (allowed 0.5%)"
+    );
+    assert!(plain * 2 > total, "the draw's light and fog changed little");
+}
+
 /// A small scene compared against a stored golden frame.
 #[test]
 fn golden_cube_scene() {
@@ -164,16 +243,15 @@ fn golden_cube_scene() {
         camera: Camera::default(),
         draws: vec![
             DrawItem {
+                light: 0.0,
+                fog: 1.0,
                 mesh: wood,
                 model: Mat4::from_rotation_translation(
                     Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),
                     Vec3::new(-0.6, 0.0, -5.0),
                 ),
             },
-            DrawItem {
-                mesh: lantern,
-                model: Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0)),
-            },
+            DrawItem::new(lantern, Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0))),
         ],
         lighting: Lighting::default(),
         fog: Fog {
@@ -199,6 +277,8 @@ fn missing_meshes_are_skipped_and_unloaded_meshes_freed() {
     let a = meshes.insert(cuboid(Vec3::ONE, 0));
     let b = meshes.insert(cuboid(Vec3::ONE, 0));
     let draw = |mesh| DrawItem {
+        light: 0.0,
+        fog: 1.0,
         mesh,
         model: Mat4::from_translation(Vec3::new(0.0, 0.0, -5.0)),
     };
@@ -528,6 +608,8 @@ fn render_path_switches_live_and_back() {
     ));
     let snapshot = RenderSnapshot {
         draws: vec![DrawItem {
+            light: 0.0,
+            fog: 1.0,
             mesh: cube,
             model: Mat4::from_rotation_translation(
                 Quat::from_rotation_y(0.7),
@@ -590,10 +672,10 @@ fn forward_path_is_smooth_full_color() {
     );
     let plane = meshes.insert(b.build().unwrap());
     let snapshot = RenderSnapshot {
-        draws: vec![DrawItem {
-            mesh: plane,
-            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)),
-        }],
+        draws: vec![DrawItem::new(
+            plane,
+            Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+        )],
         fog: Fog {
             start: 10.0,
             end: 18.0,
@@ -633,16 +715,15 @@ fn vhs_matches_the_cpu_reference_exactly() {
     let clean = RenderSnapshot {
         draws: vec![
             DrawItem {
+                light: 0.0,
+                fog: 1.0,
                 mesh: wood,
                 model: Mat4::from_rotation_translation(
                     Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),
                     Vec3::new(-0.6, 0.0, -5.0),
                 ),
             },
-            DrawItem {
-                mesh: lantern,
-                model: Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0)),
-            },
+            DrawItem::new(lantern, Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0))),
         ],
         fog: Fog {
             start: 4.0,

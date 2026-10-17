@@ -218,7 +218,13 @@ impl Game for Testbed {
             color: self.clear_color,
         };
         snapshot.clear_color = self.clear_color;
-        extract_meshes(&self.world, alpha, snapshot.camera.world_position, snapshot);
+        extract_meshes(
+            &self.world,
+            alpha,
+            snapshot.camera.world_position,
+            0.0,
+            snapshot,
+        );
     }
 
     fn meshes(&self) -> &Assets<Mesh> {

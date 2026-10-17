@@ -1,5 +1,6 @@
-// The scene around the player: the overview camera (F3), moonlight, sky,
-// and stars. (The file name is historical: it began as the look test.)
+// The scene around the player: the overview camera (F3), starlight, the
+// ship's own lights, sky, and stars. (The file name is historical: it
+// began as the look test.)
 // Restart the game to apply changes. Fog distances and waves come from the
 // sea state (config/sea_states.ron).
 (
@@ -12,11 +13,15 @@
     view_distance: 3000.0,
     fog_color: "141a26",
     sky_color: "0b0c10",
-    // Moonlight: a dim ambient plus a moderate moon, so the sea stays dark
-    // and only wave faces toward the moon catch light.
-    ambient: 0.15,
-    moon_direction: (0.4, -1.0, 0.6),
-    moon_intensity: 0.6,
+    // There is no moon (GDD 1.0, D-095). Starlight: a dim ambient and a
+    // faint light from high above, so shapes and the horizon read and
+    // nothing more.
+    ambient: 0.06,
+    starlight_direction: (0.2, -1.0, 0.3),
+    starlight_intensity: 0.12,
+    // Light the ship's own lights add to everything on the ship while they
+    // are on (not the sea or sky; 0 to 1, like the light levels above).
+    ship_light: 0.45,
     // Sky: the sky ramp spans this many degrees above the horizon.
     sky_gradient_degrees: 35.0,
     // Stars: how many, which arrangement (any number), how high they start,

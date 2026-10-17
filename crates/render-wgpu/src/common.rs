@@ -8,7 +8,7 @@ use engine_render_api::RenderSnapshot;
 use crate::mesh_cache::MeshCache;
 
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const DRAW_UNIFORM_SIZE: u64 = 128;
+const DRAW_UNIFORM_SIZE: u64 = 144;
 
 /// The mesh vertex layout: quantized position, packed normal, ramp id.
 pub(crate) const MESH_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
@@ -132,7 +132,7 @@ impl DrawUniforms {
     }
 
     /// Uploads each draw's model matrix (with the mesh's dequantization
-    /// folded in) and its normal matrix.
+    /// folded in), its normal matrix, and its added light and fog scale.
     pub fn write(&mut self, gpu: &Gpu, snapshot: &RenderSnapshot, cache: &MeshCache) {
         let count = snapshot.draws.len() as u64;
         if count == 0 {
@@ -154,6 +154,7 @@ impl DrawUniforms {
             let mut w = Writer(&mut self.staging[i * stride..(i + 1) * stride], 0);
             w.f32s(&model.to_cols_array());
             w.f32s(&draw.model.to_cols_array());
+            w.f32s(&[draw.light, draw.fog, 0.0, 0.0]);
         }
         gpu.queue.write_buffer(&self.buffer, 0, &self.staging);
     }

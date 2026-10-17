@@ -395,6 +395,7 @@ impl Game for Tcs {
         self.instruments.tick(&mut self.scene, &status, &self.sim);
         self.camera_props.tick(&mut self.scene, &self.sim);
         self.skeletons.tick(&mut self.scene, &self.sim);
+        self.scene.set_lights(self.sim.lights_on());
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));
         self.update_bob(&view, dt as f32);
@@ -515,8 +516,13 @@ impl Game for Tcs {
                         let aim = self.aim(alpha, t);
                         let weapons = self.sim.weapons_config();
                         let tick = self.last_dt as f32;
+                        let start = snapshot.draws.len();
                         self.held
                             .draw(&camera, &aim, weapons, alpha, tick, snapshot);
+                        // In the player's hands, lit like the ship.
+                        for draw in &mut snapshot.draws[start..] {
+                            draw.light = self.scene.ship_light();
+                        }
                     }
                 }
             }

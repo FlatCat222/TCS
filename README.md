@@ -177,7 +177,7 @@ Settings live in `config/`:
 | `ship.ron` | The ship: its motion on the waves (how heavy it feels, tilt scale) and the greybox layout (decks, walls, ladders, marked points) |
 | `player.ron` | Walking: speeds, acceleration, ladders, body size, deck-tilt drift, stumbles, where you start; health: hits before blacking out, healing, how long you're out |
 | `view.ron` | Looking: mouse and gamepad sensitivity, eye height, field of view, how much the view tilts with the ship, motion comfort, head bob |
-| `look_test.ron` | The scene: overview camera, moonlight, sky gradient, stars |
+| `look_test.ron` | The scene: overview camera, starlight (there is no moon), how much the ship's lights light the ship, sky gradient, stars |
 | `voyage.ron` | The night: voyage length, the clock, phases; the COMPASS™ drift, boiler problems, cargo lashings, how long each job takes |
 | `instruments.ron` | Where the bridge clock and boiler gauge are and how they look |
 | `skeletons.ron` | Skeletons: how many come each part of the night, how fast they climb and walk, how long they dawdle and take to smash a crate, how close you can get before they swing |

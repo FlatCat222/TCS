@@ -20,5 +20,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (is_dry(in.world)) {
         discard;
     }
-    return lit_color(water.ramp.x, n, in.world);
+    return lit_color(water.ramp.x, n, in.world, vec2<f32>(0.0, 1.0));
 }

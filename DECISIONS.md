@@ -696,3 +696,18 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - a shot fired through the sim giving a dark ship away
 - the visit coming at its scheduled point, gone in port, lights on after sailing again
 - a snapshot mid-visit continuing exactly
+
+### D-095: No moon, and the ship's lights in the picture, step 2 of milestone 4a (2026-10-17)
+**Render boundary change (approved by Wayne):** `DrawItem` gains `light` (added to the scene's light level for that mesh, after `look::light_level`'s clamp; 0 for none) and `fog` (multiplies the unbanded fog factor; 1 as usual, 0 means it glows through fog, for Jerry in step 3). `DrawItem::new(mesh, model)` gives the defaults. `extract_meshes` takes a light for every mesh in the world, and an entity with a `DrawLight` component gets its own light and fog instead (the testbed passes 0). Both renderers apply the two values the same way. On the GPU they are a third vec4 in each draw's uniform (128 to 144 bytes; the stride stays 256 on the UHD 630), passed to the fragment as a flat varying. Water and sky are unchanged. The forward path applies them too.
+**Checked:**
+- A new GPU test (a plane with its own light and half fog) matches the CPU reference exactly: 0 of 57,600 pixels differ on OpenGL, and it passes on DX12.
+- The parity scene now gives the hull its own light: software vs GPU 5 of 57,600 pixels differ on DX12, 6 on OpenGL (allowed 1%).
+- An extraction test covers the given light and a `DrawLight` override.
+- The golden images are unchanged, since a default draw renders exactly as before.
+**No moon** (`config/look_test.ron`): the moon's ambient 0.15 and light 0.6 become starlight, an ambient of 0.06 and a 0.12 light from high above. **`ship_light` 0.45** is added to every mesh in the scene while the ship's lights are on: the ship, the instruments, the figures (skeletons, so creatures are lit like the ship around them, GDD 18.2), and the weapon in the player's hands. The sea and sky get none. The scene follows `Sim::lights_on` each tick, and the camera feeds see by the same light.
+**Looked at** (`render_views`, which now also writes `bridge_dark`, `hold_dark`, `deck_dark`, `hull_dark`):
+- Lights on, the ship reads much as before.
+- Lights off, the deck is an outline against the sky, with the rail and mast just there. In the hold you see the crates' edges, and a skeleton reads as a pale shape.
+- That is the "shapes and little else" Wayne asked for.
+- One cost: with no strong light from one direction, lit surfaces are flatter than under the moon (tops and sides close in shade). The lighting pass (milestone 5) brings per-light shading, so I left it.
+- All four numbers are in config for tuning by playing. There is no way to switch the lights in the game until the switch on the bridge in step 3.

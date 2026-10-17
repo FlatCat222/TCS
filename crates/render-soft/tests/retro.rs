@@ -102,10 +102,10 @@ fn matches_cpu_reference_on_a_facing_plane() {
     let camera = Camera::default();
     let snapshot = RenderSnapshot {
         camera,
-        draws: vec![DrawItem {
-            mesh: plane,
-            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
-        }],
+        draws: vec![DrawItem::new(
+            plane,
+            Mat4::from_translation(Vec3::new(0.0, 0.0, -distance)),
+        )],
         lighting,
         fog,
         ..Default::default()
@@ -152,16 +152,15 @@ fn matches_the_wgpu_golden_cube_scene() {
         camera: Camera::default(),
         draws: vec![
             DrawItem {
+                light: 0.0,
+                fog: 1.0,
                 mesh: wood,
                 model: Mat4::from_rotation_translation(
                     Quat::from_euler(engine_core::math::EulerRot::YXZ, 0.6, 0.4, 0.1),
                     Vec3::new(-0.6, 0.0, -5.0),
                 ),
             },
-            DrawItem {
-                mesh: lantern,
-                model: Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0)),
-            },
+            DrawItem::new(lantern, Mat4::from_translation(Vec3::new(1.5, 0.3, -4.0))),
         ],
         lighting: Lighting::default(),
         fog: Fog {
@@ -309,10 +308,10 @@ fn rendering_is_deterministic() {
     let mut meshes = Assets::new();
     let cube = meshes.insert(cuboid(Vec3::ONE, look.ramp_id("wood").unwrap()));
     let snapshot = RenderSnapshot {
-        draws: vec![DrawItem {
-            mesh: cube,
-            model: Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::NEG_Z * 3.0),
-        }],
+        draws: vec![DrawItem::new(
+            cube,
+            Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::NEG_Z * 3.0),
+        )],
         water: Some(Water {
             center: DVec3::ZERO,
             waves: test_waves(),

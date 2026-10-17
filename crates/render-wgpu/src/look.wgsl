@@ -66,9 +66,12 @@ fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, frag: vec4<f32>) -> u32 {
 
 // Palette index for a surface of `ramp` with world-space unit `normal`, at
 // camera-relative position `world`, drawn at framebuffer position `frag`.
-fn shade(ramp: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>) -> u32 {
-    // 1. Light level: ambient + intensity * max(0, dot(n, -dir)).
-    let light = frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0);
+// `draw.x` is light added to the scene's (`DrawItem::light`), `draw.y` scales
+// the fog (`DrawItem::fog`).
+fn shade(ramp: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>, draw: vec2<f32>) -> u32 {
+    // 1. Light level: ambient + intensity * max(0, dot(n, -dir)), clamped
+    // like `look::light_level`, plus the draw's own.
+    let light = clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0) + draw.x;
     // Fog factor from distance (linear between start and end).
     let range = frame.params.z - frame.params.y;
     let dist = length(world);
@@ -78,5 +81,5 @@ fn shade(ramp: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>) -> u32
     } else {
         fog = clamp((dist - frame.params.y) / range, 0.0, 1.0);
     }
-    return shade_lit(ramp, light, fog, frag);
+    return shade_lit(ramp, light, fog * draw.y, frag);
 }

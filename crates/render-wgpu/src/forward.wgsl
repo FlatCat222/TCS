@@ -21,9 +21,10 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 
-fn lit_color(ramp: u32, normal: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
+// `draw.x` is light added to the scene's, `draw.y` scales the fog.
+fn lit_color(ramp: u32, normal: vec3<f32>, world: vec3<f32>, draw: vec2<f32>) -> vec4<f32> {
     let a = frame.albedo[min(ramp, 255u)];
-    var light = clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0);
+    var light = clamp(clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0) + draw.x, 0.0, 1.0);
     if (a.a > 0.5) {
         light = 1.0;
     }
@@ -35,5 +36,6 @@ fn lit_color(ramp: u32, normal: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     } else {
         fog = clamp((dist - frame.params.y) / range, 0.0, 1.0);
     }
+    fog = fog * draw.y;
     return vec4<f32>(mix(a.rgb * light, frame.fog_color.rgb, fog), 1.0);
 }

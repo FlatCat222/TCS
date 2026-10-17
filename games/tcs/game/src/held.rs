@@ -215,6 +215,8 @@ impl Held {
             WeaponKind::Musket => self.musket,
         };
         snapshot.draws.push(DrawItem {
+            light: 0.0,
+            fog: 1.0,
             mesh,
             model: Mat4::from_rotation_translation(rotation, position),
         });
@@ -224,17 +226,17 @@ impl Held {
                 WeaponKind::Musket => 1.02,
             };
             let muzzle = position + rotation * Vec3::new(0.0, 0.02, -length);
-            snapshot.draws.push(DrawItem {
-                mesh: self.flash,
-                model: Mat4::from_rotation_translation(rotation, muzzle),
-            });
+            snapshot.draws.push(DrawItem::new(
+                self.flash,
+                Mat4::from_rotation_translation(rotation, muzzle),
+            ));
         }
         if c.crosshair && arms.busy <= 0.0 {
             let at = aim_rotation * Vec3::new(0.0, 0.0, -c.crosshair_distance);
-            snapshot.draws.push(DrawItem {
-                mesh: self.cross,
-                model: Mat4::from_rotation_translation(aim_rotation, at),
-            });
+            snapshot.draws.push(DrawItem::new(
+                self.cross,
+                Mat4::from_rotation_translation(aim_rotation, at),
+            ));
         }
 
         // The readout, bottom left.

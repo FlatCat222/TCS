@@ -67,14 +67,15 @@ fn software_and_wgpu_retro_frames_match() {
             far: 800.0,
         },
         draws: vec![
+            // Lit by its own lights too (D-095).
             DrawItem {
-                mesh: hull,
-                model: Mat4::from_rotation_translation(ship_rotation, rel(ship)),
+                light: 0.25,
+                ..DrawItem::new(
+                    hull,
+                    Mat4::from_rotation_translation(ship_rotation, rel(ship)),
+                )
             },
-            DrawItem {
-                mesh: lamp,
-                model: Mat4::from_translation(rel(DVec3::new(1.0, 2.6, 5.0))),
-            },
+            DrawItem::new(lamp, Mat4::from_translation(rel(DVec3::new(1.0, 2.6, 5.0)))),
         ],
         lighting: Lighting::default(),
         fog: Fog {

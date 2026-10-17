@@ -57,6 +57,26 @@ pub struct DrawItem {
     pub mesh: Handle<Mesh>,
     /// Model-to-camera-relative-world matrix.
     pub model: Mat4,
+    /// Light added to this mesh's surfaces on top of the scene's lighting
+    /// (`look::light_level`), before the ramp step: for example the ship's
+    /// own lights, which light the ship and not the sea (D-095). 0 for none.
+    pub light: f32,
+    /// How much distance fog this mesh gets: 1 as usual, 0 none (something
+    /// that glows through the fog, like a fire far off). The unbanded fog
+    /// factor is multiplied by it.
+    pub fog: f32,
+}
+
+impl DrawItem {
+    /// `mesh` at `model`, lit by the scene alone, with the usual fog.
+    pub fn new(mesh: Handle<Mesh>, model: Mat4) -> Self {
+        Self {
+            mesh,
+            model,
+            light: 0.0,
+            fog: 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,10 +179,8 @@ mod tests {
     #[test]
     fn clear_keeps_capacity() {
         let mut s = RenderSnapshot::default();
-        s.draws.extend((0..100).map(|i| DrawItem {
-            mesh: Handle::from_raw(i, 0),
-            model: Mat4::IDENTITY,
-        }));
+        s.draws
+            .extend((0..100).map(|i| DrawItem::new(Handle::from_raw(i, 0), Mat4::IDENTITY)));
         let cap = s.draws.capacity();
         s.clear();
         assert!(s.draws.is_empty());
@@ -172,10 +190,8 @@ mod tests {
     #[test]
     fn copying_a_scene_keeps_the_ui_and_the_capacity() {
         let mut held = RenderSnapshot::default();
-        held.draws.extend((0..10).map(|i| DrawItem {
-            mesh: Handle::from_raw(i, 0),
-            model: Mat4::IDENTITY,
-        }));
+        held.draws
+            .extend((0..10).map(|i| DrawItem::new(Handle::from_raw(i, 0), Mat4::IDENTITY)));
         held.clear_color = 7;
         let mut frame = RenderSnapshot::default();
         frame.draws.reserve(100);

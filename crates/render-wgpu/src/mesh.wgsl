@@ -5,6 +5,8 @@ struct Draw {
     model: mat4x4<f32>,
     // Rotates normals to world (upper 3x3 used).
     normal: mat4x4<f32>,
+    // x: light added to the scene's; y: fog scale (`DrawItem`).
+    extra: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> draw: Draw;
@@ -20,6 +22,7 @@ struct VertexOut {
     @location(0) world: vec3<f32>,
     @location(1) @interpolate(flat) normal: vec3<f32>,
     @location(2) @interpolate(flat) ramp: u32,
+    @location(3) @interpolate(flat) extra: vec2<f32>,
 };
 
 @vertex
@@ -30,10 +33,11 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.world = world.xyz;
     out.normal = normalize((draw.normal * vec4<f32>(v.normal.xyz, 0.0)).xyz);
     out.ramp = v.ramp.x;
+    out.extra = draw.extra.xy;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) u32 {
-    return shade(in.ramp, in.normal, in.world, in.clip);
+    return shade(in.ramp, in.normal, in.world, in.clip, in.extra);
 }

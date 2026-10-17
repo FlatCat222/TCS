@@ -24,7 +24,7 @@ pub mod upscale;
 pub mod vhs;
 pub mod water;
 
-pub use extract::{Hidden, MeshInstance, extract_meshes};
+pub use extract::{DrawLight, Hidden, MeshInstance, extract_meshes};
 pub use look::{Look, LookConfig, LookError, RampId};
 pub use renderer::{RenderError, Renderer};
 pub use sky::{Sky, Stars};

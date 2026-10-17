@@ -667,6 +667,23 @@ mod tests {
             let path = Path::new(&out).join(format!("{name}.bmp"));
             write_bmp(&path, renderer.frame().0, &look, 2);
             eprintln!("wrote {}", path.display());
+            // And with the ship's lights off: starlight alone (D-095).
+            if matches!(name, "bridge" | "hold" | "deck" | "hull") {
+                scene.set_lights(false);
+                snapshot.clear();
+                scene.extract(
+                    1.0,
+                    sim.elapsed_seconds(),
+                    sim.sea(),
+                    Some(camera),
+                    &mut snapshot,
+                );
+                scene.set_lights(true);
+                renderer.render(&snapshot, scene.meshes()).unwrap();
+                let path = Path::new(&out).join(format!("{name}_dark.bmp"));
+                write_bmp(&path, renderer.frame().0, &look, 2);
+                eprintln!("wrote {}", path.display());
+            }
         }
         // The camera feed (D-086): booting, then each camera (the deck one
         // on a PlayStation pad, the rest on a keyboard and mouse), with the

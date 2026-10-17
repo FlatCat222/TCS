@@ -3,8 +3,9 @@
 //! is drawn but is not game state: the ship's visual parts (a ship root with
 //! one child per layout solid and ladder, copying the sim ship's pose each
 //! tick), the player's body box (seen from the overview), and the overview
-//! camera. It fills the snapshot: camera, moonlight, fog, sea, sky, and
-//! meshes.
+//! camera. It fills the snapshot: camera, starlight, fog, sea, sky, and
+//! meshes, the ship's lit by its own lights while they are on (there is no
+//! moon, D-095).
 
 use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
@@ -36,9 +37,14 @@ pub struct LookTestConfig {
     pub view_distance: f32,
     pub fog_color: String,
     pub sky_color: String,
+    /// Starlight (there is no moon): a dim ambient and a faint light from
+    /// high above, so shapes read and nothing more.
     pub ambient: f32,
-    pub moon_direction: (f32, f32, f32),
-    pub moon_intensity: f32,
+    pub starlight_direction: (f32, f32, f32),
+    pub starlight_intensity: f32,
+    /// Light the ship's own lights add to everything drawn on the ship
+    /// while they are on (not the sea or sky).
+    pub ship_light: f32,
     /// The sky ramp spans this many degrees above the horizon.
     pub sky_gradient_degrees: f32,
     pub star_count: u32,
@@ -57,9 +63,10 @@ impl Default for LookTestConfig {
             view_distance: 3000.0,
             fog_color: "141a26".into(),
             sky_color: "0b0c10".into(),
-            ambient: 0.15,
-            moon_direction: (0.4, -1.0, 0.6),
-            moon_intensity: 0.6,
+            ambient: 0.06,
+            starlight_direction: (0.2, -1.0, 0.3),
+            starlight_intensity: 0.12,
+            ship_light: 0.45,
             sky_gradient_degrees: 35.0,
             star_count: 450,
             star_seed: 2026,
@@ -97,6 +104,8 @@ pub struct LookTest {
     star_ramp: u8,
     fog_color: u8,
     sky_color: u8,
+    /// The ship's lights are on (copied from the sim each tick).
+    lights_on: bool,
 }
 
 impl LookTest {
@@ -167,6 +176,7 @@ impl LookTest {
             star_ramp: ramp("stars"),
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
+            lights_on: true,
             config,
             world,
             propagation,
@@ -223,6 +233,21 @@ impl LookTest {
         }
     }
 
+    /// Follows the sim's ship lights (GDD 6.4).
+    pub fn set_lights(&mut self, on: bool) {
+        self.lights_on = on;
+    }
+
+    /// The light the ship's lights add right now: `ship_light` while they
+    /// are on, nothing while they are off.
+    pub fn ship_light(&self) -> f32 {
+        if self.lights_on {
+            self.config.ship_light
+        } else {
+            0.0
+        }
+    }
+
     /// The scene's entities.
     pub fn world(&self) -> &World {
         &self.world
@@ -264,8 +289,8 @@ impl LookTest {
         snapshot.lighting = Lighting {
             ambient: c.ambient,
             directional: Some(DirectionalLight {
-                direction: Vec3::from(c.moon_direction).normalize_or(Vec3::NEG_Y),
-                intensity: c.moon_intensity,
+                direction: Vec3::from(c.starlight_direction).normalize_or(Vec3::NEG_Y),
+                intensity: c.starlight_intensity,
             }),
         };
         snapshot.fog = Fog {
@@ -296,7 +321,7 @@ impl LookTest {
             }),
         });
 
-        extract_meshes(&self.world, alpha, eye, snapshot);
+        extract_meshes(&self.world, alpha, eye, self.ship_light(), snapshot);
     }
 
     /// The hull's dry box in the world, following the visual ship.

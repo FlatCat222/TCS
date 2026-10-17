@@ -161,7 +161,7 @@ impl SoftRenderer {
                     snorm(first.normal[2]),
                 );
                 let normal = (to_world_normal * n).normalize_or_zero();
-                let light = light_level(normal, &snapshot.lighting);
+                let light = light_level(normal, &snapshot.lighting) + draw.light;
                 setup_triangle(
                     [
                         self.clip_scratch[a],
@@ -172,6 +172,7 @@ impl SoftRenderer {
                     true,
                     first.ramp,
                     light,
+                    draw.fog,
                     false,
                     &mut self.tris,
                 );
@@ -253,7 +254,7 @@ fn draw_band(band: &mut Band, input: &FrameInput<'_>) {
                     return; // inside the hull: no sea here
                 }
             }
-            let fog = fog_factor(view.length(), &input.fog);
+            let fog = fog_factor(view.length(), &input.fog) * tri.fog;
             band.color[i] = shade::shade(look, tri.ramp, tri.light, fog, input.fog.color, x, y);
             band.depth[i] = depth;
         });

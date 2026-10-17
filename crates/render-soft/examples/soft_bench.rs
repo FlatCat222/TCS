@@ -124,10 +124,10 @@ fn main() {
             vhs: None,
         };
         snapshot.draws.clear();
-        snapshot.draws.push(DrawItem {
-            mesh: ship_mesh,
-            model: Mat4::from_rotation_translation(ship, (DVec3::ZERO - eye).as_vec3()),
-        });
+        snapshot.draws.push(DrawItem::new(
+            ship_mesh,
+            Mat4::from_rotation_translation(ship, (DVec3::ZERO - eye).as_vec3()),
+        ));
         if std::env::var_os("NO_SKY").is_some() {
             snapshot.sky = None;
         }

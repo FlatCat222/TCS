@@ -7,7 +7,7 @@ use bevy_reflect::Reflect;
 use engine_assets::Mesh;
 use engine_core::Handle;
 use engine_core::math::DVec3;
-use engine_ecs::{Without, World};
+use engine_ecs::{Entity, Without, World};
 use engine_scene::{GlobalTransform, PreviousGlobalTransform};
 
 use crate::snapshot::{DrawItem, RenderSnapshot};
@@ -18,6 +18,15 @@ pub struct MeshInstance {
     pub mesh: Handle<Mesh>,
 }
 
+/// Gives an entity's draw its own added light and fog ([`DrawItem::light`],
+/// [`DrawItem::fog`]) instead of the ones [`extract_meshes`] gives the rest:
+/// for example something glowing that the ship's lights don't touch.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct DrawLight {
+    pub light: f32,
+    pub fog: f32,
+}
+
 /// Marks an entity whose mesh is not drawn right now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Reflect)]
 pub struct Hidden;
@@ -25,29 +34,46 @@ pub struct Hidden;
 /// Adds a draw item for every visible [`MeshInstance`]: at its world
 /// transform `alpha` of the way from the previous tick (entities without a
 /// `PreviousGlobalTransform` draw where they are), placed relative to `eye`
-/// (D-004). Does not allocate beyond the snapshot's reused list.
-pub fn extract_meshes(world: &World, alpha: f32, eye: DVec3, snapshot: &mut RenderSnapshot) {
+/// (D-004), with `light` added to its lighting and the usual fog, unless it
+/// has a [`DrawLight`] of its own. Does not allocate beyond the snapshot's
+/// reused list.
+pub fn extract_meshes(
+    world: &World,
+    alpha: f32,
+    eye: DVec3,
+    light: f32,
+    snapshot: &mut RenderSnapshot,
+) {
+    let lit = |e: Entity, mesh, model| {
+        let own = world.get::<DrawLight>(e).map(|d| *d);
+        DrawItem {
+            mesh,
+            model,
+            light: own.map_or(light, |d| d.light),
+            fog: own.map_or(1.0, |d| d.fog),
+        }
+    };
     let mut moving = world.query_filtered::<
         (&MeshInstance, &GlobalTransform, &PreviousGlobalTransform),
         (Without<Hidden>,),
     >();
-    for (_, (instance, current, previous)) in moving.iter() {
-        snapshot.draws.push(DrawItem {
-            mesh: instance.mesh,
-            model: current
+    for (e, (instance, current, previous)) in moving.iter() {
+        snapshot.draws.push(lit(
+            e,
+            instance.mesh,
+            current
                 .interpolate_from(&previous.0, alpha)
                 .relative_matrix(eye),
-        });
+        ));
     }
     let mut still = world.query_filtered::<
         (&MeshInstance, &GlobalTransform),
         (Without<Hidden>, Without<PreviousGlobalTransform>),
     >();
-    for (_, (instance, current)) in still.iter() {
-        snapshot.draws.push(DrawItem {
-            mesh: instance.mesh,
-            model: current.relative_matrix(eye),
-        });
+    for (e, (instance, current)) in still.iter() {
+        snapshot
+            .draws
+            .push(lit(e, instance.mesh, current.relative_matrix(eye)));
     }
 }
 
@@ -89,8 +115,14 @@ mod tests {
 
         let mut snapshot = RenderSnapshot::default();
         let eye = DVec3::new(0.0, 1.0, 0.0);
-        extract_meshes(&world, 0.5, eye, &mut snapshot);
+        extract_meshes(&world, 0.5, eye, 0.0, &mut snapshot);
         assert_eq!(snapshot.draws.len(), 2, "the hidden one is skipped");
+        assert!(
+            snapshot
+                .draws
+                .iter()
+                .all(|d| d.light == 0.0 && d.fog == 1.0)
+        );
 
         let origin = |i: usize| snapshot.draws[i].model * Vec4::W;
         assert!(
@@ -103,5 +135,31 @@ mod tests {
                 .truncate()
                 .abs_diff_eq(Vec3::new(0.0, -1.0, -5.0), 1e-5)
         );
+    }
+
+    #[test]
+    fn meshes_take_the_given_light_unless_they_have_their_own() {
+        let mut world = World::new();
+        let mesh = Handle::from_raw(0, 0);
+        let lit = world.spawn();
+        insert_transform(&mut world, lit, Transform::IDENTITY);
+        world.insert(lit, MeshInstance { mesh });
+        let glow = world.spawn();
+        insert_transform(&mut world, glow, Transform::IDENTITY);
+        world.insert(glow, MeshInstance { mesh });
+        world.insert(
+            glow,
+            DrawLight {
+                light: 0.0,
+                fog: 0.2,
+            },
+        );
+        TransformPropagation::new().run(&world);
+
+        let mut snapshot = RenderSnapshot::default();
+        extract_meshes(&world, 1.0, DVec3::ZERO, 0.4, &mut snapshot);
+        let mut got: Vec<(f32, f32)> = snapshot.draws.iter().map(|d| (d.light, d.fog)).collect();
+        got.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(got, [(0.0, 0.2), (0.4, 1.0)]);
     }
 }

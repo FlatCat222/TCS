@@ -22,6 +22,8 @@ pub(crate) struct ScreenTri {
     pub v: [Vec4; 3],
     pub ramp: u8,
     pub light: f32,
+    /// Scales the fog factor (1 as usual, 0 none; `DrawItem::fog`).
+    pub fog: f32,
     pub water: bool,
     /// Rows the triangle can touch, for skipping bands quickly.
     pub y_min: u32,
@@ -38,6 +40,7 @@ pub(crate) fn setup_triangle(
     cull_back: bool,
     ramp: u8,
     light: f32,
+    fog: f32,
     water: bool,
     out: &mut Vec<ScreenTri>,
 ) {
@@ -89,6 +92,7 @@ pub(crate) fn setup_triangle(
             v,
             ramp,
             light,
+            fog,
             water,
             y_min,
             y_max: y_max as u32,
@@ -273,7 +277,7 @@ mod tests {
 
     fn tris(clip: [ClipVert; 3], cull: bool) -> Vec<ScreenTri> {
         let mut out = Vec::new();
-        setup_triangle(clip, (8, 8), cull, 0, 1.0, false, &mut out);
+        setup_triangle(clip, (8, 8), cull, 0, 1.0, 1.0, false, &mut out);
         out
     }
 

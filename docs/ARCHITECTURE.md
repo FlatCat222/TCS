@@ -147,7 +147,7 @@ The render boundary. Plain data, no GPU types.
 - `upscale`: integer viewport and the 640x360 cap (D-035).
 - `font`: the built-in 5x7 uppercase pixel font (hand-made; ™ and the pad shapes □ ○ △ too), `text_width` (D-077).
 - `ui`: `UiLayer` (in the snapshot: text with an optional shadow, filled boxes, each placed by an `Anchor` so layouts fit any internal resolution) and `draw`, the one UI rasterizer both renderers use; palette index 255 (`TRANSPARENT`) is reserved (D-077).
-- `extract`: `MeshInstance`, `Hidden`, and `extract_meshes`: draw items for a world's meshes, interpolated (D-066).
+- `extract`: `MeshInstance`, `Hidden`, `DrawLight`, and `extract_meshes`: draw items for a world's meshes, interpolated (D-066), each with light added to the scene's (`DrawItem::light`, the light passed in or the entity's own `DrawLight`) and a fog scale (`DrawItem::fog`, 1 as usual, 0 glows through fog; D-095). Both renderers apply them the same way: the light after `look::light_level`'s clamp, the scale on the unbanded fog factor (on the GPU, a third vec4 in each draw's uniform).
 - `renderer`: the `Renderer` trait: named paths with live `set_path`, `set_look`, `set_internal_resolution`, `set_output_size`, `render`.
 - Preview the look without a GPU: `cargo run -p engine-render-api --example look_preview -- out.bmp`.
 
@@ -233,7 +233,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers, the creatures' nav graph, including the cabin for the electrical panel, D-088) |
 | `config/player.ron` | The player: speeds, acceleration, ladders, capsule size, step height, tilt drift, stumbles, spawn marker; health (D-079): hits before blacking out, heal time, blackout time |
 | `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt, comfort, head bob |
-| `config/look_test.ron` | The presentation scene: overview camera, moonlight, sky gradient, stars (the name is historical) |
+| `config/look_test.ron` | The presentation scene: overview camera, starlight (no moon, D-095), `ship_light` (added to every mesh draw while the ship's lights are on), sky gradient, stars (the name is historical) |
 | `config/audio.ron` | The ship's sounds: wave files, intervals, and volumes per sea state; creak thresholds; footstep volumes and ladder rung spacing; the voyage, skeleton, and weapon cues; the camera sounds (D-089) |
 | `config/voyage.ron` | The voyage (D-076): length, clock, phases, progress floor, reach for interacting; the COMPASS™, boiler, and cargo (positions, rates, job times, the COMPASS™'s hold after calibrating, each crate's wear spread, D-081) |
 | `config/instruments.ron` | The bridge clock and boiler gauge as drawn: positions, sizes, dial ramp, needle gain |
