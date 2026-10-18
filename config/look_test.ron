@@ -13,15 +13,16 @@
     view_distance: 3000.0,
     fog_color: "141a26",
     sky_color: "0b0c10",
-    // There is no moon (GDD 1.0, D-095). Starlight: a dim ambient and a
-    // faint light from high above, so shapes and the horizon read and
-    // nothing more.
-    ambient: 0.06,
+    // There is no moon (GDD 1.0, D-095). Starlight: no ambient and a very
+    // faint light from high above (D-101). With the lights out the ship is
+    // near black: a sparse dither on what faces the sky and black elsewhere,
+    // so it reads only as a shape against the sky and the fogged horizon.
+    ambient: 0.0,
     starlight_direction: (0.2, -1.0, 0.3),
-    starlight_intensity: 0.12,
+    starlight_intensity: 0.05,
     // Light the ship's own lights add to everything on the ship while they
     // are on (not the sea or sky; 0 to 1, like the light levels above).
-    ship_light: 0.45,
+    ship_light: 0.55,
     // The colors of starlight and of the ship's lights: tints in look.ron.
     starlight_tint: "starlight",
     ship_light_tint: "lamplight",

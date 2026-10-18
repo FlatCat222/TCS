@@ -800,3 +800,20 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - The forward test now checks for many colors, mostly outside the palette, instead of "more than the palette".
 - fmt, clippy, the workspace tests, and dependency rules pass.
 **Budgets:** the software renderer takes 5.09 ms average on 2 threads (7.85 ms worst) of 10, unchanged. Ramp rows go from 12 to 48 (one byte each per color), and each draw's uniform gains one float.
+
+### D-101: A darker night (2026-10-17)
+**Wayne, after playing D-100:** with the lights off it was still easy to see, and the game was fully playable. Lights out should leave the player going off almost nothing.
+**Why it was bright:** starlight was an ambient of 0.06 plus 0.12 from above, so every surface got 0.06 to 0.18 of light. A ramp has 6 steps, so that light put the whole ship on the darkest colored step (20% of the base color), dithered only lightly toward black. Every face was a readable dark grey, and the hold got the same starlight as the open deck, since nothing blocks light until the lighting pass.
+**Changed** (`config/look_test.ron`, config only):
+- **Ambient 0.06 to 0:** faces turned away from the sky are now black.
+- **Starlight 0.12 to 0.05:** faces toward the sky are a sparse dither of that darkest step, about 1 pixel in 4.
+- **`ship_light` 0.45 to 0.55:** makes up for the starlight lost under the ship's lights, so with the lights on the ship looks about as before.
+**Looked at** (`render_views`, before and after):
+- **Lights out:** the deck reads as a black shape against the sky and the fogged horizon, with a faint scatter of dots on the planking. In the hold the crates and the ladder are faint dotted outlines, and a skeleton is a few dots. On the hull, a climbing skeleton is a silhouette only where it stands against the sky.
+- **Lights on:** about as before.
+- **The sea near the ship** is now as black as the hull. Only the sky and the fogged sea toward the horizon are brighter than the ship, which is what was asked for (D-099).
+**Tradeoffs to judge by playing:**
+- GDD 18.2 asks that moving figures stay visible in the darkest bands. In the hold they barely are now, so with the lights out the player relies more on sound (the rattle, the knocks). That is the cost Wayne asked for.
+- The hold is still lit by starlight like the open deck. Below decks should really be darker than the deck. That waits for the lighting pass (5), which bakes starlight with occlusion.
+**Checked:** the `tcs-game` tests pass. The CPU/GPU parity and golden tests use their own scenes and are unaffected.
+**Played** (Wayne): good for now; tune later if needed.
