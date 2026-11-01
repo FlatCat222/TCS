@@ -83,10 +83,19 @@
         break_chance: 0.04,
         tighten_seconds: 2.0,
     ),
-    // The ship's lights (GDD 6.4, D-093): one switch for all of them for now,
-    // on the bridge's starboard wall by the door. Press interact (not hold)
-    // to flip it, even with a weapon out.
+    // The ship's light switches (GDD 6.4, D-093, D-105): press interact (not
+    // hold) to flip one, even with a weapon out. Each works the lamps that
+    // name it in ship.ron. position: the point players reach for; facing:
+    // out of the wall it is on (the way its lever points);
+    // seen_from_outside: its lights show from outside the ship, so Jerry
+    // sees a lit ship from far off (the lights below deck don't).
     lights: (
-        switch_position: (2.75, 6.3, 12.8),
+        switches: [
+            // On the bridge's starboard wall by the door: the deck lanterns
+            // and the cabin.
+            (name: "bridge", position: (2.75, 6.3, 12.8), facing: (-1.0, 0.0, 0.0), seen_from_outside: true),
+            // On the port hull wall by the aft hatch ladder: the lights below.
+            (name: "below deck", position: (-4.55, -0.5, 4.8), facing: (1.0, 0.0, 0.0), seen_from_outside: false),
+        ],
     ),
 )

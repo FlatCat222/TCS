@@ -952,7 +952,7 @@ fn the_bridge_switch_puts_the_lights_out_and_on() {
     sim.push_command(Command::SetSeaState("Calm".into()));
     let feet = (2.0, 5.0, 13.4);
     stand(&mut sim, feet);
-    let switch = Vec3::from(voyage_config().lights.switch_position);
+    let switch = Vec3::from(voyage_config().lights.switches[0].position);
     let eye = Vec3::new(feet.0 as f32, feet.1 as f32 + 1.6, feet.2 as f32);
     let to = switch - eye;
     let yaw = (-to.x).atan2(-to.z);
@@ -961,16 +961,20 @@ fn the_bridge_switch_puts_the_lights_out_and_on() {
         act(&mut sim, yaw, pitch, false, false);
     }
     let work = sim.player_work(0).expect("facing the switch");
-    assert_eq!(work.job, tcs_sim::interact::Job::LightsOff);
+    assert_eq!(work.job, tcs_sim::interact::Job::LightsOff { switch: 0 });
     assert!(work.hands_free);
     // Held for a second: one flip.
     for _ in 0..60 {
         act(&mut sim, yaw, pitch, false, true);
     }
-    assert!(!sim.lights_on(), "out");
+    assert!(!sim.ship_lights().is_on(0), "out");
+    assert!(
+        sim.ship_lights().is_on(1),
+        "the lights below deck are still on"
+    );
     assert_eq!(
         sim.player_work(0).unwrap().job,
-        tcs_sim::interact::Job::LightsOn
+        tcs_sim::interact::Job::LightsOn { switch: 0 }
     );
     act(&mut sim, yaw, pitch, false, false);
     // With the flintlock out, a press still works.
@@ -980,7 +984,33 @@ fn the_bridge_switch_puts_the_lights_out_and_on() {
     }
     assert!(!sim.arms(0).unwrap().hands_free());
     act(&mut sim, yaw, pitch, false, true);
-    assert!(sim.lights_on(), "on again");
+    assert!(sim.ship_lights().is_on(0), "on again");
+}
+
+/// The switch below deck (D-105), by the aft hatch ladder: a press puts out
+/// only the lights below deck.
+#[test]
+fn the_switch_below_deck_works_only_its_lights() {
+    let mut sim = sim(16);
+    sim.push_command(Command::SetSeaState("Calm".into()));
+    let feet = (-3.6, -1.8, 4.8);
+    stand(&mut sim, feet);
+    let switch = Vec3::from(voyage_config().lights.switches[1].position);
+    let eye = Vec3::new(feet.0 as f32, feet.1 as f32 + 1.6, feet.2 as f32);
+    let to = switch - eye;
+    let yaw = (-to.x).atan2(-to.z);
+    let pitch = (to.y / to.length()).asin();
+    for _ in 0..30 {
+        act(&mut sim, yaw, pitch, false, false);
+    }
+    let work = sim.player_work(0).expect("facing the switch below deck");
+    assert_eq!(work.job, tcs_sim::interact::Job::LightsOff { switch: 1 });
+    act(&mut sim, yaw, pitch, false, true);
+    act(&mut sim, yaw, pitch, false, false);
+    let lights = sim.ship_lights();
+    assert!(lights.is_on(0) && !lights.is_on(1));
+    assert!(sim.lights_on(), "the bridge's lights are still on");
+    assert_eq!(sim.voyage_status().switches_on, 0b01);
 }
 
 fn jerry_phase(sim: &Sim) -> JerryPhase {

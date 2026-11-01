@@ -653,7 +653,7 @@ impl ShipAudio {
             // The first hiss comes as soon as a problem starts.
             self.warning_in = 0.0;
         }
-        if v.lights_on != before.lights_on {
+        if v.switches_on != before.switches_on {
             self.cue(
                 self.cues.light_switch,
                 &c.light_switch,
@@ -746,7 +746,7 @@ impl ShipAudio {
                 (self.cues.working_calibrate, c.working_calibrate.clone())
             }
             // A switch is pressed, never held.
-            Job::LightsOff | Job::LightsOn => return,
+            Job::LightsOff { .. } | Job::LightsOn { .. } => return,
         };
         self.cue(sound, &cue, cue.volume);
     }
@@ -1151,11 +1151,14 @@ mod tests {
         assert_eq!(played(breath), 1);
         assert_eq!(played(roar), 0, "no roar leaving");
 
-        // The lights go out: a click.
-        now.voyage.lights_on = true;
+        // The lights go out: a click. And for the switch below deck alone.
+        now.voyage.switches_on = 0b11;
         a.tick(&now, 1.0 / 60.0);
         count(&mut a);
-        now.voyage.lights_on = false;
+        now.voyage.switches_on = 0b01;
+        a.tick(&now, 1.0 / 60.0);
+        assert_eq!(volumes(&mut a, click).len(), 1);
+        now.voyage.switches_on = 0b00;
         a.tick(&now, 1.0 / 60.0);
         assert_eq!(volumes(&mut a, click).len(), 1);
     }

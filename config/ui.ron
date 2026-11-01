@@ -9,9 +9,10 @@
     take_shot: "TAKE SHOT",
     start_cameras: "START THE CAMERAS",
     repair_electrics: "REPAIR THE ELECTRICS",
-    // The light switch on the bridge is pressed, not held: "PRESS E TO ...".
-    lights_off: "PUT OUT THE LIGHTS",
-    lights_on: "TURN ON THE LIGHTS",
+    // The light switches are pressed, not held: "PRESS E TO ...". One each,
+    // in the order of voyage.ron's switches (the bridge, then below deck).
+    lights_off: ["PUT OUT THE LIGHTS", "PUT OUT THE LIGHTS BELOW"],
+    lights_on: ["TURN ON THE LIGHTS", "TURN ON THE LIGHTS BELOW"],
     // Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     free_hands: "FREE YOUR HANDS",
     text_color: "e8e0cc",

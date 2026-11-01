@@ -88,8 +88,9 @@ pub struct Instruments {
     lamp_on: Handle<Mesh>,
     lamp_lit: bool,
     gauge_needle: Entity,
-    /// The light switch's lever: up while the lights are on (D-096).
-    switch_lever: Entity,
+    /// Each light switch's lever, in `voyage.ron`'s order: up while its
+    /// lights are on (D-096, D-105).
+    switch_levers: Vec<Entity>,
     /// Per crate (config order): the crate and its two straps.
     crates: Vec<(Entity, [Entity; 2])>,
     whole_crate: Handle<Mesh>,
@@ -254,23 +255,34 @@ impl Instruments {
             );
         }
 
-        // The light switch on the bridge wall: an iron plate and a lever that
-        // points out of the wall, up while the lights are on (D-096).
-        let switch_lever = {
-            let (x, y, z) = voyage.lights.switch_position;
-            let plate = scene.add_mesh(cuboid(Vec3::new(0.04, 0.26, 0.16), ramp("iron")));
-            scene.add_part("light switch", ship, at((x + 0.03, y, z)), Some(plate));
-            let lever = {
-                let mut b = MeshBuilder::new();
-                b.add_box(
-                    Vec3::new(-0.07, 0.0, 0.0),
-                    Vec3::new(0.14, 0.04, 0.04),
-                    ramp("canvas"),
-                );
-                scene.add_mesh(b.build().expect("one box"))
-            };
-            scene.add_part("light switch lever", ship, at((x, y, z)), Some(lever))
+        // The light switches on their walls: an iron plate and a lever that
+        // points out of the wall, up while its lights are on (D-096, D-105).
+        // Each hangs from a pivot turned so its -X points out of the wall.
+        let plate = scene.add_mesh(cuboid(Vec3::new(0.04, 0.26, 0.16), ramp("iron")));
+        let lever = {
+            let mut b = MeshBuilder::new();
+            b.add_box(
+                Vec3::new(-0.07, 0.0, 0.0),
+                Vec3::new(0.14, 0.04, 0.04),
+                ramp("canvas"),
+            );
+            scene.add_mesh(b.build().expect("one box"))
         };
+        let switch_levers = voyage
+            .lights
+            .switches
+            .iter()
+            .map(|s| {
+                let out = Vec3::from(s.facing);
+                let yaw = out.z.atan2(-out.x);
+                let mut pivot = at(s.position);
+                pivot.rotation = Quat::from_rotation_y(yaw);
+                let name = format!("{} light switch", s.name);
+                let pivot = scene.add_part(&name, ship, pivot, None);
+                scene.add_part(&name, pivot, at((0.03, 0.0, 0.0)), Some(plate));
+                scene.add_part(&name, pivot, Transform::IDENTITY, Some(lever))
+            })
+            .collect();
 
         // The crates and their straps.
         let size = Vec3::from(voyage.cargo.crate_size);
@@ -322,7 +334,7 @@ impl Instruments {
             lamp_on,
             lamp_lit: false,
             gauge_needle,
-            switch_lever,
+            switch_levers,
             crates,
             whole_crate,
             broken_crate,
@@ -366,17 +378,16 @@ impl Instruments {
             let mesh = if lit { self.lamp_on } else { self.lamp_off };
             world.insert(self.compass_lamp, MeshInstance { mesh });
         }
-        // The switch's lever: tilted up with the lights on, down with them off.
-        let tilt = if sim.lights_on() {
-            -SWITCH_TILT
-        } else {
-            SWITCH_TILT
-        };
-        turn(
-            world,
-            self.switch_lever,
-            Quat::from_rotation_z(tilt.to_radians()),
-        );
+        // Each switch's lever: tilted up with its lights on, down with them off.
+        let lights = sim.ship_lights();
+        for (i, &lever) in self.switch_levers.iter().enumerate() {
+            let tilt = if lights.is_on(i) {
+                -SWITCH_TILT
+            } else {
+                SWITCH_TILT
+            };
+            turn(world, lever, Quat::from_rotation_z(tilt.to_radians()));
+        }
         let sweep = self.config.gauge_sweep_degrees.to_radians();
         let angle = gauge_angle(status.boiler_pressure.clamp(0.0, 1.0), sweep);
         turn(
@@ -1011,32 +1022,41 @@ mod tests {
             scene.set_lights(sim.lights_on());
             scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
         }
-        let switch = Vec3::from(sim.voyage_config().lights.switch_position);
-        let camera = view_camera(&sim, Vec3::new(1.6, 6.6, 13.8), switch);
-        snapshot.clear();
-        scene.extract(
-            1.0,
-            sim.elapsed_seconds(),
-            sim.sea(),
-            Some(camera),
-            &mut snapshot,
-        );
-        crate::prompt::Prompt::new(load("ui.ron"), &look).draw(
-            Some(tcs_sim::interact::PlayerWork {
-                job: tcs_sim::interact::Job::LightsOff,
-                target: engine_ecs::Entity::from_raw(1, 0),
-                holding: false,
-                fraction: 0.0,
-                hands_free: true,
-            }),
-            "E",
-            "F",
-            &mut snapshot,
-        );
-        renderer.render(&snapshot, scene.meshes()).unwrap();
-        let path = Path::new(&out).join("switch.bmp");
-        write_bmp(&path, renderer.frame().0, &look, 2);
-        eprintln!("wrote {}", path.display());
+        // Both switches with their prompts: on the bridge, and below deck by
+        // the aft hatch ladder (D-105).
+        let views = [
+            ("switch", 0u8, Vec3::new(1.6, 6.6, 13.8)),
+            ("switch_below", 1, Vec3::new(-3.2, -0.2, 5.8)),
+        ];
+        for (name, index, eye) in views {
+            let switch =
+                Vec3::from(sim.voyage_config().lights.switches[usize::from(index)].position);
+            let camera = view_camera(&sim, eye, switch);
+            snapshot.clear();
+            scene.extract(
+                1.0,
+                sim.elapsed_seconds(),
+                sim.sea(),
+                Some(camera),
+                &mut snapshot,
+            );
+            crate::prompt::Prompt::new(load("ui.ron"), &look).draw(
+                Some(tcs_sim::interact::PlayerWork {
+                    job: tcs_sim::interact::Job::LightsOff { switch: index },
+                    target: engine_ecs::Entity::from_raw(1, 0),
+                    holding: false,
+                    fraction: 0.0,
+                    hands_free: true,
+                }),
+                "E",
+                "F",
+                &mut snapshot,
+            );
+            renderer.render(&snapshot, scene.meshes()).unwrap();
+            let path = Path::new(&out).join(format!("{name}.bmp"));
+            write_bmp(&path, renderer.frame().0, &look, 2);
+            eprintln!("wrote {}", path.display());
+        }
         let _ = Assets::<engine_assets::Mesh>::new();
     }
 

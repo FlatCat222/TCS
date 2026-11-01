@@ -28,10 +28,12 @@ pub struct UiConfig {
     pub take_shot: String,
     pub start_cameras: String,
     pub repair_electrics: String,
-    /// The light switch, a press: "PRESS <button> TO <lights_off>" while
-    /// the lights are on, "... TO <lights_on>" while they are off.
-    pub lights_off: String,
-    pub lights_on: String,
+    /// The light switches, a press: "PRESS <button> TO <lights_off>" while
+    /// a switch's lights are on, "... TO <lights_on>" while they are off.
+    /// One per switch, in `voyage.ron`'s order (D-105); switches past the
+    /// end use the last.
+    pub lights_off: Vec<String>,
+    pub lights_on: Vec<String>,
     /// Facing a job with a weapon out: "PRESS F TO FREE YOUR HANDS".
     pub free_hands: String,
     /// Colors as palette hex: text, its shadow, and the bar's back and fill.
@@ -113,8 +115,14 @@ impl Default for UiConfig {
             take_shot: "TAKE SHOT".into(),
             start_cameras: "START THE CAMERAS".into(),
             repair_electrics: "REPAIR THE ELECTRICS".into(),
-            lights_off: "PUT OUT THE LIGHTS".into(),
-            lights_on: "TURN ON THE LIGHTS".into(),
+            lights_off: vec![
+                "PUT OUT THE LIGHTS".into(),
+                "PUT OUT THE LIGHTS BELOW".into(),
+            ],
+            lights_on: vec![
+                "TURN ON THE LIGHTS".into(),
+                "TURN ON THE LIGHTS BELOW".into(),
+            ],
             free_hands: "FREE YOUR HANDS".into(),
             text_color: "e8e0cc".into(),
             shadow_color: "0b0c10".into(),
@@ -404,11 +412,11 @@ impl Prompt {
             Job::TakeShot => &c.take_shot,
             Job::StartCameras => &c.start_cameras,
             Job::RepairElectrics => &c.repair_electrics,
-            Job::LightsOff => &c.lights_off,
-            Job::LightsOn => &c.lights_on,
+            Job::LightsOff { switch } => per_switch(&c.lights_off, switch),
+            Job::LightsOn { switch } => per_switch(&c.lights_on, switch),
         };
         // A switch is pressed, not held: no bar.
-        let verb = if matches!(work.job, Job::LightsOff | Job::LightsOn) {
+        let verb = if matches!(work.job, Job::LightsOff { .. } | Job::LightsOn { .. }) {
             "PRESS"
         } else {
             "HOLD"
@@ -440,6 +448,15 @@ impl Prompt {
             }
         }
     }
+}
+
+/// A switch's words from a list with one per switch (the last for any past
+/// its end; nothing if the list is empty).
+fn per_switch(words: &[String], switch: u8) -> &str {
+    words
+        .get(usize::from(switch))
+        .or(words.last())
+        .map_or("", String::as_str)
 }
 
 #[cfg(test)]
@@ -487,9 +504,11 @@ mod tests {
             &config.take_shot,
             &config.start_cameras,
             &config.repair_electrics,
-            &config.lights_off,
-            &config.lights_on,
-        ] {
+        ]
+        .into_iter()
+        .chain(config.lights_off.iter())
+        .chain(config.lights_on.iter())
+        {
             assert!(
                 words.chars().all(engine_render_api::font::has_glyph),
                 "{words}"

@@ -100,6 +100,18 @@
         // through the lower deck. The hull's outer footprint, from below the
         // keel to above the bridge.
         dry_area: Some((min: (-5.0, -4.0, -18.4), max: (5.0, 10.0, 18.4))),
+        // The ship's lamps (D-105): where its light comes from, for baking
+        // the light. tint: a light color in look.ron; strength: the light
+        // right beside it (0 to 1); reach: meters until it is gone; switch:
+        // the switch that works it (voyage.ron, lights). More lanterns and
+        // the cabin's main light come later in the lighting pass.
+        lamps: [
+            // The bridge lantern, by the bridge door (the solid above).
+            (name: "bridge_lantern", position: (3.3, 6.8, 11.5), tint: "lamplight", strength: 0.6, reach: 8.0, switch: "bridge"),
+            // Below deck: under the main deck in the hold and the boiler room.
+            (name: "hold_lamp", position: (0.0, 1.4, -7.0), tint: "lamplight", strength: 0.5, reach: 7.0, switch: "below deck"),
+            (name: "boiler_room_lamp", position: (2.5, 1.4, 3.0), tint: "lamplight", strength: 0.5, reach: 7.0, switch: "below deck"),
+        ],
         markers: [
             (name: "bridge", position: (0.0, 5.0, 14.6)),
             (name: "boiler_room", position: (2.6, -1.8, 8.0)),

@@ -40,10 +40,15 @@ pub enum Job {
     StartCameras,
     /// The electrical panel: repair the electrics (D-088).
     RepairElectrics,
-    /// The bridge switch: put the ship's lights out, or light them again
-    /// (D-093). A press, not a hold, and allowed with a weapon out.
-    LightsOff,
-    LightsOn,
+    /// A light switch: put its lights out, or light them again (D-093;
+    /// which switch, D-105). A press, not a hold, and allowed with a weapon
+    /// out.
+    LightsOff {
+        switch: u8,
+    },
+    LightsOn {
+        switch: u8,
+    },
 }
 
 /// The job a player faces, for the client: what it is and, while they hold

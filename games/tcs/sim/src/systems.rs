@@ -213,40 +213,120 @@ impl Boiler {
     }
 }
 
-/// The ship's lights (GDD 6.4, D-093): on at dusk. There is no moon, so
-/// with them off the ship is nearly dark, and Jerry can only see it up
-/// close. One switch for all of them for now (sim state, on the ship).
-#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+/// The most light switches a ship can have (one bit each in [`ShipLights`]).
+pub const MAX_SWITCHES: usize = 32;
+
+/// The ship's lights (GDD 6.4, D-093): every switch on at dusk. There is no
+/// moon, so with them off the ship is nearly dark, and Jerry can only see it
+/// up close. Each switch works a group of lights (D-105); its bit is set
+/// while they are on (sim state, on the ship).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Reflect)]
 pub struct ShipLights {
-    pub on: bool,
+    pub on: u32,
 }
 
-impl Default for ShipLights {
-    fn default() -> Self {
-        Self { on: true }
+impl ShipLights {
+    /// All of `count` switches on (dusk, and sailing again).
+    pub fn all_on(count: usize) -> Self {
+        let on = if count >= MAX_SWITCHES {
+            u32::MAX
+        } else {
+            (1u32 << count) - 1
+        };
+        Self { on }
+    }
+
+    pub fn is_on(&self, switch: usize) -> bool {
+        switch < MAX_SWITCHES && self.on & (1 << switch) != 0
+    }
+
+    pub fn set(&mut self, switch: usize, on: bool) {
+        if switch < MAX_SWITCHES {
+            if on {
+                self.on |= 1 << switch;
+            } else {
+                self.on &= !(1 << switch);
+            }
+        }
+    }
+
+    /// Any light on the ship is on.
+    pub fn any(&self) -> bool {
+        self.on != 0
     }
 }
 
-/// Where the lights are switched (`voyage.ron`, `lights`).
+/// The ship's light switches (`voyage.ron`, `lights`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LightsConfig {
-    /// The switch on the bridge wall, ship space (x, y, z): the point
-    /// players reach for. Pressing interact (not holding) flips it.
-    pub switch_position: (f32, f32, f32),
+    pub switches: Vec<SwitchConfig>,
+}
+
+/// One light switch (D-105). Pressing interact (not holding) flips it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwitchConfig {
+    /// What lights name it by (`ship.ron`, `lamps`).
+    pub name: String,
+    /// Where it is, ship space (x, y, z): the point players reach for.
+    pub position: (f32, f32, f32),
+    /// Out of the wall it is on, ship space (the way its lever points).
+    pub facing: (f32, f32, f32),
+    /// Its lights show from outside the ship: Jerry sees the ship from far
+    /// off while they are on. Lights below deck don't (GDD 6.4).
+    pub seen_from_outside: bool,
 }
 
 impl Default for LightsConfig {
     fn default() -> Self {
         Self {
-            switch_position: (2.75, 6.3, 12.8),
+            switches: vec![
+                SwitchConfig {
+                    name: "bridge".into(),
+                    position: (2.75, 6.3, 12.8),
+                    facing: (-1.0, 0.0, 0.0),
+                    seen_from_outside: true,
+                },
+                SwitchConfig {
+                    name: "below deck".into(),
+                    position: (-4.55, -0.5, 4.8),
+                    facing: (1.0, 0.0, 0.0),
+                    seen_from_outside: false,
+                },
+            ],
         }
     }
 }
 
-/// The switch for the ship's lights (on its own entity, on the bridge).
+impl LightsConfig {
+    /// The switch named `name`, by index.
+    pub fn switch_index(&self, name: &str) -> Option<usize> {
+        self.switches.iter().position(|s| s.name == name)
+    }
+
+    /// Which lights are on that show from outside, and which that don't.
+    pub fn seen(&self, lights: &ShipLights) -> (bool, bool) {
+        let (mut outside, mut inside) = (false, false);
+        for (i, s) in self.switches.iter().enumerate() {
+            if lights.is_on(i) {
+                if s.seen_from_outside {
+                    outside = true;
+                } else {
+                    inside = true;
+                }
+            }
+        }
+        (outside, inside)
+    }
+}
+
+/// A switch for some of the ship's lights (on its own entity): which one,
+/// by index into `LightsConfig::switches`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Reflect)]
-pub struct LightSwitch;
+pub struct LightSwitch {
+    pub index: u8,
+}
 
 /// The cargo in the hold (GDD 6.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

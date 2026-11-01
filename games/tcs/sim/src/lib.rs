@@ -90,6 +90,10 @@ pub enum SimError {
     UnknownWanderPoint(String),
     #[error("electrical panel nav point {0:?} is not in the ship's nav graph")]
     UnknownPanelPoint(String),
+    #[error("lamp {lamp:?} names switch {switch:?}, which is not in voyage.ron")]
+    UnknownLampSwitch { lamp: String, switch: String },
+    #[error("{0} light switches; at most {max}", max = crate::systems::MAX_SWITCHES)]
+    TooManySwitches(usize),
 }
 
 /// A request for the sim, as plain data. Applied at the start of the next
@@ -121,9 +125,11 @@ pub enum Command {
     /// Developer tool: Jerry shows on the horizon now (if he isn't already
     /// about), on top of the night's schedule.
     SummonJerry,
-    /// The ship's lights on or off (GDD 6.4). For now this stands in for
-    /// the switch on the bridge (milestone 4a, step 3).
+    /// All of the ship's lights on or off (GDD 6.4; a test and developer
+    /// tool: players use the switches).
     SetLights(bool),
+    /// One light switch on or off, by index (`voyage.ron`, D-105).
+    SetSwitch { switch: u8, on: bool },
     /// After arrival, set off again from dusk: the next delivery if this
     /// one passed, the same delivery (same seed) if it failed (GDD 5.2,
     /// D-078). Ignored before arrival.
@@ -220,6 +226,22 @@ impl Sim {
             .index(&config.cameras.panel_nav_point)
             .map(|i| nav.position(i))
             .ok_or_else(|| SimError::UnknownPanelPoint(config.cameras.panel_nav_point.clone()))?;
+        let switches = &config.voyage.lights;
+        if switches.switches.len() > crate::systems::MAX_SWITCHES {
+            return Err(SimError::TooManySwitches(switches.switches.len()));
+        }
+        if let Some(lamp) = config
+            .ship
+            .layout
+            .lamps
+            .iter()
+            .find(|l| switches.switch_index(&l.switch).is_none())
+        {
+            return Err(SimError::UnknownLampSwitch {
+                lamp: lamp.name.clone(),
+                switch: lamp.switch.clone(),
+            });
+        }
         let mut rng = SimRng::new(config.seed);
         let spawn = config
             .ship
@@ -288,7 +310,13 @@ impl Sim {
         let locker_entity = part("ammunition locker".into(), locker.position);
         let station = part("camera station".into(), config.cameras.station);
         let panel = part("electrical panel".into(), config.cameras.panel);
-        let switch = part("light switch".into(), config.voyage.lights.switch_position);
+        let switches: Vec<Entity> = config
+            .voyage
+            .lights
+            .switches
+            .iter()
+            .map(|s| part(format!("{} light switch", s.name), s.position))
+            .collect();
         let crates: Vec<Entity> = cargo
             .crates
             .iter()
@@ -308,9 +336,14 @@ impl Sim {
         }
         world.insert(station, CameraSystem::default());
         world.insert(panel, ElectricalPanel);
-        world.insert(switch, LightSwitch);
+        for (i, e) in switches.into_iter().enumerate() {
+            world.insert(e, LightSwitch { index: i as u8 });
+        }
         // The lights are on at dusk.
-        world.insert(ship, ShipLights::default());
+        world.insert(
+            ship,
+            ShipLights::all_on(config.voyage.lights.switches.len()),
+        );
         // Jerry: not about until his visit (sea space is ship space for him;
         // he has no transform).
         let jerry = world.spawn();
@@ -447,11 +480,21 @@ impl Sim {
                     }
                 }
                 Command::SetLights(on) => {
+                    let all = ShipLights::all_on(self.voyage_config.lights.switches.len());
+                    let want = if on { all } else { ShipLights::default() };
                     if let Some(lights) = self.world.get_mut::<ShipLights>(self.ship)
-                        && lights.on != on
+                        && *lights != want
                     {
-                        lights.on = on;
-                        tracing::info!(on, "ship's lights switched");
+                        *lights = want;
+                        tracing::info!(on, "all the ship's lights switched");
+                    }
+                }
+                Command::SetSwitch { switch, on } => {
+                    if let Some(lights) = self.world.get_mut::<ShipLights>(self.ship)
+                        && lights.is_on(usize::from(switch)) != on
+                    {
+                        lights.set(usize::from(switch), on);
+                        tracing::info!(switch, on, "a light switch flipped");
                     }
                 }
                 Command::SpawnSkeleton => {
@@ -632,7 +675,7 @@ impl Sim {
                 });
             }
         }
-        // The light switch, always (a press, not a hold).
+        // The light switches, always (a press, not a hold).
         for (e, (_, t)) in world.query::<(&LightSwitch, &Transform)>().iter() {
             workables.push(Workable {
                 entity: e,
@@ -720,10 +763,12 @@ impl Sim {
                     cameras.repair();
                 }
                 tracing::info!("electrics repaired");
-            } else if self.world.get::<LightSwitch>(e).is_some() {
+            } else if let Some(index) = self.world.get::<LightSwitch>(e).map(|s| s.index) {
+                let i = usize::from(index);
                 for (_, lights) in self.world.query::<&mut ShipLights>().iter() {
-                    lights.on = !lights.on;
-                    tracing::info!(on = lights.on, "ship's lights switched");
+                    let on = !lights.is_on(i);
+                    lights.set(i, on);
+                    tracing::info!(switch = i, on, "a light switch flipped");
                 }
             }
         }
@@ -839,9 +884,14 @@ impl Sim {
         for &(eye, dir) in &self.shots {
             jerry.shot(config, eye, dir);
         }
-        let lights_on = world.get::<ShipLights>(self.ship).is_none_or(|l| l.on);
+        let lights = world
+            .get::<ShipLights>(self.ship)
+            .map(|l| *l)
+            .unwrap_or_default();
+        let (lights_on, inside_lights_on) = self.voyage_config.lights.seen(&lights);
         let sight = Sight {
             lights_on,
+            inside_lights_on,
             fog_end: self.sea.fog_end,
         };
         let event = jerry.step(config, sight, dt);
@@ -1422,7 +1472,7 @@ impl Sim {
         }
         // Lights on at dusk; Jerry not about (his visits counted on).
         for (_, lights) in world.query::<&mut ShipLights>().iter() {
-            *lights = ShipLights::default();
+            *lights = ShipLights::all_on(self.voyage_config.lights.switches.len());
         }
         for (_, jerry) in world.query::<&mut Jerry>().iter() {
             *jerry = Jerry {
@@ -1482,7 +1532,12 @@ impl Sim {
         if let Some((_, c)) = world.query::<&CameraSystem>().iter().next() {
             s.electrics_damaged = c.damaged;
         }
-        s.lights_on = world.get::<ShipLights>(self.ship).is_none_or(|l| l.on);
+        let lights = world
+            .get::<ShipLights>(self.ship)
+            .map(|l| *l)
+            .unwrap_or_default();
+        s.lights_on = lights.any();
+        s.switches_on = lights.on;
         if let Some((_, j)) = world.query::<&Jerry>().iter().next() {
             s.jerry = j.phase;
             s.jerry_breaths = j.breaths;
@@ -1511,7 +1566,15 @@ impl Sim {
 
     /// The ship's lights are on.
     pub fn lights_on(&self) -> bool {
-        self.world.get::<ShipLights>(self.ship).is_none_or(|l| l.on)
+        self.ship_lights().any()
+    }
+
+    /// Which of the ship's light switches are on.
+    pub fn ship_lights(&self) -> ShipLights {
+        self.world
+            .get::<ShipLights>(self.ship)
+            .map(|l| *l)
+            .unwrap_or_default()
     }
 
     /// The skeletons tunables in use.
@@ -1612,11 +1675,11 @@ impl Sim {
             Some((Job::StartCameras, self.cameras_config.start_seconds))
         } else if world.get::<ElectricalPanel>(entity).is_some() {
             Some((Job::RepairElectrics, self.cameras_config.repair_seconds))
-        } else if world.get::<LightSwitch>(entity).is_some() {
-            let job = if self.lights_on() {
-                Job::LightsOff
+        } else if let Some(index) = world.get::<LightSwitch>(entity).map(|s| s.index) {
+            let job = if self.ship_lights().is_on(usize::from(index)) {
+                Job::LightsOff { switch: index }
             } else {
-                Job::LightsOn
+                Job::LightsOn { switch: index }
             };
             Some((job, 0.0))
         } else {
@@ -1754,8 +1817,10 @@ pub struct VoyageStatus {
     pub skeletons_spawned: u32,
     /// The electrics are damaged: no cameras until repaired at the panel.
     pub electrics_damaged: bool,
-    /// The ship's lights are on.
+    /// Any of the ship's lights are on, and which switches are (a bit each,
+    /// `ShipLights`).
     pub lights_on: bool,
+    pub switches_on: u32,
     /// Where Jerry is in his visit, and how many times he has breathed fire
     /// on the ship (all deliveries).
     pub jerry: JerryPhase,
@@ -1940,10 +2005,15 @@ mod tests {
     use crate::sea::SeaStatesConfig;
 
     fn sim() -> Sim {
+        Sim::new(test_config()).unwrap()
+    }
+
+    /// The shipped config files, seed 1.
+    fn test_config() -> SimConfig {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
         let seas: SeaStatesConfig =
             engine_core::config::load_ron(&dir.join("sea_states.ron")).unwrap();
-        Sim::new(SimConfig {
+        SimConfig {
             seas: SeaStates::new(&seas).unwrap(),
             ship: engine_core::config::load_ron(&dir.join("ship.ron")).unwrap(),
             player: engine_core::config::load_ron(&dir.join("player.ron")).unwrap(),
@@ -1953,8 +2023,7 @@ mod tests {
             cameras: engine_core::config::load_ron(&dir.join("cameras.ron")).unwrap(),
             jerry: engine_core::config::load_ron(&dir.join("jerry.ron")).unwrap(),
             seed: 1,
-        })
-        .unwrap()
+        }
     }
 
     fn ship_pose(sim: &Sim) -> GlobalTransform {
@@ -2191,6 +2260,33 @@ mod tests {
             result.err(),
             Some(SimError::UnknownSpawnMarker("crow's nest".into()))
         );
+    }
+
+    /// Every lamp in `ship.ron` names a switch in `voyage.ron` (D-105).
+    #[test]
+    fn a_lamp_must_name_a_switch() {
+        let mut config = test_config();
+        assert!(!config.ship.layout.lamps.is_empty());
+        assert!(Sim::new(config.clone()).is_ok());
+        config.ship.layout.lamps[0].switch = "crow's nest".into();
+        assert_eq!(
+            Sim::new(config).err(),
+            Some(SimError::UnknownLampSwitch {
+                lamp: "bridge_lantern".into(),
+                switch: "crow's nest".into()
+            })
+        );
+    }
+
+    #[test]
+    fn switches_are_bits_of_the_ship_lights() {
+        let mut lights = ShipLights::all_on(2);
+        assert!(lights.is_on(0) && lights.is_on(1) && !lights.is_on(2));
+        lights.set(0, false);
+        assert!(!lights.is_on(0) && lights.any());
+        lights.set(1, false);
+        assert!(!lights.any());
+        assert_eq!(ShipLights::all_on(32).on, u32::MAX);
     }
 
     /// Walks toward `target` (ship-space x, z) at walking pace until within

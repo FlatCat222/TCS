@@ -26,6 +26,26 @@ pub struct ShipLayout {
     pub dry_area: Option<DryAreaConfig>,
     /// Where creatures can walk (`nav`, D-079).
     pub nav: crate::nav::NavConfig,
+    /// The ship's lamps (D-105): where its light comes from, for baking the
+    /// light. The sim only checks that each names a switch.
+    pub lamps: Vec<LampConfig>,
+}
+
+/// One of the ship's lamps (D-105).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LampConfig {
+    pub name: String,
+    /// Where the light comes from, ship space (x, y, z).
+    pub position: (f32, f32, f32),
+    /// Its color: a tint in `look.ron` (for example "lamplight").
+    pub tint: String,
+    /// The light it adds right beside it (0 to 1, like light levels), and
+    /// how far it reaches before it is gone, meters.
+    pub strength: f32,
+    pub reach: f32,
+    /// The switch that works it (`voyage.ron`, `lights.switches`).
+    pub switch: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

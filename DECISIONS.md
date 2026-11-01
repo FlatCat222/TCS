@@ -901,3 +901,27 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 6. **More lights:** a few lanterns on deck, the cabin's main light, and lights below deck.
 7. **The skeletons' dripping water** (from milestone 2).
 8. Playing it, then closing milestone 5.
+
+### D-106: The lights and switches as data, step 1 of the lighting pass (2026-11-01)
+**Built:**
+- **Switches** (`voyage.ron`, `lights.switches`): each has a name, a position, which way it faces out of its wall, and whether its lights show from outside the ship.
+  - **The bridge switch** (the deck lanterns and the cabin) shows from outside.
+  - **The below-deck switch** doesn't. It is on the port hull wall by the aft hatch ladder (x -4.55, 1.3 m above the lower deck), my default from D-105.
+- **The sim state:** `ShipLights` is now one bit per switch (at most 32), all on at dusk and after sailing again. `LightSwitch { index }` marks each switch's entity.
+- **Jobs and commands:** the jobs are `Job::LightsOff { switch }` and `LightsOn { switch }`. `Command::SetSwitch` sets one switch; `Command::SetLights` still sets them all (a test and developer tool, and what the pacing crew uses). `VoyageStatus` gains `switches_on`.
+- **Jerry** (`Sight::inside_lights_on`): he sees the ship from far off only while lights that show from outside are on. With only the lights below deck on, his suspicion falls over `inside_lights_fall_seconds` (60 s) instead of 40 s (GDD 6.4).
+- **Lamps** (`ship.ron`, `layout.lamps`): name, position, tint, strength, reach, and switch. These are for baking (step 3); the sim only checks that each names a switch (`SimError::UnknownLampSwitch`).
+  - The bridge lantern, on the bridge switch.
+  - A lamp in the hold and one in the boiler room, on the below-deck switch.
+  - More lanterns and the cabin's main light come in step 6.
+**The game:**
+- Both switches are drawn, each with its lever pointing out of its own wall.
+- **Prompts:** one per switch in `ui.ron` ("PRESS E TO PUT OUT THE LIGHTS", "... THE LIGHTS BELOW").
+- **The click** plays when any switch flips.
+- **Until the bake:** the ship still gets `ship_light` everywhere while any switch is on. Which light falls where comes with the bake (steps 3 and 4).
+- **`render_views`** adds `switch_below`.
+**Checked:**
+- Unit tests: the switch bits; a lamp naming a missing switch; the lights below deck slowing his forgetting.
+- Voyage tests: the bridge switch puts out only its lights; the below-deck switch works only its own.
+- Audio test: the click for the switch below deck alone.
+- fmt, clippy, the workspace tests, and dependency rules pass.

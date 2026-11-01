@@ -57,6 +57,9 @@ pub struct JerryConfig {
     /// not seeing it to empty it again.
     pub suspicion_rise_seconds: f32,
     pub suspicion_fall_seconds: f32,
+    /// With only the lights below deck on, it empties more slowly: over
+    /// this many seconds instead (GDD 6.4, D-105).
+    pub inside_lights_fall_seconds: f32,
     /// Seconds of seeing a dark ship (a close pass, lights out, no shot) to
     /// fill it: slower, so a close pass is a scare the player can ride out,
     /// unless something gives the ship away (D-098).
@@ -149,6 +152,7 @@ impl Default for JerryConfig {
             shot_at_suspicion: 0.5,
             suspicion_rise_seconds: 20.0,
             suspicion_fall_seconds: 40.0,
+            inside_lights_fall_seconds: 60.0,
             dark_suspicion_rise_seconds: 45.0,
             turn_at: 0.35,
             roar_at: 0.7,
@@ -223,8 +227,10 @@ pub enum JerryEvent {
 /// What Jerry can see by this tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sight {
-    /// The ship's lights are on.
+    /// Lights that show from outside the ship are on.
     pub lights_on: bool,
+    /// Lights that don't show from outside (below deck) are on (D-105).
+    pub inside_lights_on: bool,
     /// The sea state's fog end, meters.
     pub fog_end: f32,
 }
@@ -428,7 +434,12 @@ impl Jerry {
                 };
                 self.suspicion += dt / rise.max(0.1);
             } else {
-                self.suspicion -= dt / config.suspicion_fall_seconds.max(0.1);
+                let fall = if sight.inside_lights_on {
+                    config.inside_lights_fall_seconds
+                } else {
+                    config.suspicion_fall_seconds
+                };
+                self.suspicion -= dt / fall.max(0.1);
             }
             self.suspicion = self.suspicion.clamp(0.0, 1.0);
             if self.suspicion >= 1.0 && !self.breathed {
@@ -469,6 +480,7 @@ mod tests {
     fn sight(lights_on: bool) -> Sight {
         Sight {
             lights_on,
+            inside_lights_on: false,
             fog_end: CLEAR,
         }
     }
@@ -530,6 +542,7 @@ mod tests {
         let start = j.position(&config);
         let blind = Sight {
             lights_on: false,
+            inside_lights_on: false,
             fog_end: 0.0,
         };
         let (mut nearest, mut t) = (f32::MAX, 0.0);
@@ -649,6 +662,33 @@ mod tests {
         assert!(!j.breathed);
     }
 
+    /// With only the lights below deck on, he forgets the ship more slowly
+    /// than with the ship fully dark (GDD 6.4, D-105).
+    #[test]
+    fn lights_below_deck_slow_his_forgetting() {
+        let config = JerryConfig::default();
+        let forget = |inside_lights_on: bool| {
+            let mut j = visit(&config);
+            while j.suspicion < 0.5 {
+                j.step(&config, sight(true), 1.0 / 60.0);
+            }
+            let below = Sight {
+                inside_lights_on,
+                ..sight(false)
+            };
+            let mut t = 0.0;
+            while j.suspicion > 0.0 && j.present() {
+                j.step(&config, below, 1.0 / 60.0);
+                t += 1.0 / 60.0;
+            }
+            t
+        };
+        let (dark, below) = (forget(false), forget(true));
+        assert!((dark - 0.5 * config.suspicion_fall_seconds).abs() < 0.5);
+        assert!((below - 0.5 * config.inside_lights_fall_seconds).abs() < 0.5);
+        assert!(below > dark);
+    }
+
     #[test]
     fn he_reads_as_turning_then_roaring() {
         let config = JerryConfig::default();
@@ -715,6 +755,7 @@ mod tests {
         let mut j = visit(&config);
         let foggy = Sight {
             lights_on: true,
+            inside_lights_on: false,
             fog_end: config.pass_distance.1 - 20.0,
         };
         let events = run(&mut j, &config, foggy, 60.0, 300.0);
