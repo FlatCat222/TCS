@@ -867,3 +867,19 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - fmt, clippy, the workspace tests (GPU tests on DX12 and OpenGL), and dependency rules pass.
 **To judge by playing:** the pass's speed and distances, and whether the halo reads as his fire. Every number is in `jerry.ron`. If close passes should scare more, the lever is `dark_suspicion_rise_seconds` (45 s now).
 **Played** (Wayne): perfect as-is.
+
+### D-104: Milestone 4a (Jerry, no moon, the ship's lights) closed (2026-11-01)
+**Built and played (D-094 to D-103):**
+- **Jerry's rules in the sim:** about 7 nights in 10, one visit in the middle half of the night. He sees a lit ship from far off and a dark one only up close; a gunshot gives the ship away; fog shortens his sight.
+- **Suspicion and the breath:** hidden suspicion, read from his behavior. The breath breaks the electrics, loosens lashings, throws the COMPASS™ off, and blacks out anyone on the open deck. No skeletons spawn while he is about.
+- **No moon, and the ship's lights:** the ship's lights in the picture through a per-draw light and fog on the render boundary. A press-not-hold switch by the bridge door.
+- **Jerry in the world:** his greybox figure, his sounds, and his glow over the sky and fog, centered on him.
+- **His path:** he passes by in a straight line and never circles.
+- **The look:** a limited color depth with colored light, and a dark night in which, with the lights out, the ship is a near-black shape against the sky.
+- **Pacing:** about 39% quiet with a crew that reacts in time. A crew a minute late is breathed on and can still pass.
+**Carried forward:**
+- **Lighting pass (milestone 5):** the hold still gets the open deck's starlight until it is baked with occlusion (D-101). The glow does not yet light the ship's surfaces, and the lanterns and below-deck lights come then (GDD 6.4).
+- **Fire (4b):** the fire his breath starts, after the lighting pass (D-099).
+- **Later:** Jerry's final look and how his visits change across deliveries (GDD 24).
+- **Not merged:** borderless fullscreen (D-092) is still on its own branch.
+**Next:** the lighting pass, proposed before any code since it touches the render boundary and the asset pipeline.
