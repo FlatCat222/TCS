@@ -16,4 +16,11 @@
     // A skeleton shot farther out than this from the centerline (on the
     // hull) drops into the sea as it falls apart.
     hull_x: 4.8,
+    // Water dripping off skeletons (D-112): drops a second while one climbs
+    // the hull and boards; once aboard it keeps dripping this many seconds,
+    // fewer and fewer; how fast drops fall (m/s²); a drop's size (meters:
+    // width, height, depth); the most drops falling at once; and how much
+    // more than bone they catch the lamplight (in the dark they stay dark).
+    // Drops fall into the sea off the hull and onto the deck aboard.
+    drips: (per_second: 20.0, after_seconds: 25.0, gravity: 9.8, size: (0.04, 0.1, 0.04), max: 96, glint: 3.0),
 )

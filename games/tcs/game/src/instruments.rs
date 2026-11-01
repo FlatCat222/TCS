@@ -743,6 +743,12 @@ mod tests {
             figures.tick(&mut scene, &sim);
             scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
         }
+        // Water dripping off the skeleton on the hull (D-112), falling for a
+        // moment; two scene ticks so the drops aren't caught mid-blend.
+        figures.drip_for(&mut scene, 1.0);
+        for _ in 0..2 {
+            scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        }
         eprintln!("{:?}", sim.voyage_status());
 
         let ship_pose = crate::ship_pose(&sim);
@@ -1012,6 +1018,11 @@ mod tests {
         scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
         figures.tick(&mut scene, &sim);
         scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        // Just aboard: still dripping on the deck (D-112).
+        figures.drip_for(&mut scene, 1.0);
+        for _ in 0..2 {
+            scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+        }
         let player: tcs_sim::player::PlayerConfig = load("player.ron");
         let mut hurt = crate::hurt::Hurt::new(load("ui.ron"), &look);
         let mut health = tcs_sim::health::Health::default();

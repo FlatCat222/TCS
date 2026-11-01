@@ -908,7 +908,7 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 4. **The render boundary:** per-corner baked light for each light group alongside the meshes, and each group's on/off brightness and tint in the snapshot. Both renderers combine the groups that are on at each corner (the strongest light's tint wins) and shade per pixel as before. The software renderer interpolates light with perspective correction. A parity test, and new golden images.
 5. **Creatures lit from a grid of baked light** (about 1 m): skeletons, Jerry near the ship, and the weapon in hand, through the existing per-draw light.
 6. **More lights:** a few lanterns on deck, the cabin's main light, and lights below deck.
-7. **The skeletons' dripping water** (from milestone 2).
+7. **The skeletons' dripping water** (from milestone 2; built in D-112).
 8. Playing it, then closing milestone 5.
 
 ### D-106: The lights and switches as data, step 1 of the lighting pass (2026-11-01)
@@ -1048,3 +1048,21 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 **Checked:**
 - New tests: where a rod goes (up to a deck, sideways to a nearer wall, none when resting or out of reach); every lantern on the ship has a rod or rests on something, and none is inside a solid; each lantern glows only while its own switch is on.
 - fmt, clippy (also the shipping build), the workspace tests, and dependency rules pass.
+
+### D-112: Water dripping off skeletons, step 7 of the lighting pass (2026-11-01)
+**Built** (GDD 8: "when they climb aboard, water drips and falls from them"; sound only since milestone 2, D-082):
+- **Drops** (`skeletons.rs`): a fixed pool of `drips.max` (96) small boxes, built up front and hidden when not falling, so nothing is spawned while playing. Presentation only: no sim state, their own little randomness.
+- **When:** `per_second` (20) while a skeleton climbs the hull and boards; once aboard, fewer and fewer over `after_seconds` (25) as it dries; none from a felled one (drops already falling finish). Rates are per second, so 30 Hz and 60 Hz match (a test checks both).
+- **Where:** each starts beside the ribs and arms (0.18 to 0.34 m off the centerline, hips to shoulders) and falls straight down in ship space under `gravity` until it reaches the sea (off the hull: the waterline) or the deck under the skeleton's feet (aboard). A drop shows from its second tick, so a reused one never blends in from where it last landed.
+- **How they look:** 4 x 10 x 4 cm, in the sea color, lit like the other things that aren't baked (the grid of baked light, D-110), times `glint` (3): water catches the lamplight more than bone does, and in the dark it stays dark.
+**Engine:** `LightScale(f32)` (render-api `extract`): a component that scales the light `extract_meshes_lit` gives a draw from where it is (not a `DrawLight` of its own). The render boundary is unchanged.
+**Tuned while looking** (`render_views`; the views now run the drops for a second, with every skeleton as if just aboard):
+- At 3 x 8 x 3 cm in the foam color, they were under a pixel at 320x180 a few meters off, and nearly black away from the lamps: invisible. Hence `glint` and a bigger drop.
+- Starting inside the body, they fell in front of the bones and read as lumps of bone; now they start beside it and fall clear of the legs.
+- The pale foam color in warm lamplight came out cream, like bone. The sea color reads as dark teal streaks of water against both bone and deck.
+- Below a climber's feet the outside of the hull gets almost no light, so drops there stay dark. That is right for the night; you see them where the lanterns reach.
+**Budgets:** at most 96 more draws of 12 triangles (1,152, against the scene's 16,500), and no allocation while playing. Not timed in `time_views` (its views don't drip).
+**Checked:**
+- New tests: drips off a climber at 30 and 60 Hz (the same count, falling into the sea, reused once landed); aboard, onto the deck, fewer and fewer, then none; `LightScale` scales the light from where a draw is and not its own `DrawLight`; the shipped `figures.ron` loads.
+- fmt, clippy (also the shipping build), the workspace tests, and dependency rules pass.
+**Played (Wayne):** the timing, size, and amount are good and look natural for the style. A small detail that can be left out on lower graphics settings if needed: `drips.max: 0` turns them off already (no drops are built, and none are started); a graphics setting can set that when there is one.

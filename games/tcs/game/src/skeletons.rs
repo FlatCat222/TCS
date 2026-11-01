@@ -9,7 +9,7 @@
 
 use engine_core::math::{DVec3, Quat, Vec3};
 use engine_ecs::{Entity, World};
-use engine_render_api::{Hidden, Look};
+use engine_render_api::{Hidden, LightScale, Look};
 use engine_scene::Transform;
 use serde::{Deserialize, Serialize};
 use tcs_sim::SkeletonView;
@@ -37,6 +37,8 @@ pub struct FiguresConfig {
     /// Shot farther out than this from the centerline (on the hull), it
     /// drops into the sea.
     pub hull_x: f32,
+    /// Water dripping off them (D-112).
+    pub drips: DripsConfig,
 }
 
 impl Default for FiguresConfig {
@@ -50,9 +52,63 @@ impl Default for FiguresConfig {
             chop_seconds: 1.1,
             look_around_degrees: 35.0,
             hull_x: 4.8,
+            drips: DripsConfig::default(),
         }
     }
 }
+
+/// Water dripping off skeletons (`figures.ron`, `drips`; GDD 8, D-112).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DripsConfig {
+    /// Drops a second off a skeleton climbing the hull or boarding.
+    pub per_second: f32,
+    /// Once aboard it keeps dripping this long, fewer and fewer, seconds.
+    pub after_seconds: f32,
+    /// How fast drops fall, meters per second per second.
+    pub gravity: f32,
+    /// A drop's size, meters (width, height, depth).
+    pub size: (f32, f32, f32),
+    /// The most drops falling at once, across all skeletons.
+    pub max: u32,
+    /// Drops catch the light more than bone does: the lamplight where one
+    /// is, times this. In the dark they stay dark.
+    pub glint: f32,
+}
+
+impl Default for DripsConfig {
+    fn default() -> Self {
+        Self {
+            per_second: 20.0,
+            after_seconds: 25.0,
+            gravity: 9.8,
+            size: (0.04, 0.1, 0.04),
+            max: 96,
+            glint: 3.0,
+        }
+    }
+}
+
+/// A falling drop, in ship space.
+#[derive(Clone, Copy)]
+struct Drop {
+    entity: Entity,
+    position: Vec3,
+    speed: f32,
+    /// It is gone once it falls below this height (the sea, or the deck it
+    /// fell on).
+    floor: f32,
+    alive: bool,
+    /// Shown from its second tick, so it isn't drawn blending in from where
+    /// the last drop it reuses ended.
+    fresh: bool,
+}
+
+/// Where drops start on a figure, meters around its feet: off its sides,
+/// beside the ribs and arms (so they fall clear of the legs, against what
+/// is behind; inside the body they read as lumps of bone), from the hips to
+/// the shoulders, and front to back.
+const DRIP_FROM: (std::ops::Range<f32>, f32, f32) = (0.18..0.34, 0.6, 0.15);
 
 /// One figure's parts: the root (at the feet, turned to face), the body
 /// (bobs), the head, and the limbs (each pivots at its top).
@@ -66,6 +122,10 @@ struct Figure {
     drawn: Vec<Entity>,
     /// The sim skeleton shown, if any.
     showing: Option<Entity>,
+    /// Seconds of dripping left once aboard, and the drops it owes (a
+    /// fraction carried from tick to tick).
+    wet: f32,
+    owed: f32,
 }
 
 pub struct Skeletons {
@@ -73,6 +133,11 @@ pub struct Skeletons {
     figures: Vec<Figure>,
     /// Reused each tick.
     views: Vec<SkeletonView>,
+    /// A fixed pool of drops (D-112), and where the drops' randomness is.
+    drops: Vec<Drop>,
+    rng: u32,
+    /// The sim's clock at the last tick, for the time between ticks.
+    last_seconds: f64,
 }
 
 /// Hip and shoulder heights, meters above the feet.
@@ -151,6 +216,29 @@ impl Skeletons {
                     arms,
                     drawn,
                     showing: None,
+                    wet: 0.0,
+                    owed: 0.0,
+                }
+            })
+            .collect();
+        let drop_mesh = scene.add_mesh(cuboid_mesh(
+            Vec3::from(config.drips.size),
+            look.ramp_id("sea").unwrap_or(0),
+        ));
+        let drops = (0..config.drips.max)
+            .map(|_| {
+                let entity = scene.add_part("drop", ship, at(0.0, 0.0, 0.0), Some(drop_mesh));
+                scene.world_mut().insert(entity, Hidden);
+                scene
+                    .world_mut()
+                    .insert(entity, LightScale(config.drips.glint));
+                Drop {
+                    entity,
+                    position: Vec3::ZERO,
+                    speed: 0.0,
+                    floor: 0.0,
+                    alive: false,
+                    fresh: false,
                 }
             })
             .collect();
@@ -158,6 +246,30 @@ impl Skeletons {
             config,
             figures,
             views: Vec::new(),
+            drops,
+            rng: 0x2545_f491,
+            last_seconds: 0.0,
+        }
+    }
+
+    /// Runs the drops for `seconds` with the skeletons where they are, all
+    /// of them as if just aboard (the views in tests, where the sim's clock
+    /// doesn't move).
+    #[cfg(test)]
+    pub fn drip_for(&mut self, scene: &mut LookTest, seconds: f32) {
+        for f in &mut self.figures {
+            f.wet = self.config.drips.after_seconds;
+        }
+        for _ in 0..(seconds * 60.0).round() as u32 {
+            drip(
+                &mut self.figures,
+                &self.views,
+                &mut self.drops,
+                &mut self.rng,
+                &self.config.drips,
+                1.0 / 60.0,
+                scene.world_mut(),
+            );
         }
     }
 
@@ -192,6 +304,7 @@ impl Skeletons {
                     };
                     let f = &mut self.figures[i];
                     f.showing = Some(v.entity);
+                    (f.wet, f.owed) = (0.0, 0.0);
                     for &p in &f.drawn {
                         world.remove::<Hidden>(p);
                     }
@@ -207,6 +320,19 @@ impl Skeletons {
                 world,
             );
         }
+        // The time since the last tick (none after the clock starts over).
+        let now = sim.elapsed_seconds();
+        let dt = (now - self.last_seconds).clamp(0.0, 0.25) as f32;
+        self.last_seconds = now;
+        drip(
+            &mut self.figures,
+            &self.views,
+            &mut self.drops,
+            &mut self.rng,
+            &self.config.drips,
+            dt,
+            world,
+        );
     }
 }
 
@@ -313,5 +439,235 @@ fn pose(
     }
     for (e, a) in f.arms.iter().zip(arms) {
         set(world, *e, |t| t.rotation = Quat::from_rotation_x(a));
+    }
+}
+
+/// Starts and moves the drops for one tick of `dt` seconds (D-112). Each
+/// skeleton drips at the full rate while it climbs and boards, then fewer
+/// and fewer as it dries over `after_seconds`; a felled one stops. Drops
+/// fall straight down in ship space until they reach the sea or the deck.
+fn drip(
+    figures: &mut [Figure],
+    views: &[SkeletonView],
+    drops: &mut [Drop],
+    rng: &mut u32,
+    c: &DripsConfig,
+    dt: f32,
+    world: &mut World,
+) {
+    for f in figures.iter_mut() {
+        let Some(v) = f.showing.and_then(|e| views.iter().find(|v| v.entity == e)) else {
+            continue;
+        };
+        let climbing = matches!(v.phase, SkeletonPhase::Climbing | SkeletonPhase::Boarding);
+        if climbing {
+            f.wet = c.after_seconds;
+        } else {
+            f.wet = (f.wet - dt).max(0.0);
+        }
+        if v.phase == SkeletonPhase::Felled {
+            continue;
+        }
+        let rate = c.per_second * (f.wet / c.after_seconds.max(1e-3)).min(1.0);
+        f.owed += rate * dt;
+        while f.owed >= 1.0 {
+            f.owed -= 1.0;
+            let Some(d) = drops.iter_mut().find(|d| !d.alive) else {
+                f.owed = 0.0;
+                break;
+            };
+            let (across, y, z) = DRIP_FROM;
+            let side = if random(rng) < 0.5 { -1.0 } else { 1.0 };
+            let local = Vec3::new(
+                side * (across.start + random(rng) * (across.end - across.start)),
+                HIP + random(rng) * y,
+                (random(rng) * 2.0 - 1.0) * z,
+            );
+            *d = Drop {
+                position: v.position + Quat::from_rotation_y(v.yaw) * local,
+                speed: 0.0,
+                // Off the hull into the sea (the waterline); aboard, onto
+                // the deck under its feet.
+                floor: if climbing { 0.0 } else { v.position.y },
+                alive: true,
+                fresh: true,
+                ..*d
+            };
+        }
+    }
+    for d in drops.iter_mut().filter(|d| d.alive) {
+        if d.fresh {
+            d.fresh = false;
+        } else {
+            d.speed += c.gravity * dt;
+            d.position.y -= d.speed * dt;
+            if d.position.y < d.floor {
+                d.alive = false;
+                world.insert(d.entity, Hidden);
+                continue;
+            }
+            world.remove::<Hidden>(d.entity);
+        }
+        set(world, d.entity, |t| t.translation = d.position.as_dvec3());
+    }
+}
+
+/// A number from 0 to 1 (xorshift; presentation only, not the sim's
+/// randomness).
+fn random(state: &mut u32) -> f32 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    (x >> 8) as f32 / (1u32 << 24) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One figure showing a skeleton, and a pool of drops, in a bare world.
+    fn setup(world: &mut World) -> (Vec<Figure>, Vec<Drop>, Entity) {
+        let mut e = || world.spawn();
+        let skeleton = e();
+        let figure = Figure {
+            root: e(),
+            body: e(),
+            head: e(),
+            legs: [e(), e()],
+            arms: [e(), e()],
+            drawn: Vec::new(),
+            showing: Some(skeleton),
+            wet: 0.0,
+            owed: 0.0,
+        };
+        let drops = (0..64)
+            .map(|_| Drop {
+                entity: e(),
+                position: Vec3::ZERO,
+                speed: 0.0,
+                floor: 0.0,
+                alive: false,
+                fresh: false,
+            })
+            .collect();
+        (vec![figure], drops, skeleton)
+    }
+
+    fn view(entity: Entity, phase: SkeletonPhase, position: Vec3) -> SkeletonView {
+        SkeletonView {
+            entity,
+            position,
+            yaw: 0.0,
+            phase,
+            walked: 0.0,
+            timer: 0.0,
+            windup: 0.0,
+        }
+    }
+
+    /// Runs `seconds` of ticks at `hz`.
+    fn run(
+        hz: f32,
+        seconds: f32,
+        v: SkeletonView,
+        figures: &mut [Figure],
+        drops: &mut [Drop],
+        world: &mut World,
+    ) {
+        let c = DripsConfig::default();
+        let mut rng = 1;
+        for _ in 0..(seconds * hz).round() as u32 {
+            drip(figures, &[v], drops, &mut rng, &c, 1.0 / hz, world);
+        }
+    }
+
+    fn alive(drops: &[Drop]) -> usize {
+        drops.iter().filter(|d| d.alive).count()
+    }
+
+    #[test]
+    fn a_climbing_skeleton_drips_into_the_sea_at_any_tick_rate() {
+        let c = DripsConfig::default();
+        for hz in [30.0, 60.0] {
+            let mut world = World::new();
+            let (mut figures, mut drops, s) = setup(&mut world);
+            let climbing = view(s, SkeletonPhase::Climbing, Vec3::new(4.8, 0.5, 0.0));
+            // Before the first drops reach the sea: one per 1 / per_second.
+            run(hz, 0.5, climbing, &mut figures, &mut drops, &mut world);
+            let expected = (c.per_second * 0.5) as usize;
+            assert!(
+                (expected - 1..=expected).contains(&alive(&drops)),
+                "{hz} Hz: {}",
+                alive(&drops)
+            );
+            // Falling, and gone once below the waterline.
+            run(hz, 3.0, climbing, &mut figures, &mut drops, &mut world);
+            assert!(
+                drops
+                    .iter()
+                    .filter(|d| d.alive)
+                    .all(|d| d.position.y >= 0.0 && d.floor == 0.0)
+            );
+            assert!(alive(&drops) < drops.len(), "drops land and are reused");
+        }
+    }
+
+    #[test]
+    fn aboard_it_drips_onto_the_deck_less_and_less_then_stops() {
+        let c = DripsConfig::default();
+        let mut world = World::new();
+        let (mut figures, mut drops, s) = setup(&mut world);
+        run(
+            60.0,
+            1.0,
+            view(s, SkeletonPhase::Climbing, Vec3::new(4.8, 1.0, 0.0)),
+            &mut figures,
+            &mut drops,
+            &mut world,
+        );
+        let deck = Vec3::new(2.0, 2.0, 0.0);
+        let wandering = view(s, SkeletonPhase::Wandering, deck);
+        run(60.0, 1.0, wandering, &mut figures, &mut drops, &mut world);
+        assert!(drops.iter().any(|d| d.alive && d.floor == deck.y));
+        // Drying: well into it, fewer drops than at first.
+        let count = |figures: &mut [Figure], drops: &mut [Drop], world: &mut World| {
+            let mut spawned = 0;
+            for _ in 0..60 {
+                let was = alive(drops);
+                run(60.0, 1.0 / 60.0, wandering, figures, drops, world);
+                spawned += alive(drops).saturating_sub(was);
+            }
+            spawned
+        };
+        let early = count(&mut figures, &mut drops, &mut world);
+        run(
+            60.0,
+            c.after_seconds * 0.6,
+            wandering,
+            &mut figures,
+            &mut drops,
+            &mut world,
+        );
+        let late = count(&mut figures, &mut drops, &mut world);
+        assert!(late < early, "{late} drops a second late, {early} early");
+        // Dry, and every drop has landed.
+        run(
+            60.0,
+            c.after_seconds,
+            wandering,
+            &mut figures,
+            &mut drops,
+            &mut world,
+        );
+        assert_eq!(alive(&drops), 0);
+    }
+
+    #[test]
+    fn shipped_figures_config_is_valid() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/figures.ron");
+        let _: FiguresConfig = engine_core::config::load_ron(&path).unwrap();
     }
 }

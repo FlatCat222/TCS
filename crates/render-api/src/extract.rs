@@ -38,6 +38,12 @@ impl DrawLight {
     };
 }
 
+/// Scales the light [`extract_meshes_lit`] gives an entity's draw from where
+/// it is (not a [`DrawLight`] of its own): above 1 for something that
+/// catches the light more than the rest, like water (D-112).
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct LightScale(pub f32);
+
 /// Marks an entity whose mesh is not drawn right now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Reflect)]
 pub struct Hidden;
@@ -60,7 +66,8 @@ pub fn extract_meshes(
 
 /// Like [`extract_meshes`], but the light of each draw without a
 /// [`DrawLight`] of its own comes from `light_at` its (interpolated) world
-/// position: for example from a grid of baked light (D-110).
+/// position: for example from a grid of baked light (D-110), times its
+/// [`LightScale`] if it has one (D-112).
 pub fn extract_meshes_lit(
     world: &World,
     alpha: f32,
@@ -69,9 +76,16 @@ pub fn extract_meshes_lit(
     snapshot: &mut RenderSnapshot,
 ) {
     let lit = |e: Entity, mesh, pose: GlobalTransform| {
-        let own = world
-            .get::<DrawLight>(e)
-            .map_or_else(|| light_at(pose.translation()), |d| *d);
+        let own = world.get::<DrawLight>(e).map_or_else(
+            || {
+                let mut light = light_at(pose.translation());
+                if let Some(scale) = world.get::<LightScale>(e) {
+                    light.light *= scale.0;
+                }
+                light
+            },
+            |d| *d,
+        );
         DrawItem {
             mesh,
             model: pose.relative_matrix(eye),
@@ -221,5 +235,40 @@ mod tests {
         let mut got: Vec<f32> = snapshot.draws.iter().map(|d| d.light).collect();
         got.sort_by(f32::total_cmp);
         assert_eq!(got, [0.1, 0.3]);
+    }
+
+    #[test]
+    fn a_light_scale_scales_the_light_from_where_it_is_only() {
+        let mut world = World::new();
+        let mesh = Handle::from_raw(0, 0);
+        let scaled = world.spawn();
+        insert_transform(&mut world, scaled, Transform::IDENTITY);
+        world.insert(scaled, MeshInstance { mesh });
+        world.insert(scaled, LightScale(2.5));
+        // Its own light wins and isn't scaled.
+        let own = world.spawn();
+        insert_transform(&mut world, own, Transform::IDENTITY);
+        world.insert(own, MeshInstance { mesh });
+        world.insert(own, LightScale(2.5));
+        world.insert(
+            own,
+            DrawLight {
+                light: 0.1,
+                fog: 1.0,
+                tint: 0,
+            },
+        );
+        TransformPropagation::new().run(&world);
+
+        let mut snapshot = RenderSnapshot::default();
+        let flat = |_| DrawLight {
+            light: 0.2,
+            fog: 1.0,
+            tint: 2,
+        };
+        extract_meshes_lit(&world, 1.0, DVec3::ZERO, flat, &mut snapshot);
+        let mut got: Vec<f32> = snapshot.draws.iter().map(|d| d.light).collect();
+        got.sort_by(f32::total_cmp);
+        assert_eq!(got, [0.1, 0.5]);
     }
 }
