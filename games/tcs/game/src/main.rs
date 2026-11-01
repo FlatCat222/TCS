@@ -146,7 +146,7 @@ impl Tcs {
         let feed: FeedConfig = ctx.load_config("feed.ron")?;
         let (light_cell, bake_config) = (scene.light_cell, scene.bake.clone());
         let layout = ship.layout.clone();
-        let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
+        let mut scene = LookTest::new(scene, ctx.look(), &ship.layout, &voyage.lights);
         // The host picks the seed; a new one each run.
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

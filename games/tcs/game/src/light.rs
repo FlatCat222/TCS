@@ -229,7 +229,7 @@ mod tests {
         let voyage: VoyageConfig = load("voyage.ron");
         let config: LookTestConfig = load("look_test.ron");
         let (cell, bake_config) = (config.light_cell, config.bake.clone());
-        let scene = LookTest::new(config, &look, &ship.layout);
+        let scene = LookTest::new(config, &look, &ship.layout, &voyage.lights);
         let key = key(&ship.layout, &voyage.lights, cell, &bake_config);
         let path = root().join("assets").join(BAKE_FILE);
         if std::env::var_os("UPDATE_BAKE").is_some() {
@@ -263,7 +263,7 @@ mod tests {
         let ship: ShipConfig = load("ship.ron");
         let voyage: VoyageConfig = load("voyage.ron");
         let config: LookTestConfig = load("look_test.ron");
-        let scene = LookTest::new(config, &look, &ship.layout);
+        let scene = LookTest::new(config, &look, &ship.layout, &voyage.lights);
         let bake = read(&root().join("assets").join(BAKE_FILE)).expect("a shipped bake");
         let below = 1 + voyage.lights.switch_index("below deck").unwrap();
         // Corners on top of a solid, by solid name: their levels in a channel.
@@ -272,7 +272,6 @@ mod tests {
                 .layout
                 .solids
                 .iter()
-                .filter(|s| s.material != "lantern")
                 .position(|s| s.name == name)
                 .unwrap();
             let (mesh, _) = scene.baked_surfaces().nth(index).unwrap();

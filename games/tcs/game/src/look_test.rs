@@ -28,6 +28,7 @@ use engine_scene::{
 use serde::{Deserialize, Serialize};
 use tcs_sim::layout::ShipLayout;
 use tcs_sim::sea::SeaState;
+use tcs_sim::systems::LightsConfig;
 
 /// `config/look_test.ron`. Fog distances come from the sea state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,7 +77,41 @@ pub struct LookTestConfig {
     pub light_cell: f32,
     /// How the ship's light is baked (D-108).
     pub bake: crate::light::BakeConfig,
+    /// The lanterns drawn at the ship's lamps (D-111).
+    pub lanterns: LanternConfig,
 }
+
+/// The lanterns drawn at the ship's lamps (`look_test.ron`, `lanterns`;
+/// D-111): a glass box centered on each lamp, an iron cap, and an iron rod
+/// to the nearest solid, if one is close.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LanternConfig {
+    /// The glass, meters (width, height, depth), centered on the lamp.
+    pub glass: (f32, f32, f32),
+    /// The rod reaches straight out (along the ship's axes) to the nearest
+    /// solid within this many meters; with none that close, there is none.
+    pub mount_reach: f32,
+    /// How much distance fog the lit glass gets (1 as usual, 0 none), so the
+    /// lanterns read through the fog.
+    pub glow_fog: f32,
+}
+
+impl Default for LanternConfig {
+    fn default() -> Self {
+        Self {
+            glass: (0.3, 0.4, 0.3),
+            mount_reach: 1.0,
+            glow_fog: 0.7,
+        }
+    }
+}
+
+/// A lantern's iron cap: how tall, and how far past the glass on each side,
+/// meters; and how thick its rod is.
+const CAP_HEIGHT: f32 = 0.06;
+const CAP_OVERHANG: f32 = 0.04;
+const ROD: f32 = 0.05;
 
 impl Default for LookTestConfig {
     fn default() -> Self {
@@ -103,6 +138,7 @@ impl Default for LookTestConfig {
             star_twinkle_hz: 0.6,
             light_cell: 0.75,
             bake: crate::light::BakeConfig::default(),
+            lanterns: LanternConfig::default(),
         }
     }
 }
@@ -160,17 +196,34 @@ pub struct LookTest {
     baked: Vec<(Entity, engine_core::Handle<Mesh>, Vec3)>,
     light_bake: Option<engine_assets::LightBake>,
     /// Which light switches are on, a bit each (copied from the sim each
-    /// tick, D-105), and for each lantern the switch that lights it.
+    /// tick, D-105).
     switches_on: u32,
-    /// The lanterns (layout solids of the "lantern" material): each with its
-    /// lit and its dark mesh, shown by the lights.
-    lanterns: Vec<(Entity, engine_core::Handle<Mesh>, engine_core::Handle<Mesh>)>,
+    /// A lantern at each lamp (D-111).
+    lanterns: Vec<Lantern>,
+    /// The lanterns' glass, lit and dark (shared by all of them), and the
+    /// lit glass's own light.
+    lantern_lit: engine_core::Handle<Mesh>,
+    lantern_dark: engine_core::Handle<Mesh>,
+    lantern_glow: DrawLight,
+}
+
+/// A lantern's glass, glowing while its lamp's switch is on (D-111).
+struct Lantern {
+    glass: Entity,
+    /// Its lamp's switch (none for a switch that doesn't exist: never lit).
+    switch: Option<usize>,
 }
 
 impl LookTest {
     /// `layout` is the ship's layout from `config/ship.ron`; every solid and
-    /// ladder becomes a visual part.
-    pub fn new(config: LookTestConfig, look: &Look, layout: &ShipLayout) -> Self {
+    /// ladder becomes a visual part, and every lamp a lantern lit by its
+    /// switch in `lights` (`voyage.ron`).
+    pub fn new(
+        config: LookTestConfig,
+        look: &Look,
+        layout: &ShipLayout,
+        lights: &LightsConfig,
+    ) -> Self {
         // Fall back to the first ramp when a name is missing (for example
         // with the built-in grey look), rather than failing.
         let ramp = |name: &str| look.ramp_id(name).unwrap_or(0);
@@ -189,7 +242,16 @@ impl LookTest {
         );
 
         let ship = spawn(&mut world, "ship", Transform::IDENTITY);
-        let mut lanterns = Vec::new();
+        // The lanterns' glass (D-111), shared by all of them.
+        let lc = &config.lanterns;
+        let glass = Vec3::from(lc.glass);
+        let (lantern_lit, lantern_dark) = {
+            let _memory = memory::scope(Category::Meshes);
+            (
+                meshes.insert(cuboid(glass, ramp("lantern"))),
+                meshes.insert(cuboid(glass, ramp("iron"))),
+            )
+        };
         let mut part = |world: &mut World, name: &str, center: Vec3, mesh: Mesh| {
             let e = spawn(world, name, Transform::from_translation(center.as_dvec3()));
             let mesh = {
@@ -200,9 +262,8 @@ impl LookTest {
             set_parent(world, e, ship).expect("freshly spawned entities");
             (e, mesh)
         };
-        // What baked light falls on (D-108, D-109): every solid but the
-        // glowing lanterns, then every ladder, in layout order: entity,
-        // mesh, and center in ship space.
+        // What baked light falls on (D-108, D-109): every solid, then every
+        // ladder, in layout order: entity, mesh, and center in ship space.
         let mut baked = Vec::new();
         for solid in &layout.solids {
             let (min, max) = (Vec3::from(solid.min), Vec3::from(solid.max));
@@ -216,12 +277,8 @@ impl LookTest {
                 );
                 b.build().expect("a box")
             };
-            let (e, lit) = part(&mut world, &solid.name, (min + max) * 0.5, mesh);
-            if solid.material == "lantern" {
-                lanterns.push((e, lit, max - min));
-            } else {
-                baked.push((e, lit, (min + max) * 0.5));
-            }
+            let (e, mesh) = part(&mut world, &solid.name, (min + max) * 0.5, mesh);
+            baked.push((e, mesh, (min + max) * 0.5));
         }
         for ladder in &layout.ladders {
             let (min, max) = (Vec3::from(ladder.min), Vec3::from(ladder.max));
@@ -230,14 +287,46 @@ impl LookTest {
             let (e, mesh) = part(&mut world, &ladder.name, center, mesh);
             baked.push((e, mesh, center));
         }
-        // Each lantern's dark glass, for when the lights are out.
-        let lanterns: Vec<_> = lanterns
-            .into_iter()
-            .map(|(e, lit, size)| {
-                let _memory = memory::scope(Category::Meshes);
-                (e, lit, meshes.insert(cuboid(size, ramp("iron"))))
-            })
+        // A lantern at each lamp (D-111): its glass (lit, or dark iron while
+        // its switch is off), and as a second part its cap and rod. They
+        // aren't baked or solid; the grid of baked light lights the iron.
+        let solids: Vec<(Vec3, Vec3)> = layout
+            .solids
+            .iter()
+            .map(|s| (Vec3::from(s.min), Vec3::from(s.max)))
             .collect();
+        let lantern_glow = DrawLight {
+            light: 0.0,
+            fog: lc.glow_fog,
+            tint: 0,
+        };
+        let mut lanterns = Vec::new();
+        for lamp in &layout.lamps {
+            let center = Vec3::from(lamp.position);
+            let local = Transform::from_translation(center.as_dvec3());
+            let e = spawn(&mut world, &lamp.name, local);
+            world.insert(e, MeshInstance { mesh: lantern_lit });
+            world.insert(e, lantern_glow);
+            set_parent(&mut world, e, ship).expect("freshly spawned entities");
+            let mut b = MeshBuilder::new();
+            let cap = Vec3::new(
+                glass.x + 2.0 * CAP_OVERHANG,
+                CAP_HEIGHT,
+                glass.z + 2.0 * CAP_OVERHANG,
+            );
+            b.add_box(Vec3::Y * (glass.y + CAP_HEIGHT) * 0.5, cap, ramp("iron"));
+            let half = glass * 0.5;
+            let fixture = (center - half, center + half + Vec3::Y * CAP_HEIGHT);
+            if let Some((at, size)) = lantern_mount(center, fixture, &solids, lc.mount_reach) {
+                b.add_box(at - center, size, ramp("iron"));
+            }
+            let mesh = b.build().expect("a box or two");
+            part(&mut world, &format!("{} fixture", lamp.name), center, mesh);
+            lanterns.push(Lantern {
+                glass: e,
+                switch: lights.switch_index(&lamp.switch),
+            });
+        }
 
         // The player's body: a box from the feet up, seen from the overview.
         let body = spawn(&mut world, "player_body", Transform::IDENTITY);
@@ -271,6 +360,9 @@ impl LookTest {
             sky_color: color(&config.sky_color),
             switches_on: u32::MAX,
             lanterns,
+            lantern_lit,
+            lantern_dark,
+            lantern_glow,
             baked,
             light_bake: None,
             config,
@@ -378,17 +470,38 @@ impl LookTest {
     }
 
     /// Which light switches are on, a bit each (`ShipLights::on`, D-105):
-    /// the baked light's channels follow them, and the lanterns glow while
-    /// any is on.
+    /// the baked light's channels follow them, and each lantern glows while
+    /// its own switch is on (D-111).
     pub fn set_switches(&mut self, on: u32) {
-        let was = self.switches_on != 0;
+        let changed = self.switches_on ^ on;
         self.switches_on = on;
-        if was == (on != 0) {
-            return;
-        }
-        for &(e, lit, dark) in &self.lanterns {
-            let mesh = if on != 0 { lit } else { dark };
-            self.world.insert(e, MeshInstance { mesh });
+        let bit = |switch: usize| 1u32.checked_shl(switch as u32).unwrap_or(0);
+        for lantern in &self.lanterns {
+            let Some(switch) = lantern.switch else {
+                continue;
+            };
+            if changed & bit(switch) == 0 {
+                continue;
+            }
+            let e = lantern.glass;
+            if on & bit(switch) != 0 {
+                self.world.insert(
+                    e,
+                    MeshInstance {
+                        mesh: self.lantern_lit,
+                    },
+                );
+                self.world.insert(e, self.lantern_glow);
+            } else {
+                // Dark iron, lit like the rest of what isn't baked.
+                self.world.insert(
+                    e,
+                    MeshInstance {
+                        mesh: self.lantern_dark,
+                    },
+                );
+                self.world.remove::<DrawLight>(e);
+            }
         }
     }
 
@@ -611,6 +724,47 @@ impl LookTest {
     }
 }
 
+/// The rod holding a lantern (D-111): straight out from the fixture (its box
+/// from `min` to `max`, around `center`) along one of the ship's axes to the
+/// nearest solid face within `reach`, as its center and size. None when no
+/// solid is that close, or the fixture already rests against one.
+fn lantern_mount(
+    center: Vec3,
+    (min, max): (Vec3, Vec3),
+    solids: &[(Vec3, Vec3)],
+    reach: f32,
+) -> Option<(Vec3, Vec3)> {
+    let mut best: Option<(f32, usize, f32)> = None;
+    for axis in 0..3 {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        for sign in [-1.0f32, 1.0] {
+            let from = if sign > 0.0 { max[axis] } else { min[axis] };
+            for &(lo, hi) in solids {
+                // The rod runs along the fixture's center line.
+                let across = |a: usize| lo[a] < center[a] && center[a] < hi[a];
+                if !(across(u) && across(v)) {
+                    continue;
+                }
+                let face = if sign > 0.0 { lo[axis] } else { hi[axis] };
+                let gap = (face - from) * sign;
+                if (-1e-4..=reach).contains(&gap) && best.is_none_or(|(g, ..)| gap < g) {
+                    best = Some((gap, axis, sign));
+                }
+            }
+        }
+    }
+    let (gap, axis, sign) = best?;
+    if gap < 0.01 {
+        return None;
+    }
+    let from = if sign > 0.0 { max[axis] } else { min[axis] };
+    let mut at = center;
+    at[axis] = from + sign * gap * 0.5;
+    let mut size = Vec3::splat(ROD);
+    size[axis] = gap;
+    Some((at, size))
+}
+
 /// Spawns a named entity with a transform and the previous-tick transform
 /// used for interpolation.
 fn spawn(world: &mut World, name: &str, transform: Transform) -> Entity {
@@ -700,6 +854,95 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn a_lantern_hangs_from_what_is_nearest_or_rests_on_it() {
+        let fixture = |c: Vec3| (c - Vec3::splat(0.2), c + Vec3::splat(0.2));
+        // Under a deck 0.5 m above its top: a rod straight up.
+        let deck = (Vec3::new(-5.0, 2.0, -5.0), Vec3::new(5.0, 2.2, 5.0));
+        let c = Vec3::new(0.0, 1.3, 0.0);
+        let (at, size) = lantern_mount(c, fixture(c), &[deck], 1.0).unwrap();
+        assert!((at - Vec3::new(0.0, 1.75, 0.0)).length() < 1e-5);
+        assert!((size - Vec3::new(ROD, 0.5, ROD)).length() < 1e-5);
+        // A wall nearer to one side wins: a bracket out to it.
+        let wall = (Vec3::new(0.5, 0.0, -5.0), Vec3::new(0.7, 3.0, 5.0));
+        let (at, size) = lantern_mount(c, fixture(c), &[deck, wall], 1.0).unwrap();
+        assert!((at - Vec3::new(0.35, 1.3, 0.0)).length() < 1e-5);
+        assert!((size.x - 0.3).abs() < 1e-5);
+        // Resting on the deck: no rod.
+        let c = Vec3::new(0.0, 2.4, 0.0);
+        assert!(lantern_mount(c, fixture(c), &[deck], 1.0).is_none());
+        // Nothing within reach, or off to the side: none.
+        let c = Vec3::new(0.0, 0.0, 0.0);
+        assert!(lantern_mount(c, fixture(c), &[deck], 1.0).is_none());
+        let c = Vec3::new(6.0, 1.3, 0.0);
+        assert!(lantern_mount(c, fixture(c), &[deck], 1.0).is_none());
+    }
+
+    /// No lantern on the ship floats: each has a rod, or rests on top of
+    /// something.
+    #[test]
+    fn every_lantern_on_the_ship_is_held_up() {
+        let config = LanternConfig::default();
+        let ship = shipped_ship();
+        let solids: Vec<(Vec3, Vec3)> = ship
+            .layout
+            .solids
+            .iter()
+            .map(|s| (Vec3::from(s.min), Vec3::from(s.max)))
+            .collect();
+        let half = Vec3::from(config.glass) * 0.5;
+        for lamp in &ship.layout.lamps {
+            let c = Vec3::from(lamp.position);
+            let fixture = (c - half, c + half + Vec3::Y * CAP_HEIGHT);
+            let rod = lantern_mount(c, fixture, &solids, config.mount_reach);
+            let resting = solids.iter().any(|(lo, hi)| {
+                (hi.y - fixture.0.y).abs() < 0.01
+                    && (lo.x..hi.x).contains(&c.x)
+                    && (lo.z..hi.z).contains(&c.z)
+            });
+            assert!(rod.is_some() || resting, "{} floats", lamp.name);
+            // And no lantern is inside a solid.
+            assert!(
+                !solids
+                    .iter()
+                    .any(|(lo, hi)| c.cmpgt(*lo).all() && c.cmplt(*hi).all()),
+                "{} is inside a solid",
+                lamp.name
+            );
+        }
+    }
+
+    #[test]
+    fn each_lantern_glows_while_its_own_switch_is_on() {
+        let look = Look::new(&engine_render_api::LookConfig::fallback()).unwrap();
+        let ship = shipped_ship();
+        let lights = tcs_sim::voyage::VoyageConfig::default().lights;
+        let mut scene = LookTest::new(LookTestConfig::default(), &look, &ship.layout, &lights);
+        assert_eq!(scene.lanterns.len(), ship.layout.lamps.len());
+        let bridge = lights.switch_index("bridge").unwrap();
+        let glowing = |scene: &LookTest| -> Vec<bool> {
+            scene
+                .lanterns
+                .iter()
+                .map(|l| {
+                    let mesh = scene.world.get::<MeshInstance>(l.glass).unwrap().mesh;
+                    let lit = mesh == scene.lantern_lit;
+                    assert_eq!(lit, scene.world.get::<DrawLight>(l.glass).is_some());
+                    lit
+                })
+                .collect()
+        };
+        assert!(glowing(&scene).iter().all(|&g| g));
+        scene.set_switches(1 << bridge);
+        for (lit, lamp) in glowing(&scene).into_iter().zip(&ship.layout.lamps) {
+            assert_eq!(lit, lamp.switch == "bridge", "{}", lamp.name);
+        }
+        scene.set_switches(0);
+        assert!(glowing(&scene).iter().all(|&g| !g));
+        scene.set_switches(u32::MAX);
+        assert!(glowing(&scene).iter().all(|&g| g));
+    }
+
     fn shipped_ship() -> tcs_sim::ship::ShipConfig {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/ship.ron");
@@ -716,7 +959,12 @@ mod tests {
         use engine_render_api::LookConfig;
 
         let look = Look::new(&LookConfig::fallback()).unwrap();
-        let mut scene = LookTest::new(LookTestConfig::default(), &look, &shipped_ship().layout);
+        let mut scene = LookTest::new(
+            LookTestConfig::default(),
+            &look,
+            &shipped_ship().layout,
+            &Default::default(),
+        );
         let mut sim = sim();
         let mut snapshot = RenderSnapshot::default();
         let mut frame = |scene: &mut LookTest, sim: &mut tcs_sim::Sim| {
@@ -749,11 +997,17 @@ mod tests {
 
         let look = Look::new(&LookConfig::fallback()).unwrap();
         let layout = shipped_ship().layout;
-        let mut scene = LookTest::new(LookTestConfig::default(), &look, &layout);
+        let mut scene = LookTest::new(
+            LookTestConfig::default(),
+            &look,
+            &layout,
+            &Default::default(),
+        );
         let sim = sim();
 
-        // Camera, ship, player body, and a named part per solid and ladder.
-        let parts = layout.solids.len() + layout.ladders.len();
+        // Camera, ship, player body, a named part per solid and ladder, and
+        // two per lamp (the lantern's glass, and its cap and rod).
+        let parts = layout.solids.len() + layout.ladders.len() + 2 * layout.lamps.len();
         assert_eq!(scene.world.entity_count(), 3 + parts);
         assert_eq!(scene.world.query::<&Name>().iter().count(), 3 + parts);
 

@@ -662,7 +662,12 @@ mod tests {
         let ship: tcs_sim::ship::ShipConfig = load("ship.ron");
         let seas = tcs_sim::sea::SeaStates::new(&load("sea_states.ron")).unwrap();
         let sea = seas.initial();
-        let scene = LookTest::new(LookTestConfig::default(), &look, &ship.layout);
+        let scene = LookTest::new(
+            LookTestConfig::default(),
+            &look,
+            &ship.layout,
+            &Default::default(),
+        );
         let cameras: CamerasConfig = load("cameras.ron");
         let mut feed = Feed::new(load("ui.ron"), load("feed.ron"), &look);
         let pose = GlobalTransform::default();

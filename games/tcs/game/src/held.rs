@@ -291,7 +291,12 @@ mod tests {
     fn the_weapon_crosshair_and_readout_are_drawn() {
         let look = Look::new(&LookConfig::fallback()).unwrap();
         let ship: tcs_sim::ship::ShipConfig = load("ship.ron");
-        let mut scene = LookTest::new(load("look_test.ron"), &look, &ship.layout);
+        let mut scene = LookTest::new(
+            load("look_test.ron"),
+            &look,
+            &ship.layout,
+            &Default::default(),
+        );
         let ui: UiConfig = load("ui.ron");
         for words in [
             &ui.flintlock,

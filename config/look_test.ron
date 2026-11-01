@@ -57,4 +57,10 @@
     // anything the bake depends on, ship a new bake:
     // UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake
     bake: (sky_rays: 64, sky_distance: 200.0, offset: 0.01, grid_spacing: 1.0),
+    // The lanterns drawn at the ship's lamps (ship.ron, lamps; D-111): the
+    // glass (width, height, depth, meters) centered on each lamp, glowing
+    // while its switch is on; how far its iron rod may reach out to the
+    // nearest solid (meters; farther than that, it has none); and how much
+    // of the fog the glowing glass gets (1 as usual, 0 none).
+    lanterns: (glass: (0.3, 0.4, 0.3), mount_reach: 1.0, glow_fog: 0.7),
 )

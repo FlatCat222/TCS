@@ -541,7 +541,7 @@ mod tests {
                 ..base.clone()
             };
             let bake_config = config.bake.clone();
-            let mut scene = LookTest::new(config, &look, &ship.layout);
+            let mut scene = LookTest::new(config, &look, &ship.layout, &sim.voyage_config().lights);
             let (bake, _) = crate::light::load_or_bake(
                 Some(&config_dir().join("../assets")),
                 &scene,
@@ -628,7 +628,12 @@ mod tests {
         .unwrap();
         let scene_config: LookTestConfig = load("look_test.ron");
         let (cell, bake_config) = (scene_config.light_cell, scene_config.bake.clone());
-        let mut scene = LookTest::new(scene_config, &look, &ship.layout);
+        let mut scene = LookTest::new(
+            scene_config,
+            &look,
+            &ship.layout,
+            &sim.voyage_config().lights,
+        );
         // The ship's baked light, as the game has it (D-109).
         let (bake, _) = crate::light::load_or_bake(
             Some(&config_dir().join("../assets")),

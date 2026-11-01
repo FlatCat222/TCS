@@ -913,7 +913,7 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - **Lamps** (`ship.ron`, `layout.lamps`): name, position, tint, strength, reach, and switch. These are for baking (step 3); the sim only checks that each names a switch (`SimError::UnknownLampSwitch`).
   - The bridge lantern, on the bridge switch.
   - A lamp in the hold and one in the boiler room, on the below-deck switch.
-  - More lanterns and the cabin's main light come in step 6.
+  - More lanterns and the cabin's main light come in step 6 (placed in D-109, drawn in D-111).
 **The game:**
 - Both switches are drawn, each with its lever pointing out of its own wall.
 - **Prompts:** one per switch in `ui.ron` ("PRESS E TO PUT OUT THE LIGHTS", "... THE LIGHTS BELOW").
@@ -1018,3 +1018,24 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - fmt, clippy (also the shipping build), the workspace tests, and dependency rules pass.
 **Budgets:** the renderers do the same work as before (one light per draw). Sampling is a few dozen multiplies per draw, with no allocation (the extraction test still passes). The bake grows by 118 KB (meshes and baked light budget 8 MB); baking at startup takes 0.54 s in a debug build when the shipped bake is stale.
 **To judge by playing:** `figure_light`, and whether creatures in the hold with the lights out are too visible from the starlight. If so, the lever is a per-draw scale on the scene light (a small boundary change).
+
+### D-111: Lanterns at every lamp, step 6 of the lighting pass (2026-11-01)
+**Built:**
+- **A lantern at every lamp** in `ship.ron` (13): glass centered on the lamp's position, an iron cap, and an iron rod. The rod runs straight out along the ship's axes to the nearest solid face within `mount_reach` (1 m); a lantern resting on something, or with nothing that close, has none. So the lamps' positions decide the fixtures, and there is nothing to keep in step between two lists.
+- **Each lantern glows by its own switch.** Before, the one drawn lantern glowed while *any* switch was on; now the hold's lanterns go dark with the switch below deck and the deck's with the bridge switch. Lit glass is in the emissive `lantern` ramp with `glow_fog` (0.7) of the fog, so it reads through fog; dark glass is iron, lit by the grid of baked light like the rest of what isn't baked.
+- **Not baked, not solid:** lanterns don't block their own light or anyone's, and players don't bump into them (none hangs at head height).
+- **The old `bridge_lantern` solid is gone** (it was the only solid of the `lantern` material, and the bake and the scene skipped it by material). Every solid is now baked.
+- **`look_test.ron` `lanterns`:** `glass` (0.3 x 0.4 x 0.3 m), `mount_reach`, `glow_fog`. The cap and rod sizes are constants, like the ladder's rails and rungs.
+- **`LookTest::new` takes the switches** (`LightsConfig`), to know which switch lights each lantern.
+**Lamps moved, so each lantern sits somewhere sensible** (the bake moved with them):
+- The four rail lanterns stand on the bulwarks (x ±4.8, y 3.2), and the quarterdeck lantern on its port side (-4.8, 6.2, 10.0). They were floating inboard of the rails.
+- The bridge lantern is on the bridge's front wall beside the door (2.7, 6.8, 11.75), on a short bracket. It was beside the wall's corner, touching nothing.
+- The bridge lamp hangs to port of the compass, higher (-1.5, 7.15, 14.5). Over the compass at 7.0 it hung in the way while calibrating.
+- The cabin lamp hangs a little lower (4.3), so its rod shows.
+- The mast lantern hangs on a bracket off the mast, and the lamps below deck hang from the deck above, where they were.
+**Looked at** (`render_views`): the deck (lanterns on both bulwarks and the mast, pools of light around each), the hull from outside (the deck lanterns show over the rail, as GDD 6.4 has the bridge switch's lights do), the hold (its lamp hanging over the hatch ladder), the bridge, the boiler room, and the lights-out views (dark lanterns, no glow).
+**Tuning:** the lamps' strength and reach are unchanged. The views read well; how bright it all is, is for playing.
+**Measured** (`time_views`, 2 threads of an i5-9400, release): unchanged at bridge 7.1 ms, deck 5.6, hold 5.7 (26 more small draws). The bake is still 207 KB.
+**Checked:**
+- New tests: where a rod goes (up to a deck, sideways to a nearer wall, none when resting or out of reach); every lantern on the ship has a rod or rests on something, and none is inside a solid; each lantern glows only while its own switch is on.
+- fmt, clippy (also the shipping build), the workspace tests, and dependency rules pass.
