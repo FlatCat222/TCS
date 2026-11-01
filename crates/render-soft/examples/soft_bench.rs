@@ -12,7 +12,7 @@ use engine_assets::{Assets, MeshBuilder};
 use engine_core::math::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use engine_core::waves::{Wave, WaveSet};
 use engine_render_api::{
-    Camera, DrawItem, DryBox, Fog, Lighting, Look, LookConfig, RenderSnapshot, Renderer, Sky,
+    Camera, DrawItem, DryBox, Fog, Glow, Lighting, Look, LookConfig, RenderSnapshot, Renderer, Sky,
     Stars, Water,
 };
 use engine_render_soft::SoftRenderer;
@@ -119,6 +119,15 @@ fn main() {
                     twinkle_hz: 0.5,
                     time: t,
                 }),
+            }),
+            // Jerry's glow at full strength (D-102): the costliest night, as
+            // the camera turns past it.
+            glow: Some(Glow {
+                toward: Vec3::new(0.0, 0.0, -1.0),
+                strength: 1.0,
+                width_degrees: 70.0,
+                height_degrees: 14.0,
+                ramp: look.ramp_id("glow").unwrap_or(0),
             }),
             ui: Default::default(),
             vhs: None,

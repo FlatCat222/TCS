@@ -147,6 +147,9 @@ pub struct RenderSnapshot {
     pub water: Option<crate::Water>,
     /// The sky, if any (otherwise uncovered pixels show `clear_color`).
     pub sky: Option<crate::Sky>,
+    /// A glow on the horizon tinting the sky and the fog (D-102), if any.
+    /// Part of the scene: set it each frame (it is not reset by `clear`).
+    pub glow: Option<crate::Glow>,
     /// A cheap-video look over the scene, under the UI (D-087); none for a
     /// clean picture. Reset by [`clear`](Self::clear) each frame.
     pub vhs: Option<crate::Vhs>,
@@ -164,9 +167,10 @@ impl RenderSnapshot {
     }
 
     /// Copies `other`'s scene (camera, draws, lighting, fog, clear color,
-    /// water, sky) into this one, leaving this one's UI and cheap-video look alone. Reuses the
-    /// draw list's capacity, so holding a frame (a low-frame-rate view) and
-    /// showing it again costs no allocation once warmed up.
+    /// water, sky, glow) into this one, leaving this one's UI and cheap-video
+    /// look alone. Reuses the draw list's capacity, so holding a frame (a
+    /// low-frame-rate view) and showing it again costs no allocation once
+    /// warmed up.
     pub fn copy_scene_from(&mut self, other: &Self) {
         self.camera = other.camera;
         self.draws.clear();
@@ -176,6 +180,7 @@ impl RenderSnapshot {
         self.clear_color = other.clear_color;
         self.water = other.water;
         self.sky = other.sky;
+        self.glow = other.glow;
     }
 }
 

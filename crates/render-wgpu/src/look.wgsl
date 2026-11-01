@@ -17,6 +17,11 @@ struct Frame {
     iparams: vec4<u32>,
     // Bayer thresholds, row-major, four per vec4.
     bayer: array<vec4<f32>, 16>,
+    // The horizon glow (render-api `glow`, D-102). xy: toward it (world x,
+    // z, unit); z: the cosine of its width; w: the sine of its height.
+    glow: vec4<f32>,
+    // x: strength 0..1 (0: no glow); y: the glow ramp's row.
+    glow_s: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -39,12 +44,9 @@ fn ramp_entry(ramp: u32, column: u32) -> u32 {
     return textureLoad(ramps, vec2<i32>(i32(column), i32(ramp)), 0).r;
 }
 
-// Palette index for `ramp_in` at light level `light_in` with unbanded fog
-// factor `fog`, at framebuffer position `frag`. Mirrors the CPU
-// `Look::shade(ramp, light, fog, fog_color, x, y)` exactly.
-fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, frag: vec4<f32>) -> u32 {
-    let xy = vec2<u32>(floor(frag.xy));
-    let threshold = bayer(xy);
+// Palette index for `ramp_in` at light level `light_in`, dithered with
+// `threshold`: steps 1 and 2 of `Look::lit_color`.
+fn lit_index(ramp_in: u32, light_in: f32, threshold: f32) -> u32 {
     let ramp = min(ramp_in, u32(textureDimensions(ramps).y) - 1u);
     var light = clamp(light_in, 0.0, 1.0);
     if (ramp_entry(ramp, 1u) != 0u) {
@@ -60,13 +62,49 @@ fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, frag: vec4<f32>) -> u32 {
     if (s - base > t) {
         step = step + 1u;
     }
-    let lit = ramp_entry(ramp, 2u + min(step, last));
+    return ramp_entry(ramp, 2u + min(step, last));
+}
+
+// The glow's unbanded strength along the unit world direction `dir`
+// (`GlowFrame::factor`).
+fn glow_factor(dir: vec3<f32>) -> f32 {
+    let flat_len = sqrt(dir.x * dir.x + dir.z * dir.z);
+    if (frame.glow_s.x <= 0.0 || flat_len < 1e-6) {
+        return 0.0;
+    }
+    let cos_angle = (dir.x * frame.glow.x + dir.z * frame.glow.y) / flat_len;
+    let across = max((cos_angle - frame.glow.z) / max(1.0 - frame.glow.z, 1e-6), 0.0);
+    let up = max(1.0 - abs(dir.y) / max(frame.glow.w, 1e-6), 0.0);
+    return frame.glow_s.x * min(across, 1.0) * up;
+}
+
+// `base` with the glow drawn over it, along the unit world direction `dir`
+// at framebuffer position `frag` (render-api `glow::over`).
+fn glow_over(base: u32, dir: vec3<f32>, frag: vec4<f32>) -> u32 {
+    let g = glow_factor(dir);
+    if (g <= 0.0) {
+        return base;
+    }
+    let threshold = bayer(vec2<u32>(floor(frag.xy)));
+    let bands = f32(frame.iparams.y);
+    if (threshold < floor(g * bands + 0.5) / bands) {
+        return lit_index(u32(frame.glow_s.y), g, threshold);
+    }
+    return base;
+}
+
+// Palette index for `ramp_in` at light level `light_in` with unbanded fog
+// factor `fog` in `fog_color`, at framebuffer position `frag`. Mirrors the
+// CPU `Look::shade(ramp, light, fog, fog_color, x, y)` exactly.
+fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, fog_color: u32, frag: vec4<f32>) -> u32 {
+    let threshold = bayer(vec2<u32>(floor(frag.xy)));
+    let lit = lit_index(ramp_in, light_in, threshold);
 
     // 3. Banded fog as an ordered-dither density.
     let bands = f32(frame.iparams.y);
     let density = floor(clamp(fog, 0.0, 1.0) * bands + 0.5) / bands;
     if (threshold < density) {
-        return frame.iparams.x;
+        return fog_color;
     }
     return lit;
 }
@@ -92,5 +130,10 @@ fn shade(material: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>, dr
     } else {
         fog = clamp((dist - frame.params.y) / range, 0.0, 1.0);
     }
-    return shade_lit(ramp, light, fog * draw.y, frag);
+    // The fog takes the glow's colors where there is one (D-102).
+    var fog_color = frame.iparams.x;
+    if (fog > 0.0 && dist > 0.0) {
+        fog_color = glow_over(fog_color, world / dist, frag);
+    }
+    return shade_lit(ramp, light, fog * draw.y, fog_color, frag);
 }

@@ -69,4 +69,19 @@
     // His glow never looks smaller than this many degrees across: a few
     // pixels on the horizon, hidden inside him up close.
     glow_min_degrees: 1.2,
+    // His glow on the horizon (D-102): it lights up the sky and the fogged
+    // sea in his direction, densest and brightest where sky meets sea at his
+    // bearing, reaching width_degrees to either side and height_degrees up
+    // (and down over the sea). Full while he is full_distance or more away,
+    // fading to near_strength at near_distance as he comes close; faded in
+    // over fade_seconds as he first shows and out as he goes. strength 0 to 1.
+    horizon_glow: (
+        strength: 1.0,
+        width_degrees: 70.0,
+        height_degrees: 14.0,
+        full_distance: 250.0,
+        near_distance: 40.0,
+        near_strength: 0.3,
+        fade_seconds: 4.0,
+    ),
 )

@@ -57,6 +57,9 @@
         (name: "signal_green", color: "3c8a4a"),
         // Stars twinkle one step dimmer and back; brightest first.
         (name: "stars",        colors: ["e8e0cc", "b7d0c8", "868a8f", "62666d", "44484f"], emissive: true),
+        // A fire far off lighting the horizon (Jerry's glow, D-102): brightest
+        // first, where it is strongest; the dim end where it fades.
+        (name: "glow",         colors: ["ffc15e", "f07a24", "c2401a", "7a1f0e", "5c3a12"]),
     ],
     dither: (matrix_size: 4, strength: 1.0),
     fog_bands: 4,

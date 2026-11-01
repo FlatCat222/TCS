@@ -949,6 +949,23 @@ mod tests {
                 600.0,
                 0.0,
             ),
+            // His glow on the horizon as he first comes, 900 m out (D-102).
+            (
+                "jerry_far",
+                "Moderate",
+                false,
+                tcs_sim::jerry::JerryPhase::Approaching,
+                900.0,
+                0.0,
+            ),
+            (
+                "jerry_far_calm",
+                "Calm",
+                false,
+                tcs_sim::jerry::JerryPhase::Approaching,
+                900.0,
+                0.0,
+            ),
         ];
         for (name, sea, lights, phase, distance, suspicion) in shots {
             sim.push_command(tcs_sim::Command::SetSeaState(sea.into()));
@@ -960,6 +977,8 @@ mod tests {
                 j.distance = distance;
                 j.suspicion = suspicion;
                 j.circle_sign = 1.0;
+                // Past the glow's fade-in.
+                j.timer = 10.0;
             }
             for _ in 0..2 {
                 jerry.tick(&mut scene, &sim);

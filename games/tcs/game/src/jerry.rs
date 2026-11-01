@@ -6,7 +6,9 @@
 //! (GDD 9); his wings are dark red, seen only up close or against the
 //! glow. He flies level (not riding the ship's pitch and roll), faces the
 //! way he is going, and turns toward the ship once he has noticed it. The
-//! ship's lights don't light him.
+//! ship's lights don't light him. While he is about he also lights up the
+//! horizon in his direction, over the sky and the fogged sea (D-102):
+//! strongest while he is far off, fading as he comes close.
 
 use engine_assets::mesh::MeshBuilder;
 use engine_core::math::{DVec3, Quat, Vec3};
@@ -15,7 +17,7 @@ use engine_render_api::{DrawLight, Hidden, Look};
 use engine_scene::{GlobalTransform, Transform};
 use tcs_sim::jerry::{Jerry, JerryConfig, JerryMood, JerryPhase};
 
-use crate::look_test::LookTest;
+use crate::look_test::{HorizonGlow, LookTest};
 
 pub struct JerryFigure {
     root: Entity,
@@ -133,6 +135,7 @@ impl JerryFigure {
     pub fn tick(&mut self, scene: &mut LookTest, sim: &tcs_sim::Sim) {
         let config = sim.jerry_config();
         let jerry = sim.jerry().filter(Jerry::present);
+        scene.set_horizon_glow(None);
         let world = scene.world_mut();
         let show = jerry.is_some();
         if show != self.shown {
@@ -172,7 +175,32 @@ impl JerryFigure {
                 t.rotation = Quat::from_rotation_z(-side * angle);
             }
         }
+        let h = &config.horizon_glow;
+        scene.set_horizon_glow(Some(HorizonGlow {
+            at,
+            strength: horizon_strength(&jerry, config),
+            width_degrees: h.width_degrees,
+            height_degrees: h.height_degrees,
+        }));
     }
+}
+
+/// How strong his glow on the horizon is (D-102), 0 to 1: full from
+/// `full_distance` out, fading to `near_strength` at `near_distance`, and
+/// faded in as he first shows and out as he goes.
+fn horizon_strength(jerry: &Jerry, config: &JerryConfig) -> f32 {
+    let h = &config.horizon_glow;
+    let span = (h.full_distance - h.near_distance).max(1e-3);
+    let near = ((jerry.distance - h.near_distance) / span).clamp(0.0, 1.0);
+    let by_distance = h.near_strength + (1.0 - h.near_strength) * near;
+    let fade = |seconds: f32| (seconds / h.fade_seconds.max(1e-3)).clamp(0.0, 1.0);
+    let fading = match jerry.phase {
+        JerryPhase::Gone => 0.0,
+        JerryPhase::Approaching => fade(jerry.timer),
+        JerryPhase::Leaving => fade(jerry.phase_seconds - jerry.timer),
+        _ => 1.0,
+    };
+    (h.strength * by_distance * fading).clamp(0.0, 1.0)
 }
 
 /// Which way he faces (yaw; 0 faces -Z): toward the ship while coming in or
@@ -210,5 +238,41 @@ mod tests {
         assert!((facing(&j, &config).abs() - std::f32::consts::PI).abs() < 1e-4);
         j.phase = JerryPhase::Leaving;
         assert!(facing(&j, &config).abs() < 1e-4);
+    }
+
+    #[test]
+    fn his_glow_is_full_far_off_and_fades_close_and_at_the_ends() {
+        let config = JerryConfig::default();
+        let h = config.horizon_glow.clone();
+        let mut j = Jerry {
+            phase: JerryPhase::Circling,
+            distance: 300.0,
+            ..Jerry::default()
+        };
+        assert_eq!(horizon_strength(&j, &config), h.strength);
+        j.distance = h.near_distance;
+        assert!((horizon_strength(&j, &config) - h.near_strength).abs() < 1e-5);
+        j.distance = 10.0;
+        assert!((horizon_strength(&j, &config) - h.near_strength).abs() < 1e-5);
+        // Fading in as he first shows, 1000 m out.
+        j = Jerry {
+            phase: JerryPhase::Approaching,
+            distance: 1000.0,
+            timer: 0.0,
+            ..Jerry::default()
+        };
+        assert_eq!(horizon_strength(&j, &config), 0.0);
+        j.timer = h.fade_seconds / 2.0;
+        assert!((horizon_strength(&j, &config) - 0.5).abs() < 1e-5);
+        j.timer = h.fade_seconds * 2.0;
+        assert_eq!(horizon_strength(&j, &config), 1.0);
+        // And out as he goes.
+        j.phase = JerryPhase::Leaving;
+        j.phase_seconds = 25.0;
+        j.timer = 25.0;
+        assert_eq!(horizon_strength(&j, &config), 0.0);
+        j.phase = JerryPhase::Gone;
+        j.timer = 0.0;
+        assert_eq!(horizon_strength(&j, &config), 0.0);
     }
 }

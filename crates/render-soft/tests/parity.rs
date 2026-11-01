@@ -10,7 +10,7 @@ use engine_core::math::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use engine_core::waves::{Wave, WaveSet};
 use engine_presentation::{Gpu, readback};
 use engine_render_api::{
-    Camera, DrawItem, DryBox, Fog, Lighting, Look, LookConfig, RenderSnapshot, Renderer, Sky,
+    Camera, DrawItem, DryBox, Fog, Glow, Lighting, Look, LookConfig, RenderSnapshot, Renderer, Sky,
     Stars, Water,
 };
 use engine_render_soft::SoftRenderer;
@@ -110,6 +110,7 @@ fn software_and_wgpu_retro_frames_match() {
             }),
         }),
         ui: Default::default(),
+        glow: None,
         vhs: None,
     };
     // A prompt and a progress bar, like the game draws (D-077).
@@ -168,6 +169,97 @@ fn software_and_wgpu_retro_frames_match() {
     eprintln!("software vs wgpu: {differing} of {total} pixels differ");
     // Triangle edges, sky band edges, and transcendental functions round a
     // little differently on each GPU; the look itself must not.
+    assert!(
+        differing * 100 <= total,
+        "{differing} of {total} pixels differ (allowed 1%)"
+    );
+}
+
+/// The horizon glow (D-102) over the sky and the fogged sea, looking toward
+/// it: both renderers draw it the same.
+#[test]
+fn software_and_wgpu_draw_the_same_horizon_glow() {
+    let Some(gpu) = Gpu::headless() else {
+        eprintln!("SKIPPED: no GPU or fallback adapter available");
+        return;
+    };
+    let look = tcs_look();
+    let ramp = |name| look.ramp_id(name).unwrap();
+    let meshes = Assets::new();
+    let eye = DVec3::new(0.0, 6.0, 0.0);
+    let rotation = Quat::from_euler(EulerRot::YXZ, 0.4, -0.02, 0.0);
+    let snapshot = RenderSnapshot {
+        camera: Camera {
+            world_position: eye,
+            rotation,
+            fov_y: 70f32.to_radians(),
+            near: 0.05,
+            far: 2000.0,
+        },
+        draws: Vec::new(),
+        lighting: Lighting::default(),
+        fog: Fog {
+            start: 40.0,
+            end: 600.0,
+            color: look.ramp(ramp("sea"), 0).colors.last().copied().unwrap(),
+        },
+        clear_color: 0,
+        water: Some(Water {
+            center: eye,
+            waves: WaveSet::new(&[Wave {
+                amplitude: 0.5,
+                wavelength: 30.0,
+                direction_degrees: 10.0,
+                speed: 6.8,
+                phase: 0.0,
+            }])
+            .unwrap(),
+            time: 3.0,
+            ramp: ramp("sea"),
+            dry: None,
+        }),
+        sky: Some(Sky {
+            ramp: ramp("sky"),
+            gradient_degrees: 35.0,
+            haze: 0.25,
+            stars: None,
+        }),
+        // A little to the left of straight ahead.
+        glow: Some(Glow {
+            toward: rotation * Vec3::new(-0.3, 0.0, -1.0),
+            strength: 1.0,
+            width_degrees: 50.0,
+            height_degrees: 15.0,
+            ramp: ramp("glow"),
+        }),
+        ui: Default::default(),
+        vhs: None,
+    };
+    let mut soft = SoftRenderer::new(&look, SIZE);
+    soft.render(&snapshot, &meshes).unwrap();
+    let mut wgpu = WgpuRenderer::new(&gpu, &look, SIZE);
+    wgpu.render(&snapshot, &meshes).unwrap();
+    let gpu_pixels = readback::read_texture(&gpu, wgpu.frame_texture(), 1);
+    let cpu_pixels = soft.frame().0;
+
+    // Guard against a vacuous match: the glow's colors show, brightest too.
+    let glow_colors = &look.ramp(ramp("glow"), 0).colors;
+    let glowing = cpu_pixels
+        .iter()
+        .filter(|p| glow_colors.contains(p))
+        .count();
+    assert!(
+        glowing > cpu_pixels.len() / 40,
+        "only {glowing} glow pixels"
+    );
+    assert!(cpu_pixels.contains(&glow_colors[0]), "no bright middle");
+    let differing = gpu_pixels
+        .iter()
+        .zip(cpu_pixels)
+        .filter(|(a, b)| a != b)
+        .count();
+    let total = cpu_pixels.len();
+    eprintln!("glow, software vs wgpu: {differing} of {total} pixels differ ({glowing} glow)");
     assert!(
         differing * 100 <= total,
         "{differing} of {total} pixels differ (allowed 1%)"

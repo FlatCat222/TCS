@@ -122,6 +122,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
         water: None,
         sky: None,
         ui: Default::default(),
+        glow: None,
         vhs: None,
     };
     let gpu_pixels = render(&gpu, &look, &snapshot, &meshes);
@@ -276,6 +277,7 @@ fn golden_cube_scene() {
         water: None,
         sky: None,
         ui: Default::default(),
+        glow: None,
         vhs: None,
     };
     let pixels = render(&gpu, &look, &snapshot, &meshes);

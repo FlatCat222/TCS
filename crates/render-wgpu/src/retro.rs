@@ -20,7 +20,7 @@ use crate::ui::UiPass;
 use crate::vhs::VhsPass;
 use crate::water::WaterPass;
 
-const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16;
+const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16 + 16 * 2;
 const RAMP_TABLE_WIDTH: u32 = 2 + MAX_RAMP_LEN as u32;
 
 pub(crate) struct RetroPath {
@@ -239,6 +239,27 @@ impl RetroPath {
         gpu.queue.submit([encoder.finish()]);
     }
 
+    /// The horizon glow's two vec4s (D-102, render-api `GlowFrame`): toward
+    /// it (x, z), the cosine of its width and the sine of its height; its
+    /// strength (0 for none) and its ramp row.
+    fn glow_params(&self, snapshot: &RenderSnapshot) -> [f32; 8] {
+        let Some(glow) = snapshot.glow else {
+            return [0.0; 8];
+        };
+        let g = glow.prepare();
+        let row = u32::from(g.ramp) * self.tint_count;
+        [
+            g.toward_x,
+            g.toward_z,
+            g.cos_width,
+            g.sin_height,
+            g.strength,
+            row as f32,
+            0.0,
+            0.0,
+        ]
+    }
+
     /// Writes the per-frame uniform and returns the view-projection matrix.
     fn write_frame_uniform(&self, gpu: &Gpu, snapshot: &RenderSnapshot) -> Mat4 {
         let camera = &snapshot.camera;
@@ -267,6 +288,7 @@ impl RetroPath {
             self.tint_count | (u32::from(snapshot.lighting.tint) << 16),
         ]);
         w.f32s(&self.bayer);
+        w.f32s(&self.glow_params(snapshot));
         gpu.queue.write_buffer(&self.frame_uniform, 0, &bytes);
         view_proj
     }

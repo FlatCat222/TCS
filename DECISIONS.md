@@ -817,3 +817,26 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - The hold is still lit by starlight like the open deck. Below decks should really be darker than the deck. That waits for the lighting pass (5), which bakes starlight with occlusion.
 **Checked:** the `tcs-game` tests pass. The CPU/GPU parity and golden tests use their own scenes and are unaffected.
 **Played** (Wayne): good for now; tune later if needed.
+
+### D-102: Jerry's glow on the horizon (2026-10-26)
+**Render boundary change (proposed and approved by Wayne):** an optional `Glow` in the `RenderSnapshot`, like the `Vhs` one but part of the scene (`copy_scene_from` copies it, so the camera feeds see it).
+- **What it holds:** a bearing (`toward`, world space), a strength from 0 to 1, how far it reaches to either side and up (and down over the sea) in degrees, and a hand-made ramp, the new `glow` material in `look.ron` (ffc15e, f07a24, c2401a, 7a1f0e, 5c3a12, brightest first).
+- **The reference (render-api `glow`):** `Glow::prepare` gives a `GlowFrame` once a frame. `GlowFrame::factor` is strongest at the bearing on the horizon. Across, it is the cosine of the angle to the bearing measured against the cosine of the width; up, it is the sine of the elevation against the sine of the height. `glow::over` bands the factor like fog, dithers by it, and picks the color from the ramp by the same factor.
+- **Where it shows:** over the sky, and in place of the fog color wherever fog is drawn (meshes and the sea far off). The ship is not lit by it: real light on surfaces is the lighting pass (5).
+- **Both renderers:** the software renderer calls the reference (the view ray turned into the world by the camera's rotation). The retro GPU path mirrors it in `look.wgsl` (`lit_index`, `glow_factor`, `glow_over`; `shade_lit` now takes the fog color) with two more vec4s in the frame uniform (368 to 400 bytes). It needs no new pass and stays within the downlevel limits. The forward path ignores it.
+**Changed from the proposal:** the first version measured the falloff in angles (`acos` and `asin` per sky or fog pixel). With a full-screen glow, the software renderer's worst frame reached 10.1 ms of its 10 ms budget (6.5 ms average on 2 threads). Measuring in cosines and sines worked out once a frame needs no trigonometry per pixel: 5.9 ms average, 8.9 ms worst. It also makes the middle of the glow broader, which reads better as "the whole horizon in his direction".
+**The game** (`config/jerry.ron` `horizon_glow`, presentation only):
+- `JerryFigure::tick` gives the scene a glow toward him each tick. The scene aims it from the camera.
+- **Strength:** full (1.0) from 250 m out, fading to 0.3 at 40 m (by then he is in plain sight). It fades in over 4 s as he first shows and out over 4 s as he goes.
+- **Reach:** 70° to either side, 14° up and down.
+**Looked at** (`render_views` adds `jerry_far` and `jerry_far_calm`, 900 m out with the lights off, past the fade-in):
+- A wide orange band lights the horizon in his direction, brightest where sky meets sea at his bearing. The ship stands against it as a black silhouette.
+- In a storm (`jerry_storm_dark`, 600 m), more of the scene is fog, so more of the sea glows. In fog the player has the edge (GDD 9).
+- Circling at 150 m, the glow is weaker and lower, under him.
+**Checked:**
+- Unit tests for the factor (full at the bearing, halfway out, up, and down, none outside, straight up, no bearing) and for `over`.
+- A test of his glow strength by distance and phase.
+- A new parity scene: a glow over the sky and fogged sea, with more than 2.5% of the pixels glowing. Software vs GPU: 2 of 57,600 pixels differ on DX12 and on OpenGL. The full scene is unchanged (6 on DX12, 7 on OpenGL), and the golden images are unchanged (no glow draws exactly the old picture).
+- fmt, clippy, the workspace tests, and dependency rules pass.
+**Budgets:** `soft_bench` now always draws the glow at full strength, so it times the costliest night.
+**To judge by playing:** whether the glow is big and bright enough as a warning, and whether its fade as he comes close feels right. Every number is in `jerry.ron`, and the colors are in `look.ron`.

@@ -40,7 +40,8 @@ fn fs_sky(in: SkyOut) -> @location(0) u32 {
     let dir = normalize(p.xyz / p.w);
     let elevation = asin(clamp(dir.y, -1.0, 1.0));
     let light = 1.0 - clamp(elevation / max(sky.params.x, 0.0001), 0.0, 1.0);
-    return shade_lit(ramp_row(sky.iparams.x, 0u), light, sky.params.y, in.clip);
+    let color = shade_lit(ramp_row(sky.iparams.x, 0u), light, sky.params.y, frame.iparams.x, in.clip);
+    return glow_over(color, dir, in.clip);
 }
 
 struct StarOut {

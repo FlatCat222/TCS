@@ -9,12 +9,14 @@
 //! - [`snapshot`]: [`RenderSnapshot`], what the game hands the renderer each
 //!   frame.
 //! - [`renderer`]: the [`Renderer`] trait every renderer implements.
+//! - [`glow`]: a glow on the horizon tinting the sky and fog (D-102).
 //! - [`font`] and [`ui`]: the built-in pixel font and the in-game UI layer
 //!   in the snapshot, with the one CPU rasterizer both retro renderers use
 //!   (D-077).
 
 pub mod extract;
 pub mod font;
+pub mod glow;
 pub mod look;
 pub mod renderer;
 pub mod sky;
@@ -25,6 +27,7 @@ pub mod vhs;
 pub mod water;
 
 pub use extract::{DrawLight, Hidden, MeshInstance, extract_meshes};
+pub use glow::{Glow, GlowFrame};
 pub use look::{Look, LookConfig, LookError, RampId};
 pub use renderer::{RenderError, Renderer};
 pub use sky::{Sky, Stars};

@@ -25,10 +25,11 @@ mod water;
 
 use engine_assets::{Assets, Mesh};
 use engine_core::jobs;
-use engine_core::math::{Mat3, Mat4, Vec3, Vec4};
+use engine_core::math::{Mat3, Mat4, Quat, Vec3, Vec4};
 use engine_render_api::look::{draw_light, fog_factor, light_level};
 use engine_render_api::{
-    Fog, Look, RenderError, RenderSnapshot, Renderer, WaterGrid, clamp_internal_resolution,
+    Fog, GlowFrame, Look, RenderError, RenderSnapshot, Renderer, WaterGrid,
+    clamp_internal_resolution,
 };
 
 use crate::raster::{ClipVert, ScreenTri, fill, setup_triangle};
@@ -207,6 +208,23 @@ struct FrameInput<'a> {
     rays: &'a Rays,
     /// View space to the dry box's space (inside is -1..1), if any.
     view_to_dry: Option<Mat4>,
+    /// A glow on the horizon over the sky and fog (D-102), and the camera's
+    /// rotation, which turns a view ray into a world direction for it.
+    glow: Option<GlowFrame>,
+    view_to_world: Quat,
+}
+
+impl FrameInput<'_> {
+    /// `base` with the glow drawn over it, for the view ray `ray` at `(x, y)`.
+    fn glow_over(&self, ray: Vec3, base: u8, x: u32, y: u32) -> u8 {
+        match &self.glow {
+            Some(glow) => {
+                let dir = (self.view_to_world * ray).normalize_or_zero();
+                engine_render_api::glow::over(self.look, glow, dir, base, x, y)
+            }
+            None => base,
+        }
+    }
 }
 
 /// Step 2 for one band.
@@ -220,13 +238,9 @@ fn draw_band(band: &mut Band, input: &FrameInput<'_>) {
         match &input.sky {
             Some(sky) => {
                 for (x, px) in line.iter_mut().enumerate() {
-                    *px = sky.color(
-                        look,
-                        input.fog.color,
-                        input.rays.at(x as u32, y),
-                        x as u32,
-                        y,
-                    );
+                    let ray = input.rays.at(x as u32, y);
+                    let color = sky.color(look, input.fog.color, ray, x as u32, y);
+                    *px = input.glow_over(ray, color, x as u32, y);
                 }
             }
             None => line.fill(input.clear_color),
@@ -261,16 +275,13 @@ fn draw_band(band: &mut Band, input: &FrameInput<'_>) {
                 }
             }
             let fog = fog_factor(view.length(), &input.fog) * tri.fog;
-            band.color[i] = shade::shade(
-                look,
-                tri.ramp,
-                tri.tint,
-                tri.light,
-                fog,
-                input.fog.color,
-                x,
-                y,
-            );
+            // The fog takes the glow's colors where there is one (D-102).
+            let fog_color = if fog > 0.0 {
+                input.glow_over(view, input.fog.color, x, y)
+            } else {
+                input.fog.color
+            };
+            band.color[i] = shade::shade(look, tri.ramp, tri.tint, tri.light, fog, fog_color, x, y);
             band.depth[i] = depth;
         });
     }
@@ -377,6 +388,8 @@ impl Renderer for SoftRenderer {
             water: self.water.batches(),
             rays: &self.rays,
             view_to_dry,
+            glow: snapshot.glow.map(|g| g.prepare()),
+            view_to_world: camera.rotation,
         };
         {
             engine_core::profile_scope!("soft_bands");

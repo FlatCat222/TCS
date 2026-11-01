@@ -95,6 +95,44 @@ pub struct JerryConfig {
     /// His glow never looks smaller than this, degrees across (so it shows
     /// as a few pixels on the horizon; up close it hides inside him).
     pub glow_min_degrees: f32,
+    /// The glow he casts on the horizon, over the sky and the fog in his
+    /// direction (D-102). Presentation only.
+    pub horizon_glow: HorizonGlowConfig,
+}
+
+/// Jerry's glow on the horizon (D-102): full while he is far off, fading as
+/// he comes close (by then he is in plain sight), faded in as he first shows
+/// and out as he goes. Presentation only: the sim ignores it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HorizonGlowConfig {
+    /// 0 to 1 at full.
+    pub strength: f32,
+    /// How far it reaches to either side of him, and above and below the
+    /// horizon, in degrees.
+    pub width_degrees: f32,
+    pub height_degrees: f32,
+    /// Full from this distance out; fading to `near_strength` at
+    /// `near_distance`, meters.
+    pub full_distance: f32,
+    pub near_distance: f32,
+    pub near_strength: f32,
+    /// Seconds to fade in as he first shows, and out as he goes.
+    pub fade_seconds: f32,
+}
+
+impl Default for HorizonGlowConfig {
+    fn default() -> Self {
+        Self {
+            strength: 1.0,
+            width_degrees: 70.0,
+            height_degrees: 14.0,
+            full_distance: 250.0,
+            near_distance: 40.0,
+            near_strength: 0.3,
+            fade_seconds: 4.0,
+        }
+    }
 }
 
 impl Default for JerryConfig {
@@ -133,6 +171,7 @@ impl Default for JerryConfig {
             wing_beat_degrees: 30.0,
             glow_fog: 0.3,
             glow_min_degrees: 1.2,
+            horizon_glow: HorizonGlowConfig::default(),
         }
     }
 }

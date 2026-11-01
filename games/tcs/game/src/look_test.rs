@@ -5,17 +5,17 @@
 //! tick), the player's body box (seen from the overview), and the overview
 //! camera. It fills the snapshot: camera, starlight, fog, sea, sky, and
 //! meshes, the ship's lit by its own lights while they are on (there is no
-//! moon, D-095).
+//! moon, D-095). It also draws Jerry's glow on the horizon over the sky and fog (D-102).
 
 use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
 use engine_assets::{Assets, Mesh};
 
-use engine_core::math::{Mat4, Vec3};
+use engine_core::math::{DVec3, Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
-    Camera, DirectionalLight, DrawLight, DryBox, Fog, Hidden, Lighting, Look, MeshInstance,
+    Camera, DirectionalLight, DrawLight, DryBox, Fog, Glow, Hidden, Lighting, Look, MeshInstance,
     RenderSnapshot, Sky, Stars, Water, extract_meshes,
 };
 use engine_scene::{
@@ -37,8 +37,8 @@ pub struct LookTestConfig {
     pub view_distance: f32,
     pub fog_color: String,
     pub sky_color: String,
-    /// Starlight (there is no moon): a dim ambient and a faint light from
-    /// high above, so shapes read and nothing more.
+    /// Starlight (there is no moon): an ambient (none by default) and a very
+    /// faint light from high above, so shapes read and nothing more (D-101).
     pub ambient: f32,
     pub starlight_direction: (f32, f32, f32),
     pub starlight_intensity: f32,
@@ -67,10 +67,10 @@ impl Default for LookTestConfig {
             view_distance: 3000.0,
             fog_color: "141a26".into(),
             sky_color: "0b0c10".into(),
-            ambient: 0.06,
+            ambient: 0.0,
             starlight_direction: (0.2, -1.0, 0.3),
-            starlight_intensity: 0.12,
-            ship_light: 0.45,
+            starlight_intensity: 0.05,
+            ship_light: 0.55,
             starlight_tint: "starlight".into(),
             ship_light_tint: "lamplight".into(),
             sky_gradient_degrees: 35.0,
@@ -88,6 +88,18 @@ pub struct Lens {
     pub fov_degrees: f32,
     /// How far the camera can see at all, in meters (beyond the fog).
     pub view_distance: f32,
+}
+
+/// A glow on the horizon toward a point in the world (Jerry's, D-102), as
+/// the scene draws it over the sky and fog.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HorizonGlow {
+    /// Where the glow comes from, in the world.
+    pub at: DVec3,
+    /// 0 to 1.
+    pub strength: f32,
+    pub width_degrees: f32,
+    pub height_degrees: f32,
 }
 
 /// The player body box seen from the overview camera, meters.
@@ -108,6 +120,10 @@ pub struct LookTest {
     sea_ramp: u8,
     sky_ramp: u8,
     star_ramp: u8,
+    /// The glow's ramp (none without one in the look), and the glow to
+    /// draw (set each tick).
+    glow_ramp: Option<u8>,
+    horizon_glow: Option<HorizonGlow>,
     /// The look tints for starlight and the ship's lights.
     starlight_tint: u8,
     ship_light_tint: u8,
@@ -199,6 +215,8 @@ impl LookTest {
             sea_ramp: ramp("sea"),
             sky_ramp: ramp("sky"),
             star_ramp: ramp("stars"),
+            glow_ramp: look.ramp_id("glow"),
+            horizon_glow: None,
             starlight_tint: look.tint_id(&config.starlight_tint).unwrap_or(0),
             ship_light_tint: look.tint_id(&config.ship_light_tint).unwrap_or(0),
             fog_color: color(&config.fog_color),
@@ -368,7 +386,23 @@ impl LookTest {
             }),
         });
 
+        snapshot.glow = match (self.horizon_glow, self.glow_ramp) {
+            (Some(g), Some(ramp)) if g.strength > 0.0 => Some(Glow {
+                toward: (g.at - eye).as_vec3(),
+                strength: g.strength,
+                width_degrees: g.width_degrees,
+                height_degrees: g.height_degrees,
+                ramp,
+            }),
+            _ => None,
+        };
+
         extract_meshes(&self.world, alpha, eye, self.ship_light(), snapshot);
+    }
+
+    /// The glow on the horizon to draw from now on, if any (D-102).
+    pub fn set_horizon_glow(&mut self, glow: Option<HorizonGlow>) {
+        self.horizon_glow = glow;
     }
 
     /// The hull's dry box in the world, following the visual ship.
