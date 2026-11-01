@@ -55,11 +55,26 @@ pub fn extract_meshes(
     base: DrawLight,
     snapshot: &mut RenderSnapshot,
 ) {
-    let lit = |e: Entity, mesh, model| {
-        let own = world.get::<DrawLight>(e).map_or(base, |d| *d);
+    extract_meshes_lit(world, alpha, eye, |_| base, snapshot);
+}
+
+/// Like [`extract_meshes`], but the light of each draw without a
+/// [`DrawLight`] of its own comes from `light_at` its (interpolated) world
+/// position: for example from a grid of baked light (D-110).
+pub fn extract_meshes_lit(
+    world: &World,
+    alpha: f32,
+    eye: DVec3,
+    light_at: impl Fn(DVec3) -> DrawLight,
+    snapshot: &mut RenderSnapshot,
+) {
+    let lit = |e: Entity, mesh, pose: GlobalTransform| {
+        let own = world
+            .get::<DrawLight>(e)
+            .map_or_else(|| light_at(pose.translation()), |d| *d);
         DrawItem {
             mesh,
-            model,
+            model: pose.relative_matrix(eye),
             light: own.light,
             fog: own.fog,
             tint: own.tint,
@@ -73,9 +88,7 @@ pub fn extract_meshes(
         snapshot.draws.push(lit(
             e,
             instance.mesh,
-            current
-                .interpolate_from(&previous.0, alpha)
-                .relative_matrix(eye),
+            current.interpolate_from(&previous.0, alpha),
         ));
     }
     let mut still = world.query_filtered::<
@@ -83,9 +96,7 @@ pub fn extract_meshes(
         (Without<Hidden>, Without<PreviousGlobalTransform>),
     >();
     for (e, (instance, current)) in still.iter() {
-        snapshot
-            .draws
-            .push(lit(e, instance.mesh, current.relative_matrix(eye)));
+        snapshot.draws.push(lit(e, instance.mesh, *current));
     }
 }
 
@@ -183,5 +194,32 @@ mod tests {
             .collect();
         got.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert_eq!(got, [(0.0, 0.2, 0), (0.4, 1.0, 3)]);
+    }
+
+    #[test]
+    fn meshes_can_take_light_by_where_they_are() {
+        let mut world = World::new();
+        let mesh = Handle::from_raw(0, 0);
+        for x in [1.0, 3.0] {
+            let e = world.spawn();
+            insert_transform(
+                &mut world,
+                e,
+                Transform::from_translation(DVec3::new(x, 0.0, 0.0)),
+            );
+            world.insert(e, MeshInstance { mesh });
+        }
+        TransformPropagation::new().run(&world);
+
+        let mut snapshot = RenderSnapshot::default();
+        let by_x = |p: DVec3| DrawLight {
+            light: p.x as f32 / 10.0,
+            fog: 1.0,
+            tint: 2,
+        };
+        extract_meshes_lit(&world, 1.0, DVec3::ZERO, by_x, &mut snapshot);
+        let mut got: Vec<f32> = snapshot.draws.iter().map(|d| d.light).collect();
+        got.sort_by(f32::total_cmp);
+        assert_eq!(got, [0.1, 0.3]);
     }
 }

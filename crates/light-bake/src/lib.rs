@@ -14,13 +14,16 @@
 //!   the share that point upward and reach `sky_distance` without hitting
 //!   anything. An open deck sees about all of it, a wall half, a hold none.
 //!
+//! [`bake_grid`] does the same at points spaced through a box (a
+//! [`engine_assets::LightGrid`], D-110), for things that aren't baked.
+//!
 //! Levels are stored as `0..=255` per channel ([`engine_assets::LightBake`]).
 //! The result is the same on every run and every machine: the ray pattern is
 //! fixed and the work is split per vertex.
 
 mod bvh;
 
-use engine_assets::{LIGHT_CHANNELS, LightBake, Mesh, VertexLight};
+use engine_assets::{LIGHT_CHANNELS, LightBake, LightGrid, Mesh, VertexLight};
 use engine_core::math::{Mat3, Mat4, Vec3};
 
 pub use bvh::Bvh;
@@ -113,11 +116,7 @@ pub fn bake(
         }
     }
     let bvh = Bvh::new(triangles);
-    let sky_dirs = if settings.sky {
-        hemisphere(settings.sky_rays)
-    } else {
-        Vec::new()
-    };
+    let sky_dirs = sky_rays(settings);
 
     // One job per vertex, over every surface's vertices at once.
     let flat: Vec<Corner> = corners.iter().flatten().copied().collect();
@@ -135,7 +134,85 @@ pub fn bake(
         meshes.push(lit[next..next + c.len()].to_vec());
         next += c.len();
     }
-    LightBake { key, meshes }
+    LightBake {
+        key,
+        meshes,
+        grid: None,
+    }
+}
+
+/// Bakes the light at every open point of `grid` (D-110), with `surfaces`
+/// blocking it, into its levels; closed points are left dark. A point has
+/// no surface, so a light adds `strength * (1 - distance / reach)` with no
+/// facing, and the sky's share is taken over the half of the world above
+/// it. A grid point is a stand-in for something small placed there (a
+/// figure, a crate), lit from every side.
+pub fn bake_grid(
+    grid: &mut LightGrid,
+    surfaces: &[Surface<'_>],
+    lights: &[PointLight],
+    settings: &BakeSettings,
+) {
+    let mut triangles = Vec::new();
+    for s in surfaces {
+        let points = positions(s.mesh, s.to_bake);
+        for t in s.mesh.indices.as_chunks::<3>().0 {
+            triangles.push([0, 1, 2].map(|i| points[usize::from(t[i])]));
+        }
+    }
+    let bvh = Bvh::new(triangles);
+    let sky_dirs = sky_rays(settings);
+    let points: Vec<Option<Vec3>> = (0..grid.len())
+        .map(|i| grid.open[i].then(|| grid.point(i)))
+        .collect();
+    engine_core::jobs::for_each_chunk_mut(&mut grid.levels, 256, |chunk_index, chunk| {
+        let start = chunk_index * 256;
+        for (k, out) in chunk.iter_mut().enumerate() {
+            *out = match points[start + k] {
+                Some(p) => light_at_point(p, &bvh, lights, &sky_dirs, settings),
+                None => [0; LIGHT_CHANNELS],
+            };
+        }
+    });
+}
+
+/// The light at a grid point, per channel.
+fn light_at_point(
+    p: Vec3,
+    bvh: &Bvh,
+    lights: &[PointLight],
+    sky_dirs: &[Vec3],
+    settings: &BakeSettings,
+) -> VertexLight {
+    let mut levels = [0.0f32; LIGHT_CHANNELS];
+    for light in lights {
+        if light.channel == SKY_CHANNEL || light.channel >= LIGHT_CHANNELS {
+            continue;
+        }
+        let to = light.position - p;
+        let d = to.length();
+        if d >= light.reach || d < 1e-6 || bvh.hits(p, to / d, d) {
+            continue;
+        }
+        levels[light.channel] += light.strength * (1.0 - d / light.reach);
+    }
+    if !sky_dirs.is_empty() {
+        let open = sky_dirs
+            .iter()
+            .filter(|d| d.y > 0.0 && !bvh.hits(p, **d, settings.sky_distance))
+            .count();
+        levels[SKY_CHANNEL] = open as f32 / sky_dirs.len() as f32;
+    }
+    levels.map(|l| (l.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// The sky's rays around +Y, if the sky is baked.
+fn sky_rays(settings: &BakeSettings) -> Vec<Vec3> {
+    if settings.sky {
+        hemisphere(settings.sky_rays)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The light at one corner, per channel.
@@ -451,6 +528,62 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.meshes.len(), 2);
         assert_eq!(a.meshes[0].len(), floor.vertices.len());
+    }
+
+    #[test]
+    fn a_grid_is_lit_where_light_reaches_and_dark_past_a_wall() {
+        let floor = slab(Vec3::new(10.0, 0.2, 10.0));
+        let roof = slab(Vec3::new(8.0, 0.2, 20.0));
+        let wall = slab(Vec3::new(0.2, 4.0, 10.0));
+        let (f, r, w) = (
+            at(Vec3::ZERO),
+            at(Vec3::new(-5.0, 2.0, 0.0)),
+            at(Vec3::new(1.0, 2.0, 0.0)),
+        );
+        let surfaces = [
+            Surface {
+                mesh: &floor,
+                to_bake: f,
+            },
+            Surface {
+                mesh: &roof,
+                to_bake: r,
+            },
+            Surface {
+                mesh: &wall,
+                to_bake: w,
+            },
+        ];
+        let lamp = PointLight {
+            position: Vec3::new(-2.0, 1.5, 0.0),
+            strength: 1.0,
+            reach: 5.0,
+            channel: 3,
+        };
+        let mut grid =
+            LightGrid::covering(Vec3::new(-4.0, 0.5, -1.0), Vec3::new(4.0, 1.5, 1.0), 1.0);
+        // A point inside the wall, closed.
+        let inside = (0..grid.len())
+            .find(|&i| grid.point(i).abs_diff_eq(Vec3::new(1.0, 1.5, 0.0), 1e-4))
+            .unwrap();
+        grid.open[inside] = false;
+        bake_grid(&mut grid, &surfaces, &[lamp], &BakeSettings::default());
+        let at_point = |p: Vec3| {
+            let i = (0..grid.len())
+                .find(|&i| grid.point(i).abs_diff_eq(p, 1e-4))
+                .unwrap();
+            grid.levels[i].map(|l| f32::from(l) / 255.0)
+        };
+        // 1 m from the lamp, no facing: (1 - 1/5) * 1.
+        let near = at_point(Vec3::new(-2.0, 0.5, 0.0));
+        assert!((near[3] - 0.8).abs() < 0.01, "{near:?}");
+        // Under the roof: no sky. Out in the open, past the wall: sky, and
+        // no lamp.
+        assert!(near[SKY_CHANNEL] < 0.1, "{near:?}");
+        let past = at_point(Vec3::new(3.0, 0.5, 0.0));
+        assert_eq!(past[3], 0.0, "behind the wall");
+        assert!(past[SKY_CHANNEL] > 0.5, "{past:?}");
+        assert_eq!(grid.levels[inside], [0; LIGHT_CHANNELS], "closed");
     }
 
     #[test]

@@ -20,16 +20,20 @@
     ambient: 0.0,
     starlight_direction: (0.2, -1.0, 0.3),
     starlight_intensity: 0.05,
-    // Light the ship's lights add, while any is on, to what isn't baked
-    // (instruments, crates, figures, the weapon in hand; not the sea or sky;
-    // 0 to 1, like the light levels above). Baked surfaces use sky_light
-    // and lamp_light below instead (D-109).
+    // Light the ship's lights add, while any is on, to what isn't baked, only
+    // when there is no grid of baked light (a bake that doesn't match the
+    // ship; 0 to 1, like the light levels above). Otherwise baked surfaces
+    // use sky_light and lamp_light (D-109), and the rest figure_light (D-110).
     ship_light: 0.55,
     // Baked light (D-109): how bright the open sky is on the ship's surfaces
     // (the share of the sky each corner sees times this), and how bright the
     // lamps are while their switch is on (their baked light times this).
     sky_light: 0.06,
     lamp_light: 1.8,
+    // How bright the lamps make what isn't baked (figures, crates,
+    // instruments, the weapon in hand): the grid of baked light where each
+    // one is, times this, while its switch is on (D-110).
+    figure_light: 1.5,
     // The colors of starlight and of the ship's lights: tints in look.ron.
     starlight_tint: "starlight",
     ship_light_tint: "lamplight",
@@ -48,8 +52,9 @@
     light_cell: 0.75,
     // How the ship's light is baked (D-108): rays per corner for the share of
     // the sky it sees, how far a ray must travel to count as reaching the
-    // sky (meters), and how far off a surface rays start. After changing
+    // sky (meters), how far off a surface rays start, and how far apart the
+    // points of the grid of light are (meters, D-110). After changing
     // anything the bake depends on, ship a new bake:
     // UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake
-    bake: (sky_rays: 64, sky_distance: 200.0, offset: 0.01),
+    bake: (sky_rays: 64, sky_distance: 200.0, offset: 0.01, grid_spacing: 1.0),
 )

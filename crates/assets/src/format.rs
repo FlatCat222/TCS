@@ -44,7 +44,8 @@ impl AssetKind {
         match self {
             // 2: meshes carry baked light (D-109).
             Self::Mesh => 2,
-            Self::LightBake => 1,
+            // 2: a bake can carry a grid of light (D-110).
+            Self::LightBake => 2,
         }
     }
 }
@@ -110,13 +111,28 @@ pub fn write_light_bake(bake: &LightBake) -> Result<Vec<u8>, FormatError> {
     write(AssetKind::LightBake, bake)
 }
 
-/// Decodes a light bake.
+/// Decodes a light bake, upgrading older format versions.
 pub fn read_light_bake(bytes: &[u8]) -> Result<LightBake, FormatError> {
     let (version, body) = read_header(bytes, AssetKind::LightBake)?;
     match version {
-        1 => Ok(postcard::from_bytes(body)?),
+        1 => {
+            let v1: LightBakeV1 = postcard::from_bytes(body)?;
+            Ok(LightBake {
+                key: v1.key,
+                meshes: v1.meshes,
+                grid: None,
+            })
+        }
+        2 => Ok(postcard::from_bytes(body)?),
         _ => unreachable!("read_header rejects unknown versions"),
     }
+}
+
+/// A light bake as version 1 wrote it: no grid.
+#[derive(serde::Deserialize, Serialize)]
+struct LightBakeV1 {
+    key: u64,
+    meshes: Vec<Vec<crate::light::VertexLight>>,
 }
 
 fn write<T: Serialize>(kind: AssetKind, body: &T) -> Result<Vec<u8>, FormatError> {
@@ -163,9 +179,13 @@ mod tests {
 
     #[test]
     fn light_bake_round_trips_and_is_not_a_mesh() {
+        let mut grid = crate::light::LightGrid::covering(Vec3::ZERO, Vec3::ONE, 0.5);
+        grid.levels[4] = [9; 8];
+        grid.open[5] = false;
         let bake = LightBake {
             key: 42,
             meshes: vec![vec![[1, 2, 3, 4, 5, 6, 7, 8]; 3], vec![]],
+            grid: Some(grid),
         };
         let bytes = write_light_bake(&bake).unwrap();
         assert_eq!(read_light_bake(&bytes).unwrap(), bake);
@@ -173,6 +193,22 @@ mod tests {
             read_mesh(&bytes),
             Err(FormatError::WrongKind { .. })
         ));
+    }
+
+    /// A version 1 bake (before the grid) still reads, with no grid.
+    #[test]
+    fn a_version_1_light_bake_reads_without_a_grid() {
+        let v1 = LightBakeV1 {
+            key: 7,
+            meshes: vec![vec![[3; 8]; 2]],
+        };
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&MAGIC);
+        bytes.extend_from_slice(&(AssetKind::LightBake as u16).to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        let bytes = postcard::to_extend(&v1, bytes).unwrap();
+        let bake = read_light_bake(&bytes).unwrap();
+        assert_eq!((bake.key, bake.meshes, bake.grid), (7, v1.meshes, None));
     }
 
     /// A version 1 file (before baked light) still reads, unbaked.

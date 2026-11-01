@@ -10,11 +10,15 @@
 //! (or the file is missing), the game bakes at startup instead, and says so
 //! in the log. `UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake`
 //! rewrites the file.
+//!
+//! The bake also holds a grid of light through the ship (D-110), points
+//! `grid_spacing` apart, for lighting what isn't baked: figures, crates,
+//! instruments, and the weapon in hand.
 
 use std::path::Path;
 
-use engine_assets::{LIGHT_CHANNELS, LightBake, format};
-use engine_core::math::Mat4;
+use engine_assets::{LIGHT_CHANNELS, LightBake, LightGrid, format};
+use engine_core::math::{Mat4, Vec3};
 use engine_light_bake::{BakeSettings, PointLight, Surface};
 use serde::{Deserialize, Serialize};
 use tcs_sim::layout::ShipLayout;
@@ -26,7 +30,7 @@ use crate::look_test::LookTest;
 pub const BAKE_FILE: &str = "light/ship.bake";
 
 /// Bumped whenever the way light is baked changes, so older bakes go stale.
-pub const BAKE_VERSION: u32 = 1;
+pub const BAKE_VERSION: u32 = 2;
 
 /// How the ship's light is baked (`look_test.ron`, `bake`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +42,9 @@ pub struct BakeConfig {
     pub sky_distance: f32,
     /// Rays start this far off a surface so it doesn't shade itself, m.
     pub offset: f32,
+    /// Meters between the points of the grid of light that lights what
+    /// isn't baked: figures, crates, instruments, the weapon in hand (D-110).
+    pub grid_spacing: f32,
 }
 
 impl Default for BakeConfig {
@@ -46,6 +53,7 @@ impl Default for BakeConfig {
             sky_rays: 64,
             sky_distance: 200.0,
             offset: 0.01,
+            grid_spacing: 1.0,
         }
     }
 }
@@ -107,7 +115,41 @@ pub fn bake(
         sky_distance: config.sky_distance,
         offset: config.offset,
     };
-    engine_light_bake::bake(&surfaces, &lights, &settings, key)
+    let mut bake = engine_light_bake::bake(&surfaces, &lights, &settings, key);
+    let mut grid = light_grid(layout, config.grid_spacing);
+    engine_light_bake::bake_grid(&mut grid, &surfaces, &lights, &settings);
+    bake.grid = Some(grid);
+    bake
+}
+
+/// Grid points this close to a solid count as inside it, meters: rays from
+/// right on a surface could miss it or hit it.
+const GRID_CLEARANCE: f32 = 0.05;
+
+/// A dark grid over the whole ship, in ship space (D-110), with the points
+/// inside (or right on) a solid closed.
+fn light_grid(layout: &ShipLayout, spacing: f32) -> LightGrid {
+    let boxes: Vec<(Vec3, Vec3)> = layout
+        .solids
+        .iter()
+        .map(|s| (Vec3::from(s.min), Vec3::from(s.max)))
+        .collect();
+    let (min, max) = boxes.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), &(a, b)| (lo.min(a), hi.max(b)),
+    );
+    if min.x > max.x {
+        return LightGrid::covering(Vec3::ZERO, Vec3::ZERO, spacing);
+    }
+    let mut grid = LightGrid::covering(min - spacing, max + spacing, spacing);
+    for i in 0..grid.len() {
+        let p = grid.point(i);
+        grid.open[i] = !boxes.iter().any(|&(a, b)| {
+            let (a, b) = (a - GRID_CLEARANCE, b + GRID_CLEARANCE);
+            p.cmpgt(a).all() && p.cmplt(b).all()
+        });
+    }
+    grid
 }
 
 /// The shipped bake if it matches these inputs, or a fresh one (logged).
@@ -261,5 +303,45 @@ mod tests {
         assert!(hold_dark > 0.8, "{hold_dark}");
         assert!(hold_lamp > 0.2, "{hold_lamp}");
         assert_eq!(deck_lamp, 0.0, "the deck isn't lit from below it");
+    }
+
+    /// The grid of light (D-110) reads as the ship should: lit beside the
+    /// hold's lamp by the switch below, the main deck by the bridge switch
+    /// and not from below, and nothing from the lamps out at sea.
+    #[test]
+    fn the_grid_lights_figures_by_where_they_stand() {
+        let ship: ShipConfig = load("ship.ron");
+        let voyage: VoyageConfig = load("voyage.ron");
+        let bake = read(&root().join("assets").join(BAKE_FILE)).expect("a shipped bake");
+        let grid = bake.grid.as_ref().expect("a grid of light");
+        let bridge = 1 + voyage.lights.switch_index("bridge").unwrap();
+        let below = 1 + voyage.lights.switch_index("below deck").unwrap();
+        let lamp = |name: &str| {
+            let l = ship.layout.lamps.iter().find(|l| l.name == name).unwrap();
+            Vec3::from(l.position)
+        };
+        let closed = grid.open.iter().filter(|o| !**o).count();
+        eprintln!(
+            "grid: {:?} points, {} closed, {} KB",
+            grid.size,
+            closed,
+            grid.bytes() / 1024
+        );
+        assert!(closed > 0 && closed < grid.len() / 2, "{closed}");
+
+        // A skeleton's middle a meter from the hold lamp, below it.
+        let hold = grid.sample(lamp("hold_lamp") + Vec3::new(1.0, -0.6, 0.0));
+        assert!(hold[below] > 0.3, "{hold:?}");
+        assert_eq!(hold[bridge], 0.0, "the deck lights don't reach the hold");
+        // On the main deck by an aft rail lantern.
+        let deck = grid.sample(lamp("rail_lantern_port_aft") + Vec3::new(1.5, -0.8, 0.0));
+        assert!(deck[bridge] > 0.3, "{deck:?}");
+        assert_eq!(deck[below], 0.0, "the lights below don't reach the deck");
+        assert!(deck[0] > 0.5, "the open deck sees the sky: {deck:?}");
+        // Well off the ship: nothing.
+        assert_eq!(
+            grid.sample(Vec3::new(40.0, 2.0, 0.0)),
+            [0.0; LIGHT_CHANNELS]
+        );
     }
 }

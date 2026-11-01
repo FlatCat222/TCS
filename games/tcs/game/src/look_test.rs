@@ -6,8 +6,9 @@
 //! camera. It fills the snapshot: camera, starlight, fog, sea, sky, and
 //! meshes. There is no moon (D-095): the ship's surfaces are lit by their
 //! baked light, mixed each frame by which switches are on (D-109), and what
-//! isn't baked by `ship_light` while any is on. It also draws Jerry's glow
-//! over the sky and fog (D-102).
+//! isn't baked (figures, crates, instruments) by the grid of baked light
+//! where it is (D-110). It also draws Jerry's glow over the sky and fog
+//! (D-102).
 
 use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
@@ -18,7 +19,7 @@ use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
     Camera, ChannelLight, DirectionalLight, DrawLight, DryBox, Fog, Glow, Hidden, Lighting, Look,
-    MeshInstance, RenderSnapshot, Sky, Stars, Water, extract_meshes,
+    MeshInstance, RenderSnapshot, Sky, Stars, Water, extract_meshes_lit,
 };
 use engine_scene::{
     GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
@@ -44,15 +45,20 @@ pub struct LookTestConfig {
     pub ambient: f32,
     pub starlight_direction: (f32, f32, f32),
     pub starlight_intensity: f32,
-    /// Light the ship's lights add, while any is on, to what isn't baked
-    /// (instruments, crates, figures, the weapon in hand; not the sea or
-    /// sky). Baked surfaces use `sky_light` and `lamp_light` (D-109).
+    /// Light the ship's lights add, while any is on, to what isn't baked,
+    /// when there is no grid of baked light to light it by (a bake that
+    /// doesn't match the ship). Baked surfaces use `sky_light` and
+    /// `lamp_light` (D-109); the rest `figure_light` (D-110).
     pub ship_light: f32,
     /// Baked light (D-109): how bright the open sky is on the ship's
     /// surfaces (their share of the sky times this), and how bright the
     /// lamps are while their switch is on (their baked light times this).
     pub sky_light: f32,
     pub lamp_light: f32,
+    /// How bright the lamps make what isn't baked (figures, crates,
+    /// instruments, the weapon in hand): the grid of baked light where it
+    /// is, times this, while its switch is on (D-110).
+    pub figure_light: f32,
     /// The colors of starlight and of the ship's lights: tint names from
     /// `look.ron` (D-100).
     pub starlight_tint: String,
@@ -87,6 +93,7 @@ impl Default for LookTestConfig {
             ship_light: 0.55,
             sky_light: 0.06,
             lamp_light: 1.0,
+            figure_light: 0.9,
             starlight_tint: "starlight".into(),
             ship_light_tint: "lamplight".into(),
             sky_gradient_degrees: 35.0,
@@ -400,6 +407,53 @@ impl LookTest {
         }
     }
 
+    /// The ship's pose `alpha` of the way from the last tick to this one.
+    fn ship_pose(&self, alpha: f32) -> GlobalTransform {
+        match (
+            self.world.get::<GlobalTransform>(self.ship),
+            self.world.get::<PreviousGlobalTransform>(self.ship),
+        ) {
+            (Some(current), Some(previous)) => current.interpolate_from(&previous.0, alpha),
+            (Some(current), None) => *current,
+            _ => GlobalTransform::IDENTITY,
+        }
+    }
+
+    /// The light the ship's lights add at `at` in the world (D-110), with
+    /// the ship at `ship`: from the grid of baked light, the lamps of every
+    /// switch that is on, times `figure_light`, in their color. The grid's
+    /// sky is left out: the scene's starlight already lights what isn't
+    /// baked. Without a grid, `ship_light` everywhere.
+    fn light_at(&self, at: DVec3, ship: &GlobalTransform) -> DrawLight {
+        let Some(grid) = self.light_bake.as_ref().and_then(|b| b.grid.as_ref()) else {
+            return self.ship_light();
+        };
+        if self.switches_on == 0 {
+            return self.ship_light();
+        }
+        let local = ship.rotation().as_dquat().inverse() * (at - ship.translation());
+        let levels = grid.sample(local.as_vec3());
+        let lamps: f32 = levels
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|&(i, _)| self.switches_on & (1 << (i - 1)) != 0)
+            .map(|(_, level)| level)
+            .sum();
+        DrawLight {
+            light: lamps * self.config.figure_light,
+            fog: 1.0,
+            tint: self.ship_light_tint,
+        }
+    }
+
+    /// The light the ship's lights add at `at` in the world right now
+    /// (`alpha` between ticks), for things drawn straight into the snapshot
+    /// (the weapon in hand).
+    pub fn light_at_world(&self, at: DVec3, alpha: f32) -> DrawLight {
+        self.light_at(at, &self.ship_pose(alpha))
+    }
+
     /// The baked light's channels now (D-109): channel 0, the sky, at
     /// `sky_light` in starlight; channel `1 + i`, switch `i`'s lamps, at
     /// `lamp_light` in the ship's light color while it is on.
@@ -505,7 +559,14 @@ impl LookTest {
             _ => None,
         };
 
-        extract_meshes(&self.world, alpha, eye, self.ship_light(), snapshot);
+        let ship = self.ship_pose(alpha);
+        extract_meshes_lit(
+            &self.world,
+            alpha,
+            eye,
+            |at| self.light_at(at, &ship),
+            snapshot,
+        );
     }
 
     /// The glow on the horizon to draw from now on, if any (D-102).

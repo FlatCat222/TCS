@@ -5,10 +5,12 @@
 //! of the fog (`glow_fog`), so his fire reads from far off and through fog
 //! (GDD 9); his wings are dark red, seen only up close or against the
 //! glow. He flies level (not riding the ship's pitch and roll), faces the
-//! way he is going, and turns toward the ship once he has noticed it. The
-//! ship's lights don't light him. While he is about he also lights up the
-//! horizon in his direction, over the sky and the fogged sea (D-102):
-//! strongest while he is far off, fading as he comes close.
+//! way he is going, and turns toward the ship once he has noticed it. His
+//! fire isn't lit by the ship's lights; his wings are, from the grid of
+//! baked light, should he come within their reach (D-110). While he is
+//! about he also lights up the horizon in his direction, over the sky and
+//! the fogged sea (D-102): strongest while he is far off, fading as he
+//! comes close.
 
 use engine_assets::mesh::MeshBuilder;
 use engine_core::math::{DVec3, Quat, Vec3};
@@ -56,16 +58,13 @@ impl JerryFigure {
             fog: config.glow_fog,
             tint: 0,
         };
-        let dark = DrawLight {
-            light: 0.0,
-            fog: 1.0,
-            tint: 0,
-        };
         let mut parts = Vec::new();
         let mut piece = |scene: &mut LookTest, name, parent, local, size, ramp, light| {
             let mesh = boxed(scene, size, ramp);
             let e = scene.add_part(name, parent, local, Some(mesh));
-            scene.world_mut().insert(e, light);
+            if let Some(light) = light {
+                scene.world_mut().insert(e, light);
+            }
             scene.world_mut().insert(e, Hidden);
             parts.push(e);
             e
@@ -77,7 +76,7 @@ impl JerryFigure {
             at(0.0, 0.0, 0.0),
             Vec3::new(3.0, 2.5, 12.0),
             fire,
-            glow,
+            Some(glow),
         );
         piece(
             scene,
@@ -86,7 +85,7 @@ impl JerryFigure {
             at(0.0, 0.8, -7.5),
             Vec3::new(1.6, 1.6, 4.0),
             fire,
-            glow,
+            Some(glow),
         );
         piece(
             scene,
@@ -95,7 +94,7 @@ impl JerryFigure {
             at(0.0, 0.0, 10.5),
             Vec3::new(1.0, 1.0, 9.0),
             fire,
-            glow,
+            Some(glow),
         );
         // The glow: a unit box, scaled each tick.
         let glow_part = piece(
@@ -105,7 +104,7 @@ impl JerryFigure {
             at(0.0, 0.0, 0.0),
             Vec3::splat(1.0 / k),
             fire,
-            glow,
+            Some(glow),
         );
         let mut wings = [root; 2];
         for (i, side) in [-1.0f32, 1.0].into_iter().enumerate() {
@@ -117,7 +116,7 @@ impl JerryFigure {
                 at(5.0 * side, 0.0, 0.0),
                 Vec3::new(10.0, 0.4, 5.0),
                 wing,
-                dark,
+                None,
             );
             wings[i] = pivot;
         }
