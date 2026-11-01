@@ -883,3 +883,21 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - **Later:** Jerry's final look and how his visits change across deliveries (GDD 24).
 - **Not merged:** borderless fullscreen (D-092) is still on its own branch.
 **Next:** the lighting pass, proposed before any code since it touches the render boundary and the asset pipeline.
+
+### D-105: The lighting pass, designed (milestone 5) (2026-11-01)
+**Decisions (Wayne, choosing between proposed options):**
+- **Light is baked at mesh corners**, with the ship's boxes split into cells of about 0.75 m. Light changes in chunky, banded, dithered steps across a surface. Lightmaps (light textures) were the alternative, with finer light but texture coordinates on every mesh and texture sampling in the software renderer.
+- **Every setting uses baked light** for the ship's lights. Live lights arrive with the fire in 4b, as moving lights added on top of the baked ones. Whether a high setting gets anything more is decided later. **Why:** live light without shadows would shine through the decks, so a higher setting would see more in the dark, against D-099. Live shadows from point lights are costly and awkward on OpenGL.
+- **Two switches:** the bridge switch for the deck lanterns and the cabin's main light, and a second switch below deck for the lights there, which show less from outside (GDD 6.4).
+**My defaults (to confirm or change):**
+- The below-deck switch is at the foot of the main hatch ladder on the lower deck.
+- Starlight is baked as how much open sky each corner can see, so the hold is dark when the lights are out.
+**Steps** (each a small commit; render-boundary details shown before they are built):
+1. **The ship's lights as data** (position, tint, strength, reach, switch), and the second switch in the sim, with Jerry's sight by which lights are on.
+2. **Splitting the ship's boxes** into cells, with the software renderer timed against its budget before going on.
+3. **The baker:** a new engine crate with no GPU code. It bakes per-corner light for each light (rays against the ship, so decks and walls block it) and the sky's share for starlight. The result goes to a versioned file in `assets/`, with a test that fails when it no longer matches `ship.ron`; developer builds bake at startup when it is stale.
+4. **The render boundary:** per-corner baked light for each light group alongside the meshes, and each group's on/off brightness and tint in the snapshot. Both renderers combine the groups that are on at each corner (the strongest light's tint wins) and shade per pixel as before. The software renderer interpolates light with perspective correction. A parity test, and new golden images.
+5. **Creatures lit from a grid of baked light** (about 1 m): skeletons, Jerry near the ship, and the weapon in hand, through the existing per-draw light.
+6. **More lights:** a few lanterns on deck, the cabin's main light, and lights below deck.
+7. **The skeletons' dripping water** (from milestone 2).
+8. Playing it, then closing milestone 5.
