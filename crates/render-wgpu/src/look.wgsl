@@ -20,7 +20,8 @@ struct Frame {
     // The horizon glow (render-api `glow`, D-102). xy: toward it (world x,
     // z, unit); z: the cosine of its width; w: the sine of its height.
     glow: vec4<f32>,
-    // x: strength 0..1 (0: no glow); y: the glow ramp's row.
+    // x: strength 0..1 (0: no glow); y: the glow ramp's row; z: the sine of
+    // its center's elevation.
     glow_s: vec4<f32>,
 };
 
@@ -74,7 +75,7 @@ fn glow_factor(dir: vec3<f32>) -> f32 {
     }
     let cos_angle = (dir.x * frame.glow.x + dir.z * frame.glow.y) / flat_len;
     let across = max((cos_angle - frame.glow.z) / max(1.0 - frame.glow.z, 1e-6), 0.0);
-    let up = max(1.0 - abs(dir.y) / max(frame.glow.w, 1e-6), 0.0);
+    let up = max(1.0 - abs(dir.y - frame.glow_s.z) / max(frame.glow.w, 1e-6), 0.0);
     return frame.glow_s.x * min(across, 1.0) * up;
 }
 

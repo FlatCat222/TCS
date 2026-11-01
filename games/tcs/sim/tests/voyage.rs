@@ -1002,7 +1002,7 @@ fn jerry_breathes_fire_on_a_lit_ship() {
         sim.push_command(Command::AddPlayer { player: 1 });
         sim.push_command(Command::SummonJerry);
         sim.tick(1.0 / hz);
-        assert_eq!(jerry_phase(&sim), JerryPhase::Approaching);
+        assert_eq!(jerry_phase(&sim), JerryPhase::Passing);
         stand(&mut sim, (0.0, 2.0, -3.0)); // out on the main deck
         let spawned = sim.voyage_status().skeletons_spawned;
         let at = until(&mut sim, hz, 180.0, |s| {
@@ -1053,7 +1053,7 @@ fn jerry_breathes_fire_on_a_lit_ship() {
 #[test]
 fn a_dark_ship_rides_out_jerrys_visit() {
     let mut config = sim_config(13);
-    config.jerry.closest_distance = (250.0, 250.0);
+    config.jerry.pass_distance = (250.0, 250.0);
     let mut sim = Sim::new(config).unwrap();
     sim.push_command(Command::SetLights(false));
     sim.push_command(Command::SummonJerry);
@@ -1065,7 +1065,7 @@ fn a_dark_ship_rides_out_jerrys_visit() {
     assert!(!s.lights_on);
     assert_eq!(s.jerry_breaths, 0);
     assert!(!s.electrics_damaged);
-    assert!(gone > 100.0, "a long visit: {gone} s");
+    assert!(gone > 80.0, "a whole pass: {gone} s");
     assert_eq!(sim.jerry().unwrap().suspicion, 0.0);
 }
 
@@ -1074,14 +1074,15 @@ fn a_dark_ship_rides_out_jerrys_visit() {
 #[test]
 fn a_shot_gives_a_dark_ship_away() {
     let mut config = sim_config(14);
-    config.jerry.closest_distance = (250.0, 250.0);
+    config.jerry.pass_distance = (250.0, 250.0);
     let mut sim = Sim::new(config).unwrap();
     sim.push_command(Command::SetLights(false));
     sim.push_command(Command::SummonJerry);
+    // Within his lit sight, out of his dark sight.
     until(&mut sim, 60.0, 60.0, |s| {
-        jerry_phase(s) == JerryPhase::Circling
+        s.jerry().unwrap().distance < 330.0
     })
-    .expect("circling");
+    .expect("passing");
     assert!(!sim.jerry().unwrap().sees_ship);
     // Draw, then fire at the floor.
     act(&mut sim, 0.0, -1.2, true, false);

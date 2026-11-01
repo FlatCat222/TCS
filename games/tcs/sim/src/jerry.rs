@@ -1,6 +1,7 @@
 //! Jerry, the fire dragon (GDD 9, D-093): at most one visit a night. He
-//! shows first as a glow on the horizon, comes in to circle the ship at a
-//! distance for a while, and leaves. He doesn't seek out light, but light
+//! shows first as a glow on the horizon and flies past the ship in a straight
+//! line, near or far, and away over the other horizon (D-103: he passes by;
+//! circling would mean he had seen the ship). He doesn't seek out light, but light
 //! decides how far off he can see the ship: lit, from far away; dark, only
 //! when his path passes close. A gunshot gives the ship away for a moment,
 //! and fog shortens his sight as it does the player's.
@@ -12,8 +13,9 @@
 //! ship once ([`JerryEvent::Breath`]), then leaves. What the breath breaks is
 //! up to the sim (`Sim::run_jerry`).
 //!
-//! His path is kept as a bearing and a distance from the ship, ship space,
-//! at a fixed height. Tunables are in `config/jerry.ron`.
+//! His pass is a straight line in ship space at a fixed height, set when he
+//! arrives (where it comes closest, how close, which way he flies); where he
+//! is is kept as a bearing and a distance from the ship. Tunables are in `config/jerry.ron`.
 
 use bevy_reflect::Reflect;
 use engine_core::math::Vec3;
@@ -33,18 +35,12 @@ pub struct JerryConfig {
     pub altitude: f32,
     /// Where he first shows (the glow on the horizon), meters from the ship.
     pub horizon_distance: f32,
-    /// Seconds from the glow on the horizon to circling the ship.
-    pub approach_seconds: f32,
-    /// How long he circles, seconds (picked between).
-    pub linger_seconds: (f32, f32),
-    /// While circling he starts and ends this far off, meters...
-    pub circle_distance: f32,
-    /// ...and comes in to somewhere in this range at the middle of it
-    /// (picked each visit): some visits pass close, most don't.
-    pub closest_distance: (f32, f32),
-    /// How fast he circles, degrees a second.
-    pub circle_degrees_per_second: f32,
-    /// Seconds from leaving to gone over the horizon.
+    /// How fast he flies past, meters a second.
+    pub speed: f32,
+    /// How close his pass comes to the ship, meters (picked each visit):
+    /// some visits pass close, most don't.
+    pub pass_distance: (f32, f32),
+    /// Seconds from breathing fire to gone over the horizon.
     pub leave_seconds: f32,
     /// How far off he can see the ship with its lights on, and dark, meters.
     pub lit_sight: f32,
@@ -142,11 +138,8 @@ impl Default for JerryConfig {
             window: (0.25, 0.75),
             altitude: 30.0,
             horizon_distance: 1000.0,
-            approach_seconds: 30.0,
-            linger_seconds: (60.0, 90.0),
-            circle_distance: 300.0,
-            closest_distance: (60.0, 220.0),
-            circle_degrees_per_second: 3.0,
+            speed: 22.0,
+            pass_distance: (60.0, 220.0),
             leave_seconds: 25.0,
             lit_sight: 350.0,
             dark_sight: 90.0,
@@ -193,10 +186,8 @@ pub enum JerryPhase {
     /// Not about.
     #[default]
     Gone,
-    /// From the horizon toward the ship.
-    Approaching,
-    /// Circling at a distance.
-    Circling,
+    /// Flying past, from one horizon to the other.
+    Passing,
     /// Coming in to breathe fire.
     Attacking,
     /// Off over the horizon.
@@ -252,10 +243,13 @@ pub struct Jerry {
     /// The distance when the current phase began (attacking and leaving go
     /// from there).
     pub from_distance: f32,
-    /// This visit's closest pass while circling, meters.
-    pub closest: f32,
-    /// +1 or -1: which way he circles.
-    pub circle_sign: f32,
+    /// This visit's pass: the bearing of its closest point, how close that
+    /// is (meters), which way he flies along it (+1 or -1), and how far
+    /// along it he is (meters from the closest point, negative before it).
+    pub pass_bearing: f32,
+    pub pass_distance: f32,
+    pub side: f32,
+    pub along: f32,
     /// 0 to 1: how sure he is there's a ship out there.
     pub suspicion: f32,
     /// Seconds left of a gunshot giving the ship away.
@@ -275,22 +269,52 @@ impl Jerry {
         self.phase != JerryPhase::Gone
     }
 
-    /// A visit begins: a glow on the horizon at a random bearing.
+    /// A visit begins: a glow on the horizon, at the start of a pass picked
+    /// now (where it comes closest, how close, which way he flies).
     pub fn arrive(&mut self, config: &JerryConfig, rng: &mut SimRng) {
-        let (lo, hi) = config.closest_distance;
+        let (lo, hi) = config.pass_distance;
         *self = Self {
             visits: self.visits + 1,
             breaths: self.breaths,
-            bearing: rng.range(-std::f32::consts::PI, std::f32::consts::PI),
-            circle_sign: if rng.next_f32() < 0.5 { -1.0 } else { 1.0 },
-            closest: rng.range(lo, hi.max(lo)),
+            pass_bearing: rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+            side: if rng.next_f32() < 0.5 { -1.0 } else { 1.0 },
+            pass_distance: rng.range(lo, hi.max(lo)),
             ..Self::default()
         };
-        // How long he circles is picked now too, so the visit is set once
-        // it starts.
-        let (lo, hi) = config.linger_seconds;
-        self.phase_seconds = rng.range(lo, hi.max(lo));
-        self.enter(JerryPhase::Approaching, config.horizon_distance);
+        self.start_pass(config);
+    }
+
+    /// Starts this visit's pass at the horizon (`pass_bearing`,
+    /// `pass_distance`, and `side` already set): the whole line, horizon to
+    /// horizon, at `speed`.
+    pub fn start_pass(&mut self, config: &JerryConfig) {
+        let half = self.half_pass(config);
+        self.enter(JerryPhase::Passing, config.horizon_distance);
+        self.phase_seconds = 2.0 * half / config.speed.max(0.1);
+        self.along = -half;
+        self.place_on_pass();
+    }
+
+    /// Half the pass's length, meters: from the horizon to its closest point.
+    fn half_pass(&self, config: &JerryConfig) -> f32 {
+        let r = config.horizon_distance;
+        let d = self.pass_distance.min(r);
+        (r * r - d * d).max(0.0).sqrt()
+    }
+
+    /// The way he flies along his pass, ship space (unit, level).
+    pub fn pass_direction(&self) -> Vec3 {
+        let b = self.pass_bearing;
+        Vec3::new(b.cos(), 0.0, -b.sin()) * self.side
+    }
+
+    /// Sets his bearing and distance from where he is along his pass.
+    fn place_on_pass(&mut self) {
+        let b = self.pass_bearing;
+        let closest = Vec3::new(-b.sin(), 0.0, -b.cos()) * self.pass_distance;
+        let p = closest + self.pass_direction() * self.along;
+        self.distance = p.length();
+        self.bearing = (-p.x).atan2(-p.z);
     }
 
     fn enter(&mut self, phase: JerryPhase, from: f32) {
@@ -347,10 +371,9 @@ impl Jerry {
         }
     }
 
-    /// He is looking for the ship (approaching or circling): the phases in
-    /// which he can notice it.
+    /// He is looking for the ship (passing): when he can notice it.
     fn watching(&self) -> bool {
-        matches!(self.phase, JerryPhase::Approaching | JerryPhase::Circling)
+        self.phase == JerryPhase::Passing
     }
 
     /// One tick.
@@ -358,29 +381,19 @@ impl Jerry {
         if !self.present() {
             return None;
         }
-        let appeared = self.phase == JerryPhase::Approaching && self.timer == 0.0;
+        let appeared = self.phase == JerryPhase::Passing && self.timer == 0.0;
         self.timer += dt;
         let mut event = appeared.then_some(JerryEvent::Appeared);
 
         // He moves.
         match self.phase {
             JerryPhase::Gone => {}
-            JerryPhase::Approaching => {
-                let s = fraction(self.timer, config.approach_seconds);
-                self.distance = lerp(self.from_distance, config.circle_distance, s);
-                if s >= 1.0 {
-                    self.enter(JerryPhase::Circling, config.circle_distance);
-                }
-            }
-            JerryPhase::Circling => {
+            JerryPhase::Passing => {
                 let s = fraction(self.timer, self.phase_seconds);
-                // In to his closest pass at the middle, and out again.
-                let dip = (s * std::f32::consts::PI).sin();
-                self.distance = lerp(config.circle_distance, self.closest, dip);
-                self.bearing +=
-                    self.circle_sign * config.circle_degrees_per_second.to_radians() * dt;
+                self.along = self.half_pass(config) * (2.0 * s - 1.0);
+                self.place_on_pass();
                 if s >= 1.0 {
-                    self.enter(JerryPhase::Leaving, self.distance);
+                    return Some(self.gone());
                 }
             }
             JerryPhase::Attacking => {
@@ -397,10 +410,7 @@ impl Jerry {
                 let s = fraction(self.timer, config.leave_seconds);
                 self.distance = lerp(self.from_distance, config.horizon_distance, s);
                 if s >= 1.0 {
-                    self.phase = JerryPhase::Gone;
-                    self.sees_ship = false;
-                    self.reveal_left = 0.0;
-                    return Some(JerryEvent::Gone);
+                    return Some(self.gone());
                 }
             }
         }
@@ -427,6 +437,14 @@ impl Jerry {
             }
         }
         event
+    }
+
+    /// He is over the horizon: the visit ends.
+    fn gone(&mut self) -> JerryEvent {
+        self.phase = JerryPhase::Gone;
+        self.sees_ship = false;
+        self.reveal_left = 0.0;
+        JerryEvent::Gone
     }
 }
 
@@ -455,13 +473,28 @@ mod tests {
         }
     }
 
-    /// A visit that never passes close (closest pass at the circling
-    /// distance).
-    fn visit(config: &JerryConfig) -> Jerry {
+    /// A visit whose pass comes no closer than `d` meters.
+    fn visit_at(config: &JerryConfig, d: f32) -> Jerry {
         let mut j = Jerry::default();
         j.arrive(config, &mut SimRng::new(3));
-        j.closest = config.circle_distance;
+        j.pass_distance = d;
+        j.start_pass(config);
         j
+    }
+
+    /// A visit that never passes close (the farthest pass the config allows).
+    fn visit(config: &JerryConfig) -> Jerry {
+        visit_at(config, config.pass_distance.1)
+    }
+
+    /// Steps a dark ship's visit until he is within his lit sight but out of
+    /// his dark sight.
+    fn into_lit_sight(j: &mut Jerry, config: &JerryConfig) {
+        while j.distance > config.lit_sight - 10.0 {
+            j.step(config, sight(false), 1.0 / 60.0);
+        }
+        assert!(j.distance > config.dark_sight);
+        assert_eq!(j.phase, JerryPhase::Passing);
     }
 
     /// Runs until he is gone (or `limit` seconds); the events seen.
@@ -487,6 +520,45 @@ mod tests {
         events.iter().map(|&(_, e)| e).collect()
     }
 
+    /// A straight line past the ship (D-103): in from the horizon, nearest
+    /// at the middle, out over the horizon on the other side.
+    #[test]
+    fn he_flies_straight_past() {
+        let config = JerryConfig::default();
+        let mut j = visit_at(&config, 150.0);
+        assert!((j.distance - config.horizon_distance).abs() < 1.0);
+        let start = j.position(&config);
+        let blind = Sight {
+            lights_on: false,
+            fog_end: 0.0,
+        };
+        let (mut nearest, mut t) = (f32::MAX, 0.0);
+        let mut points = Vec::new();
+        while j.present() {
+            j.step(&config, blind, 1.0 / 60.0);
+            t += 1.0 / 60.0;
+            if j.present() {
+                nearest = nearest.min(j.distance);
+                points.push(j.position(&config));
+            }
+        }
+        assert!((nearest - 150.0).abs() < 1.0, "nearest {nearest} m");
+        let end = *points.last().unwrap();
+        assert!(
+            start.distance(end) > 1.8 * config.horizon_distance,
+            "across the sea"
+        );
+        // Every point on the line from start to end.
+        let line = (end - start).normalize();
+        for p in &points {
+            let off = (*p - start) - line * (*p - start).dot(line);
+            assert!(off.length() < 0.5, "{p:?} off the line");
+        }
+        let expected =
+            2.0 * (config.horizon_distance.powi(2) - 150.0f32.powi(2)).sqrt() / config.speed;
+        assert!((t - expected).abs() < 0.1, "{t} s, expected {expected} s");
+    }
+
     #[test]
     fn a_lit_ship_is_seen_and_breathed_on() {
         let config = JerryConfig::default();
@@ -504,8 +576,10 @@ mod tests {
         // The warning: some seconds from the glow before he can see the
         // ship, then the slow build-up.
         let spotted = events[1].0;
-        let can_see = config.approach_seconds * (config.horizon_distance - config.lit_sight)
-            / (config.horizon_distance - config.circle_distance);
+        let d = config.pass_distance.1;
+        let to_closest = (config.horizon_distance.powi(2) - d * d).sqrt();
+        let in_sight = (config.lit_sight.powi(2) - d * d).sqrt();
+        let can_see = (to_closest - in_sight) / config.speed;
         let expected = can_see + config.suspicion_rise_seconds;
         assert!(
             (spotted - expected).abs() < 0.5,
@@ -528,8 +602,7 @@ mod tests {
     #[test]
     fn a_close_pass_can_see_even_a_dark_ship() {
         let config = JerryConfig::default();
-        let mut j = visit(&config);
-        j.closest = 20.0;
+        let mut j = visit_at(&config, 20.0);
         let mut seen = false;
         while j.present() {
             j.step(&config, sight(false), 1.0 / 60.0);
@@ -538,15 +611,12 @@ mod tests {
         assert!(seen);
     }
 
-    /// The closest, longest pass the config allows sees a dark ship for
-    /// longer than a lit one takes to fill his suspicion, but a dark ship
-    /// fills it more slowly (D-098): he turns and roars, and leaves.
+    /// The closest pass the config allows glimpses a dark ship, but too
+    /// briefly to make him sure of anything: he flies on (D-098, D-103).
     #[test]
-    fn the_closest_longest_pass_scares_a_dark_ship_but_spares_it() {
+    fn the_closest_pass_glimpses_a_dark_ship_and_flies_on() {
         let config = JerryConfig::default();
-        let mut j = visit(&config);
-        j.closest = config.closest_distance.0;
-        j.phase_seconds = config.linger_seconds.1;
+        let mut j = visit_at(&config, config.pass_distance.0);
         let (mut seen, mut most) = (0.0, 0.0f32);
         while j.present() {
             j.step(&config, sight(false), 1.0 / 60.0);
@@ -555,8 +625,8 @@ mod tests {
             }
             most = most.max(j.suspicion);
         }
-        assert!(seen > config.suspicion_rise_seconds, "seen for {seen} s");
-        assert!(most >= config.turn_at && most < 1.0, "most {most}");
+        assert!(seen > 2.0, "seen for {seen} s");
+        assert!(most > 0.0 && most < config.turn_at, "most {most}");
         assert_eq!(j.breaths, 0);
     }
 
@@ -608,10 +678,7 @@ mod tests {
     fn a_gunshot_gives_a_dark_ship_away_for_a_moment() {
         let config = JerryConfig::default();
         let mut j = visit(&config);
-        // Circling, out of dark sight but within lit sight.
-        while j.phase != JerryPhase::Circling {
-            j.step(&config, sight(false), 1.0 / 60.0);
-        }
+        into_lit_sight(&mut j, &config);
         assert!(!j.sees_ship);
         // A shot straight down at the deck (not at him).
         j.shot(&config, Vec3::ZERO, Vec3::NEG_Y);
@@ -632,9 +699,7 @@ mod tests {
     fn shooting_at_him_brings_him_in_faster() {
         let config = JerryConfig::default();
         let mut j = visit(&config);
-        while j.phase != JerryPhase::Circling {
-            j.step(&config, sight(false), 1.0 / 60.0);
-        }
+        into_lit_sight(&mut j, &config);
         let eye = Vec3::Y * 2.0;
         j.shot(&config, eye, j.position(&config) - eye);
         assert!((j.suspicion - config.shot_at_suspicion).abs() < 1e-6);
@@ -650,7 +715,7 @@ mod tests {
         let mut j = visit(&config);
         let foggy = Sight {
             lights_on: true,
-            fog_end: 220.0,
+            fog_end: config.pass_distance.1 - 20.0,
         };
         let events = run(&mut j, &config, foggy, 60.0, 300.0);
         assert_eq!(kinds(&events), [JerryEvent::Appeared, JerryEvent::Gone]);

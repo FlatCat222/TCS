@@ -840,3 +840,30 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - fmt, clippy, the workspace tests, and dependency rules pass.
 **Budgets:** `soft_bench` now always draws the glow at full strength, so it times the costliest night.
 **To judge by playing:** whether the glow is big and bright enough as a warning, and whether its fade as he comes close feels right. Every number is in `jerry.ron`, and the colors are in `look.ron`.
+
+### D-103: Jerry passes by, and his glow centers on him (2026-10-31)
+**Wayne, after playing D-102:**
+- Jerry flies high, but his glow sat on the horizon below him and looked like a sunset. It should follow him up and down too, so the dragon himself reads as glowing.
+- **He should pass by, not circle:** circling implies he has seen the boat.
+**The glow** (render-api `glow`, both renderers):
+- `Glow::toward` now points at the glow's center, elevation included. `GlowFrame` gains `sin_elevation`, and the falloff above and below is measured from the center's sine instead of from the horizon. On the GPU it goes in the frame uniform's spare slot (`glow_s.z`).
+- The game already aimed the glow at his real position, so it now centers on him.
+- After looking at it, the reach changed from 70° by 14° to **40° wide and 18° high** (`jerry.ron`). The wide band still read as a stripe across the sky. The rounder shape reads as a halo around him up close, and as a glowing dome on the horizon centered on him far off.
+- Parity: the glow scene now puts the center above the horizon. 2 of 57,600 pixels differ on DX12 and OpenGL. `soft_bench`: 5.9 ms average on 2 threads, 8.5 ms worst.
+**The pass** (`tcs_sim::jerry`):
+- **The path:** a visit is a straight line in ship space, set when he arrives: the bearing of its closest point (`pass_bearing`), how close it comes (`pass_distance`, picked between 60 and 220 m, the old closest-pass range), and which way he flies (`side`).
+- **Speed and timing:** he flies at `speed`, 22 m/s, from the horizon (1000 m) to the far horizon, about 90 s in all, and is then gone. The phase is now `JerryPhase::Passing`; `Approaching` and `Circling` are gone, and so are their tunables (`approach_seconds`, `linger_seconds`, `circle_distance`, `closest_distance`, `circle_degrees_per_second`).
+- **Suspicion, the attack, and leaving after the breath are unchanged.** Once he has noticed the ship (mood Turning), his figure faces it as he flies on (his head turns). While unaware, he faces along his line.
+- **The glow's fade-out** now comes at the end of the pass. It also fixes a bug: the fade after a breath read `phase_seconds`, which was never set for leaving. It now uses `leave_seconds`.
+**What changed in play, by the numbers:**
+- **Lit ship:** the breath comes about 52 s after the glow on the farthest pass (it was about 54 s). A lit ship is always seen: even the farthest pass keeps a lit ship in sight for about 25 s, longer than the 20 s its suspicion takes to fill.
+- **Dark ship:** the closest pass (60 m) sees a dark ship for only about 6 s, so his suspicion reaches about 0.13. He doesn't turn; he flies on. The close-pass scare from D-098 (turning and roaring) is now rare. Close passes are survivable with no help from the slower dark rise. A gunshot during one is still a disaster.
+- **Pacing** (5 seeds; Jerry came on 3):
+  - A crew in time: no breaths, 30 to 44% quiet, about 39% on average (was about 38%).
+  - A crew a minute late: a breath on all 3 visits, and all 3 deliveries passed (6, 6, and 7 of 8; 6 needed).
+**Checked:**
+- New unit tests: he flies a straight line past (nearest at the pass distance, every point on the line, across the sea, the expected time); the closest pass glimpses a dark ship and flies on; the glow centered above the horizon is as strong above as below and fainter at the horizon; his facing along the pass and toward the ship once he has noticed it; the glow fading in and out over a pass.
+- The voyage tests were updated (`pass_distance`, `Passing`, waiting until he is within lit sight).
+- fmt, clippy, the workspace tests (GPU tests on DX12 and OpenGL), and dependency rules pass.
+**To judge by playing:** the pass's speed and distances, and whether the halo reads as his fire. Every number is in `jerry.ron`. If close passes should scare more, the lever is `dark_suspicion_rise_seconds` (45 s now).
+**Played** (Wayne): perfect as-is.

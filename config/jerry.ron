@@ -1,5 +1,6 @@
 // Jerry, the fire dragon (GDD 9, D-093). At most one visit a night: a glow
-// on the horizon, a while circling the ship at a distance, then gone. He
+// on the horizon, then he flies past the ship in a straight line, near or
+// far, and is gone over the other horizon (D-103). He
 // sees a lit ship from far off, a dark one only up close; a gunshot gives
 // the ship away for a moment. Seeing it builds a hidden suspicion; when it
 // is full he comes in and breathes fire along the ship once.
@@ -10,17 +11,14 @@
     night_chance: 0.7,
     window: (0.25, 0.75),
 
-    // His path: how high he flies, where his glow first shows, how long he
-    // takes to come in, how long he circles and how far off (in to his
-    // closest pass at the middle, picked each visit), and how long he takes
-    // to leave.
+    // His pass: how high he flies, where his glow first shows (and where he
+    // is gone again), how fast he flies, and how close his straight line
+    // past the ship comes (picked each visit). At 22 m/s a pass takes about
+    // 90 s. After breathing fire, how long he takes to leave.
     altitude: 30.0,
     horizon_distance: 1000.0,
-    approach_seconds: 30.0,
-    linger_seconds: (60.0, 90.0),
-    circle_distance: 300.0,
-    closest_distance: (60.0, 220.0),
-    circle_degrees_per_second: 3.0,
+    speed: 22.0,
+    pass_distance: (60.0, 220.0),
     leave_seconds: 25.0,
 
     // His sight: with the ship's lights on and off. Fog caps it at the sea
@@ -69,16 +67,16 @@
     // His glow never looks smaller than this many degrees across: a few
     // pixels on the horizon, hidden inside him up close.
     glow_min_degrees: 1.2,
-    // His glow on the horizon (D-102): it lights up the sky and the fogged
-    // sea in his direction, densest and brightest where sky meets sea at his
-    // bearing, reaching width_degrees to either side and height_degrees up
-    // (and down over the sea). Full while he is full_distance or more away,
+    // His glow (D-102, centered on him in D-103): it lights up the sky and
+    // the fogged sea around him, densest and brightest where he is, reaching
+    // width_degrees to either side and height_degrees above and below him
+    // (far off, down over the horizon). Full while he is full_distance or more away,
     // fading to near_strength at near_distance as he comes close; faded in
     // over fade_seconds as he first shows and out as he goes. strength 0 to 1.
     horizon_glow: (
         strength: 1.0,
-        width_degrees: 70.0,
-        height_degrees: 14.0,
+        width_degrees: 40.0,
+        height_degrees: 18.0,
         full_distance: 250.0,
         near_distance: 40.0,
         near_strength: 0.3,

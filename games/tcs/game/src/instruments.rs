@@ -928,7 +928,8 @@ mod tests {
         write_bmp(&path, renderer.frame().0, &look, 2);
         eprintln!("wrote {}", path.display());
 
-        // Jerry (D-096): circling 150 m off the bow with the lights on, and
+        // Jerry (D-096, passing by since D-103): 150 m off the bow with the
+        // lights on and his head turned to the ship, and
         // coming in from 600 m in a storm with the lights out. And the light
         // switch on the bridge with its prompt.
         let mut jerry = crate::jerry::JerryFigure::new(sim.jerry_config(), &mut scene, &look);
@@ -937,7 +938,7 @@ mod tests {
                 "jerry",
                 "Moderate",
                 true,
-                tcs_sim::jerry::JerryPhase::Circling,
+                tcs_sim::jerry::JerryPhase::Passing,
                 150.0,
                 0.5,
             ),
@@ -945,7 +946,7 @@ mod tests {
                 "jerry_storm_dark",
                 "Storm",
                 false,
-                tcs_sim::jerry::JerryPhase::Approaching,
+                tcs_sim::jerry::JerryPhase::Passing,
                 600.0,
                 0.0,
             ),
@@ -954,7 +955,7 @@ mod tests {
                 "jerry_far",
                 "Moderate",
                 false,
-                tcs_sim::jerry::JerryPhase::Approaching,
+                tcs_sim::jerry::JerryPhase::Passing,
                 900.0,
                 0.0,
             ),
@@ -962,7 +963,7 @@ mod tests {
                 "jerry_far_calm",
                 "Calm",
                 false,
-                tcs_sim::jerry::JerryPhase::Approaching,
+                tcs_sim::jerry::JerryPhase::Passing,
                 900.0,
                 0.0,
             ),
@@ -976,8 +977,10 @@ mod tests {
                 j.bearing = 0.2;
                 j.distance = distance;
                 j.suspicion = suspicion;
-                j.circle_sign = 1.0;
-                // Past the glow's fade-in.
+                j.pass_bearing = 0.2;
+                j.side = 1.0;
+                // Past the glow's fade-in, well before its fade-out.
+                j.phase_seconds = 90.0;
                 j.timer = 10.0;
             }
             for _ in 0..2 {

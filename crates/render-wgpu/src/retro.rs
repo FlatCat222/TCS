@@ -241,7 +241,8 @@ impl RetroPath {
 
     /// The horizon glow's two vec4s (D-102, render-api `GlowFrame`): toward
     /// it (x, z), the cosine of its width and the sine of its height; its
-    /// strength (0 for none) and its ramp row.
+    /// strength (0 for none), its ramp row, and the sine of its center's
+    /// elevation (D-103).
     fn glow_params(&self, snapshot: &RenderSnapshot) -> [f32; 8] {
         let Some(glow) = snapshot.glow else {
             return [0.0; 8];
@@ -255,7 +256,7 @@ impl RetroPath {
             g.sin_height,
             g.strength,
             row as f32,
-            0.0,
+            g.sin_elevation,
             0.0,
         ]
     }

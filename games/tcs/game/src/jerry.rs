@@ -185,9 +185,9 @@ impl JerryFigure {
     }
 }
 
-/// How strong his glow on the horizon is (D-102), 0 to 1: full from
-/// `full_distance` out, fading to `near_strength` at `near_distance`, and
-/// faded in as he first shows and out as he goes.
+/// How strong his glow is (D-102), 0 to 1: full from `full_distance` out,
+/// fading to `near_strength` at `near_distance`, and faded in as he first
+/// shows and out as he goes over the horizon.
 fn horizon_strength(jerry: &Jerry, config: &JerryConfig) -> f32 {
     let h = &config.horizon_glow;
     let span = (h.full_distance - h.near_distance).max(1e-3);
@@ -196,26 +196,22 @@ fn horizon_strength(jerry: &Jerry, config: &JerryConfig) -> f32 {
     let fade = |seconds: f32| (seconds / h.fade_seconds.max(1e-3)).clamp(0.0, 1.0);
     let fading = match jerry.phase {
         JerryPhase::Gone => 0.0,
-        JerryPhase::Approaching => fade(jerry.timer),
-        JerryPhase::Leaving => fade(jerry.phase_seconds - jerry.timer),
-        _ => 1.0,
+        JerryPhase::Passing => fade(jerry.timer).min(fade(jerry.phase_seconds - jerry.timer)),
+        JerryPhase::Leaving => fade(config.leave_seconds - jerry.timer),
+        JerryPhase::Attacking => 1.0,
     };
     (h.strength * by_distance * fading).clamp(0.0, 1.0)
 }
 
-/// Which way he faces (yaw; 0 faces -Z): toward the ship while coming in or
-/// once he has noticed it, away while leaving, and along his circle
-/// otherwise.
+/// Which way he faces (yaw; 0 faces -Z): along his pass while he hasn't
+/// noticed the ship, toward it once he has (his head turns to it) and while
+/// coming in, and away while leaving.
 fn facing(jerry: &Jerry, config: &JerryConfig) -> f32 {
     let p = jerry.position(config);
     let toward = Vec3::new(-p.x, 0.0, -p.z);
     let dir = match jerry.phase {
         JerryPhase::Leaving => -toward,
-        JerryPhase::Circling if jerry.mood(config) == JerryMood::Unaware => {
-            // The way the bearing turns him.
-            let b = jerry.bearing;
-            Vec3::new(-b.cos(), 0.0, b.sin()) * jerry.circle_sign
-        }
+        JerryPhase::Passing if jerry.mood(config) == JerryMood::Unaware => jerry.pass_direction(),
         _ => toward,
     };
     (-dir.x).atan2(-dir.z)
@@ -226,10 +222,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn he_faces_the_ship_coming_in_and_away_leaving() {
+    fn he_faces_along_his_pass_then_the_ship_and_away_leaving() {
         let config = JerryConfig::default();
         let mut j = Jerry {
-            phase: JerryPhase::Approaching,
+            phase: JerryPhase::Attacking,
             bearing: 0.0, // dead ahead of the ship, at -Z
             distance: 500.0,
             ..Jerry::default()
@@ -238,6 +234,16 @@ mod tests {
         assert!((facing(&j, &config).abs() - std::f32::consts::PI).abs() < 1e-4);
         j.phase = JerryPhase::Leaving;
         assert!(facing(&j, &config).abs() < 1e-4);
+        // Passing unaware: along his line (here toward +X, a quarter turn).
+        j.phase = JerryPhase::Passing;
+        j.pass_bearing = 0.0;
+        j.side = 1.0;
+        let along = j.pass_direction();
+        assert!((along - Vec3::X).length() < 1e-5);
+        assert!((facing(&j, &config) + std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        // Noticed: his head turns to the ship.
+        j.suspicion = config.turn_at;
+        assert!((facing(&j, &config).abs() - std::f32::consts::PI).abs() < 1e-4);
     }
 
     #[test]
@@ -245,8 +251,10 @@ mod tests {
         let config = JerryConfig::default();
         let h = config.horizon_glow.clone();
         let mut j = Jerry {
-            phase: JerryPhase::Circling,
+            phase: JerryPhase::Passing,
             distance: 300.0,
+            timer: 30.0,
+            phase_seconds: 90.0,
             ..Jerry::default()
         };
         assert_eq!(horizon_strength(&j, &config), h.strength);
@@ -254,22 +262,20 @@ mod tests {
         assert!((horizon_strength(&j, &config) - h.near_strength).abs() < 1e-5);
         j.distance = 10.0;
         assert!((horizon_strength(&j, &config) - h.near_strength).abs() < 1e-5);
-        // Fading in as he first shows, 1000 m out.
-        j = Jerry {
-            phase: JerryPhase::Approaching,
-            distance: 1000.0,
-            timer: 0.0,
-            ..Jerry::default()
-        };
+        // Fading in as he first shows, 1000 m out...
+        j.distance = 1000.0;
+        j.timer = 0.0;
         assert_eq!(horizon_strength(&j, &config), 0.0);
         j.timer = h.fade_seconds / 2.0;
         assert!((horizon_strength(&j, &config) - 0.5).abs() < 1e-5);
         j.timer = h.fade_seconds * 2.0;
         assert_eq!(horizon_strength(&j, &config), 1.0);
-        // And out as he goes.
+        // ...and out at the end of his pass.
+        j.timer = j.phase_seconds - h.fade_seconds / 2.0;
+        assert!((horizon_strength(&j, &config) - 0.5).abs() < 1e-4);
+        // And as he goes after breathing fire.
         j.phase = JerryPhase::Leaving;
-        j.phase_seconds = 25.0;
-        j.timer = 25.0;
+        j.timer = config.leave_seconds;
         assert_eq!(horizon_strength(&j, &config), 0.0);
         j.phase = JerryPhase::Gone;
         j.timer = 0.0;

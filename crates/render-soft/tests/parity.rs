@@ -224,9 +224,9 @@ fn software_and_wgpu_draw_the_same_horizon_glow() {
             haze: 0.25,
             stars: None,
         }),
-        // A little to the left of straight ahead.
+        // A little to the left of straight ahead, a little up (D-103).
         glow: Some(Glow {
-            toward: rotation * Vec3::new(-0.3, 0.0, -1.0),
+            toward: rotation * Vec3::new(-0.3, 0.12, -1.0),
             strength: 1.0,
             width_degrees: 50.0,
             height_degrees: 15.0,

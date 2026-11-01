@@ -1106,7 +1106,7 @@ mod tests {
         assert_eq!(count(&mut a), 0, "nothing while he's away");
 
         // The glow shows, far off: a quiet roar and the first wingbeat.
-        now.jerry = heard(JerryPhase::Approaching, JerryMood::Unaware, 1000.0, 1, 0);
+        now.jerry = heard(JerryPhase::Passing, JerryMood::Unaware, 1000.0, 1, 0);
         a.tick(&now, 1.0 / 60.0);
         let mut snapshot = AudioSnapshot::default();
         a.drain_into(&mut snapshot);
@@ -1122,7 +1122,7 @@ mod tests {
         let far_wings = far(wings).expect("a wingbeat");
 
         // Closer: the next wingbeat comes after its interval, louder.
-        now.jerry = heard(JerryPhase::Circling, JerryMood::Turning, 100.0, 1, 0);
+        now.jerry = heard(JerryPhase::Passing, JerryMood::Turning, 100.0, 1, 0);
         for _ in 0..(c.wings_every_seconds * 60.0) as usize + 1 {
             a.tick(&now, 1.0 / 60.0);
         }
@@ -1131,7 +1131,7 @@ mod tests {
         assert!(near[0] > far_wings * 3.0, "{near:?} vs {far_wings}");
 
         // He roars at the ship, comes in, and breathes fire.
-        now.jerry = heard(JerryPhase::Circling, JerryMood::Roaring, 100.0, 1, 0);
+        now.jerry = heard(JerryPhase::Passing, JerryMood::Roaring, 100.0, 1, 0);
         a.tick(&now, 1.0 / 60.0);
         assert_eq!(volumes(&mut a, roar).len(), 1);
         now.jerry = heard(JerryPhase::Attacking, JerryMood::Attacking, 90.0, 1, 0);
