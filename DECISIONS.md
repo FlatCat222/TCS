@@ -939,3 +939,28 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - **Memory:** about 10,000 more vertices at 16 bytes, about 160 KB (meshes budget 8 MB).
 **Looked at:** `render_views` with and without cells are the same picture. Most views match byte for byte; the deck and hull views each differ by one pixel where cell edges meet. Flat shading is unchanged, so the cells are invisible until baked light is stored at their corners.
 **Checked:** a unit test (cells per edge, vertex and triangle counts, the same area facing each way as the whole box, no splitting at 0); fmt, clippy, the workspace tests, and dependency rules pass.
+
+### D-108: The light baker, step 3 of the lighting pass (2026-11-01)
+**Built:**
+- **`engine-light-bake`**, a new engine crate with no GPU types. It is checked by `tools/check-deps.sh` with the other pure crates.
+  - It bakes light at every corner of the given surfaces.
+  - **Point lights** add `strength * (1 - distance / reach) * cos(angle)` to their channel where the corner can see them; the surfaces themselves block light.
+  - **The sky** (channel 0) is the share of 64 fixed, cosine-weighted rays per corner that point upward and travel 200 m without hitting anything.
+  - Rays are tested through a bounding volume hierarchy over the triangles. The work is split per corner over the job interface, and the result is the same every run.
+- **`engine-assets` `light`:** `LightBake` (per mesh, per vertex, 8 channels of 0 to 255, and a key), a versioned file kind (`AssetKind::LightBake`), and `stable_hash` (FNV-1a; the standard library's hash isn't promised to stay the same).
+- **The game** (`light.rs`):
+  - **Channels:** channel 0 is the sky, and channel `1 + i` is the lamps of light switch `i`, so up to 7 switches.
+  - **What is baked:** every layout solid but the glowing lanterns, in ship space.
+  - **The shipped file:** `assets/light/ship.bake` (80 KB for 10,318 corners) carries a key hashed from the solids, the lamps, the switch names, the cell size, the bake settings (`look_test.ron`, `bake`), and `BAKE_VERSION`.
+  - **Loading:** at startup the game uses the shipped bake when its key matches. Otherwise it bakes then and logs it: 0.03 s in a release build, 0.24 s in a debug build. A stale bake costs a moment at startup, never a crash.
+  - **Keeping it current:** a test fails while the shipped bake is stale, like a golden image. `UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake` rewrites it.
+  - The inspector's Game window says whether the bake was shipped or baked, and its size.
+**What it found** (a test checks these):
+- **The sky:** the main deck sees 0.79 of it on average (the rails and rigging take some). The lower deck floor sees 0.09; 83% of it sees under 0.1, and what it does see comes in through the hatches, up to about 3 m from them.
+- **The lights below:** they reach 0.27 on the hold floor under the hold lamp, and nothing on the main deck above.
+**Not drawn yet:** the renderers and the snapshot don't use the bake until step 4. The picture is unchanged.
+**Checked:**
+- Unit tests in the new crate: a lamp's falloff and facing; a deck's shadow; the sky open, covered, and at an edge; the same bake twice; the sky rays' spread; the tree against testing every triangle.
+- The light bake file round trip.
+- The game's two bake tests.
+- fmt, clippy (also the shipping build), the workspace tests, dependency rules, and cargo deny pass.

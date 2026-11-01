@@ -39,4 +39,10 @@
     // so baked light can change across them (D-105, D-107). 0 keeps each
     // face whole.
     light_cell: 0.75,
+    // How the ship's light is baked (D-108): rays per corner for the share of
+    // the sky it sees, how far a ray must travel to count as reaching the
+    // sky (meters), and how far off a surface rays start. After changing
+    // anything the bake depends on, ship a new bake:
+    // UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake
+    bake: (sky_rays: 64, sky_distance: 200.0, offset: 0.01),
 )

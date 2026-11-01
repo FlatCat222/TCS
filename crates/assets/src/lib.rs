@@ -14,8 +14,10 @@
 //! renderer and a future software renderer read the same data.
 
 pub mod format;
+pub mod light;
 pub mod mesh;
 mod store;
 
+pub use light::{LIGHT_CHANNELS, LightBake, VertexLight};
 pub use mesh::{Aabb, Mesh, MeshBuilder, MeshError, MeshLod, Vertex};
 pub use store::{Assets, LoadState};

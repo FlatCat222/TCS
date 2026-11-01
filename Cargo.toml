@@ -9,6 +9,7 @@ members = [
     "crates/render-api",
     "crates/render-wgpu",
     "crates/render-soft",
+    "crates/light-bake",
     "crates/audio",
     "crates/audio-kira",
     "crates/presentation",
@@ -35,6 +36,7 @@ engine-assets = { path = "crates/assets" }
 engine-render-api = { path = "crates/render-api" }
 engine-render-wgpu = { path = "crates/render-wgpu" }
 engine-render-soft = { path = "crates/render-soft" }
+engine-light-bake = { path = "crates/light-bake" }
 engine-audio = { path = "crates/audio" }
 engine-audio-kira = { path = "crates/audio-kira" }
 engine-presentation = { path = "crates/presentation" }

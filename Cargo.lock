@@ -872,6 +872,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-light-bake"
+version = "0.1.0"
+dependencies = [
+ "engine-assets",
+ "engine-core",
+]
+
+[[package]]
 name = "engine-platform"
 version = "0.1.0"
 dependencies = [
@@ -2845,6 +2853,7 @@ dependencies = [
  "engine-audio",
  "engine-core",
  "engine-ecs",
+ "engine-light-bake",
  "engine-platform",
  "engine-render-api",
  "engine-render-soft",

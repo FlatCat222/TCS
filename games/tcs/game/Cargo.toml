@@ -25,6 +25,7 @@ engine-assets.workspace = true
 engine-audio.workspace = true
 engine-core.workspace = true
 engine-ecs.workspace = true
+engine-light-bake.workspace = true
 engine-platform.workspace = true
 engine-render-api.workspace = true
 engine-scene.workspace = true

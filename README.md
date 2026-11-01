@@ -80,6 +80,7 @@ The full dependency list, the reasoning behind it, and the license policy are in
 │   ├── render-api/         Render snapshot and renderer interface (no GPU types)
 │   ├── render-wgpu/        GPU renderer and render paths
 │   ├── render-soft/        CPU software renderer (retro path, no GPU)
+│   ├── light-bake/         Bakes light at mesh corners ahead of time (no GPU)
 │   ├── presentation/       Gets finished frames to the window
 │   ├── audio/              Sounds, audio snapshot, output interface (no OS audio)
 │   ├── audio-kira/         Audio output through kira
@@ -99,7 +100,7 @@ The full dependency list, the reasoning behind it, and the license policy are in
 
 - Dependencies flow strictly downward: games, then `app`, then subsystems, then `core`.
 - The engine never depends on any game, and the testbed never depends on TCS.
-- `core`, `ecs`, `scene`, `assets`, `render-api`, `render-soft`, and `audio` have no GPU, windowing, audio-device, or platform dependencies.
+- `core`, `ecs`, `scene`, `assets`, `render-api`, `render-soft`, `light-bake`, and `audio` have no GPU, windowing, audio-device, or platform dependencies.
 - `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (D-062), and must build and test headless.
 
 ---

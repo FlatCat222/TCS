@@ -15,6 +15,7 @@
 
 use serde::Serialize;
 
+use crate::light::LightBake;
 use crate::mesh::Mesh;
 
 pub const MAGIC: [u8; 4] = *b"ENGA";
@@ -25,12 +26,15 @@ const HEADER_LEN: usize = 8;
 #[repr(u16)]
 pub enum AssetKind {
     Mesh = 1,
+    /// Baked light for some meshes (D-108).
+    LightBake = 2,
 }
 
 impl AssetKind {
     fn from_u16(v: u16) -> Option<Self> {
         match v {
             1 => Some(Self::Mesh),
+            2 => Some(Self::LightBake),
             _ => None,
         }
     }
@@ -39,6 +43,7 @@ impl AssetKind {
     pub const fn current_version(self) -> u16 {
         match self {
             Self::Mesh => 1,
+            Self::LightBake => 1,
         }
     }
 }
@@ -77,6 +82,20 @@ pub fn read_mesh(bytes: &[u8]) -> Result<Mesh, FormatError> {
     match version {
         1 => Ok(postcard::from_bytes(body)?),
         // Future: `0 => upgrade_mesh_v0(postcard::from_bytes(body)?)`.
+        _ => unreachable!("read_header rejects unknown versions"),
+    }
+}
+
+/// Encodes a light bake in the current format.
+pub fn write_light_bake(bake: &LightBake) -> Result<Vec<u8>, FormatError> {
+    write(AssetKind::LightBake, bake)
+}
+
+/// Decodes a light bake.
+pub fn read_light_bake(bytes: &[u8]) -> Result<LightBake, FormatError> {
+    let (version, body) = read_header(bytes, AssetKind::LightBake)?;
+    match version {
+        1 => Ok(postcard::from_bytes(body)?),
         _ => unreachable!("read_header rejects unknown versions"),
     }
 }
@@ -121,6 +140,20 @@ mod tests {
 
     fn sample() -> Mesh {
         cuboid(Vec3::new(1.0, 2.0, 3.0), 2)
+    }
+
+    #[test]
+    fn light_bake_round_trips_and_is_not_a_mesh() {
+        let bake = LightBake {
+            key: 42,
+            meshes: vec![vec![[1, 2, 3, 4, 5, 6, 7, 8]; 3], vec![]],
+        };
+        let bytes = write_light_bake(&bake).unwrap();
+        assert_eq!(read_light_bake(&bytes).unwrap(), bake);
+        assert!(matches!(
+            read_mesh(&bytes),
+            Err(FormatError::WrongKind { .. })
+        ));
     }
 
     #[test]

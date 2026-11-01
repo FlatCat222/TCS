@@ -60,6 +60,8 @@ pub struct LookTestConfig {
     /// so baked light can change across them (D-105, D-107). 0 keeps each
     /// face whole.
     pub light_cell: f32,
+    /// How the ship's light is baked (D-108).
+    pub bake: crate::light::BakeConfig,
 }
 
 impl Default for LookTestConfig {
@@ -83,6 +85,7 @@ impl Default for LookTestConfig {
             star_min_elevation_degrees: 4.0,
             star_twinkle_hz: 0.6,
             light_cell: 0.75,
+            bake: crate::light::BakeConfig::default(),
         }
     }
 }
@@ -134,6 +137,10 @@ pub struct LookTest {
     ship_light_tint: u8,
     fog_color: u8,
     sky_color: u8,
+    /// The solids baked light falls on, in layout order: mesh and center in
+    /// ship space (D-108). And their bake, once there is one.
+    baked: Vec<(engine_core::Handle<Mesh>, Vec3)>,
+    light_bake: Option<engine_assets::LightBake>,
     /// The ship's lights are on (copied from the sim each tick).
     lights_on: bool,
     /// The lanterns (layout solids of the "lantern" material): each with its
@@ -174,6 +181,9 @@ impl LookTest {
             set_parent(world, e, ship).expect("freshly spawned entities");
             (e, mesh)
         };
+        // The solids baked light falls on (all but the glowing lanterns), in
+        // layout order: their meshes and centers in ship space (D-108).
+        let mut baked = Vec::new();
         for solid in &layout.solids {
             let (min, max) = (Vec3::from(solid.min), Vec3::from(solid.max));
             let mesh = {
@@ -189,6 +199,8 @@ impl LookTest {
             let (e, lit) = part(&mut world, &solid.name, (min + max) * 0.5, mesh);
             if solid.material == "lantern" {
                 lanterns.push((e, lit, max - min));
+            } else {
+                baked.push((lit, (min + max) * 0.5));
             }
         }
         for ladder in &layout.ladders {
@@ -237,6 +249,8 @@ impl LookTest {
             sky_color: color(&config.sky_color),
             lights_on: true,
             lanterns,
+            baked,
+            light_bake: None,
             config,
             world,
             propagation,
@@ -253,6 +267,23 @@ impl LookTest {
 
     pub fn meshes(&self) -> &Assets<Mesh> {
         &self.meshes
+    }
+
+    /// The solids baked light falls on, in layout order (lanterns left out):
+    /// each mesh and its center in ship space (D-108).
+    pub fn baked_surfaces(&self) -> impl Iterator<Item = (&Mesh, Vec3)> {
+        self.baked
+            .iter()
+            .filter_map(|&(mesh, center)| Some((self.meshes.get(mesh)?, center)))
+    }
+
+    /// The ship's light bake, matching `baked_surfaces`.
+    pub fn set_light_bake(&mut self, bake: engine_assets::LightBake) {
+        self.light_bake = Some(bake);
+    }
+
+    pub fn light_bake(&self) -> Option<&engine_assets::LightBake> {
+        self.light_bake.as_ref()
     }
 
     /// The visual ship root (follows the sim ship): parent of ship parts.

@@ -7,6 +7,7 @@ mod held;
 mod hurt;
 mod instruments;
 mod jerry;
+mod light;
 mod look_test;
 mod prompt;
 mod report;
@@ -112,6 +113,8 @@ struct Tcs {
     /// The delivery report on arrival.
     report: Report,
     /// The device the player used last (the prompt names its button).
+    /// Where the ship's light bake came from (the inspector shows it).
+    light_source: light::BakeSource,
     device: engine_platform::labels::InputDevice,
     /// The ship's sounds (presentation only).
     audio: ShipAudio,
@@ -141,6 +144,8 @@ impl Tcs {
         let ui: UiConfig = ctx.load_config("ui.ron")?;
         let controls: ControlsConfig = ctx.load_config("controls.ron")?;
         let feed: FeedConfig = ctx.load_config("feed.ron")?;
+        let (light_cell, bake_config) = (scene.light_cell, scene.bake.clone());
+        let layout = ship.layout.clone();
         let mut scene = LookTest::new(scene, ctx.look(), &ship.layout);
         // The host picks the seed; a new one each run.
         let seed = std::time::SystemTime::now()
@@ -173,6 +178,16 @@ impl Tcs {
             sim.skeleton_config().max_aboard,
         );
         let jerry = JerryFigure::new(sim.jerry_config(), &mut scene, ctx.look());
+        // The ship's baked light: shipped, or baked now if stale (D-108).
+        let (bake, light_source) = light::load_or_bake(
+            ctx.assets_dir(),
+            &scene,
+            &layout,
+            &sim.voyage_config().lights,
+            light_cell,
+            &bake_config,
+        );
+        scene.set_light_bake(bake);
         scene.tick(&ship_pose(&sim), &player_pose(&sim));
         let audio = {
             let _memory = memory::scope(Category::Audio);
@@ -207,6 +222,7 @@ impl Tcs {
             weapons: WeaponBindings::new(&controls),
             camera_bindings: CameraBindings::new(&controls),
             held,
+            light_source,
             device: Default::default(),
         })
     }
@@ -568,6 +584,19 @@ impl Game for Tcs {
         let sim = &self.sim;
         lines.push(("sea state", sim.sea().name.clone()));
         lines.push(("sounds played", self.audio.played().to_string()));
+        lines.push((
+            "light bake",
+            format!(
+                "{}, {} KB",
+                match self.light_source {
+                    light::BakeSource::Loaded => "shipped".to_string(),
+                    light::BakeSource::Baked { seconds } => {
+                        format!("baked at startup in {seconds:.1} s")
+                    }
+                },
+                self.scene.light_bake().map_or(0, |b| b.bytes() / 1024)
+            ),
+        ));
         let v = sim.voyage_status();
         let phases = &sim.voyage_config().phases;
         let phase = phases.get(v.phase).map_or("?", |p| p.name.as_str());

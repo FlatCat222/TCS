@@ -1,0 +1,13 @@
+[package]
+name = "engine-light-bake"
+description = "Bakes light at mesh corners ahead of time (D-105, D-108). No GPU types."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine-assets.workspace = true
+engine-core = { workspace = true, features = ["jobs"] }
+
+[lints]
+workspace = true

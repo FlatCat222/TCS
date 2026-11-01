@@ -88,6 +88,7 @@ engine/                     (workspace root; rename later if desired)
 │   ├── render-api/         (RenderSnapshot, Renderer trait, palette and look definitions; NO GPU types)
 │   ├── render-wgpu/        (wgpu implementation of Renderer; render paths live here)
 │   ├── render-soft/        (CPU software renderer for the retro path; added in Phase 2)
+│   ├── light-bake/         (bakes light at mesh corners ahead of time; added in Phase 3, D-108)
 │   ├── presentation/       (gets a finished frame to the window; integer scaling; used by all renderers)
 │   ├── audio/              (sounds, audio snapshot, output trait; no OS audio; added in Phase 2)
 │   ├── audio-kira/         (the audio output on kira; added in Phase 2)
@@ -104,7 +105,7 @@ engine/                     (workspace root; rename later if desired)
 **Dependency rules (enforce in code review and, where practical, with tooling):**
 - Dependencies flow strictly downward: `games` → `app` → subsystems → `core`.
 - The engine never depends on any game.
-- `render-api`, `ecs`, `scene`, `assets`, `core`, `render-soft`, and `audio` have **no GPU, windowing, audio-device, or platform dependencies**.
+- `render-api`, `ecs`, `scene`, `assets`, `core`, `render-soft`, `light-bake`, and `audio` have **no GPU, windowing, audio-device, or platform dependencies**.
 - `games/tcs/sim` depends only on `core`, `ecs`, and `scene` (all headless; `scene` allowed by D-062). It must build and test headless.
 
 Later (not now): `physics`, `animation`, `scripting`. Built in Phase 2: `render-soft` and `audio` (with `audio-kira`). In-game player-facing UI lives in `render-api` (`font`, `ui`) for now and can become its own crate when menus need more (D-077).
