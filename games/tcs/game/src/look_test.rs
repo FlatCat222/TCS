@@ -4,8 +4,10 @@
 //! one child per layout solid and ladder, copying the sim ship's pose each
 //! tick), the player's body box (seen from the overview), and the overview
 //! camera. It fills the snapshot: camera, starlight, fog, sea, sky, and
-//! meshes, the ship's lit by its own lights while they are on (there is no
-//! moon, D-095). It also draws Jerry's glow on the horizon over the sky and fog (D-102).
+//! meshes. There is no moon (D-095): the ship's surfaces are lit by their
+//! baked light, mixed each frame by which switches are on (D-109), and what
+//! isn't baked by `ship_light` while any is on. It also draws Jerry's glow
+//! over the sky and fog (D-102).
 
 use bevy_reflect::Reflect;
 use engine_assets::mesh::{MeshBuilder, cuboid};
@@ -42,8 +44,9 @@ pub struct LookTestConfig {
     pub ambient: f32,
     pub starlight_direction: (f32, f32, f32),
     pub starlight_intensity: f32,
-    /// Light the ship's own lights add to everything drawn on the ship
-    /// while they are on (not the sea or sky).
+    /// Light the ship's lights add, while any is on, to what isn't baked
+    /// (instruments, crates, figures, the weapon in hand; not the sea or
+    /// sky). Baked surfaces use `sky_light` and `lamp_light` (D-109).
     pub ship_light: f32,
     /// Baked light (D-109): how bright the open sky is on the ship's
     /// surfaces (their share of the sky times this), and how bright the

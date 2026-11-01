@@ -20,13 +20,14 @@
     ambient: 0.0,
     starlight_direction: (0.2, -1.0, 0.3),
     starlight_intensity: 0.05,
-    // Light the ship's own lights add to everything on the ship while they
-    // are on (not the sea or sky; 0 to 1, like the light levels above).
+    // Light the ship's lights add, while any is on, to what isn't baked
+    // (instruments, crates, figures, the weapon in hand; not the sea or sky;
+    // 0 to 1, like the light levels above). Baked surfaces use sky_light
+    // and lamp_light below instead (D-109).
     ship_light: 0.55,
     // Baked light (D-109): how bright the open sky is on the ship's surfaces
     // (the share of the sky each corner sees times this), and how bright the
     // lamps are while their switch is on (their baked light times this).
-    // ship_light above still lights what isn't baked (instruments, figures).
     sky_light: 0.06,
     lamp_light: 1.8,
     // The colors of starlight and of the ship's lights: tints in look.ron.

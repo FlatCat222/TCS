@@ -99,7 +99,7 @@ engine/                     (workspace root; rename later if desired)
 │   │   ├── sim/            (headless simulation, NO platform or GPU deps)
 │   │   └── game/           (executable that wires TCS into the engine)
 │   └── testbed/            (small second client; added late in Phase 1)
-└── tools/                  (later: headless voyage runner, light baker, asset tools)
+└── tools/                  (later: headless voyage runner, asset tools; the light baker is the engine crate `light-bake`, D-108)
 ```
 
 **Dependency rules (enforce in code review and, where practical, with tooling):**
@@ -144,7 +144,7 @@ There are **two separate swap points**:
 
 ### Shared look definition (critical for the future software renderer)
 The retro look must be defined as **data plus a specified algorithm** in `render-api`, not buried in a shader:
-- the palette and per-material color ramps,
+- the palette (a limited color depth, D-100) and per-material color ramps per light color,
 - the banding rules for distance fog and light falloff,
 - the ordered (Bayer) dither pattern and strength,
 - the integer-upscale rules.
@@ -229,7 +229,7 @@ Deliver, in roughly this order:
 
 ### Later phases (context only; do not build yet)
 - **Phase 2:** `render-soft` (CPU software rasterizer for the retro path), audio, collision/physics upgrade (`rapier`) as TCS needs. **Status:** complete (2026-10-08, D-075). `render-soft` (D-073) and audio (D-074) are built; `rapier` is deferred until a system needs it.
-- **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds. **Status:** in progress. The systems core (M2) is closed (the night clock and pacing are designed in GDD 0.7, sections 5.3 and 5.4). Built: the night clock and bell, voyage progress (the clock follows the ship), the director, boiler problems, COMPASS™ calibration, cargo lashings, working on things with interaction prompts, the in-game UI with a pixel font, and the delivery report on arrival with sailing again (D-076 to D-078). The headless voyage runner and the Pi Zero targets are deferred until hardware is available (D-079). Now on the skeleton and weapons milestone: the skeleton, the weapons, health, and pacing (interim ~40% quiet with skeletons alone) are built, and the milestone closed 2026-10-12 (D-079 to D-082). The VHS camera milestone (M4 here, milestone 3 in the GDD) closed 2026-10-14 (D-083 to D-091): the camera station and battery, four auto-panning cameras, the fullscreen feed held at 12 pictures a second, the engine's VHS look in palette space (render-api `vhs`, matched exactly by the retro GPU path), damage and repair, and synthesized placeholder sounds. Jerry (M5, split into 4a and 4b in GDD 1.0, D-093): 4a closed 2026-11-01 (D-104): his rules, the ship's lights and switch, his figure and glow, his sounds, and the pacing check (D-094 to D-098); the look moved to a limited color depth with colored light, rewriting section 5 rule 2 (D-100), the night is darker (D-101), his glow lights up the sky and fog (D-102), centered on him, and he passes by instead of circling (D-103). Next: baked lighting (M6), then the fire (4b) (D-099). Real storms come with the weather work, the skeletons' dripping water with baked lighting (M6), and tougher skeletons with endless deliveries (M8) (D-082).
+- **Phase 3:** TCS systems milestones (see section 11), baked lighting, VHS camera feeds. **Status:** in progress. The systems core (M2) is closed (the night clock and pacing are designed in GDD 0.7, sections 5.3 and 5.4). Built: the night clock and bell, voyage progress (the clock follows the ship), the director, boiler problems, COMPASS™ calibration, cargo lashings, working on things with interaction prompts, the in-game UI with a pixel font, and the delivery report on arrival with sailing again (D-076 to D-078). The headless voyage runner and the Pi Zero targets are deferred until hardware is available (D-079). Now on the skeleton and weapons milestone: the skeleton, the weapons, health, and pacing (interim ~40% quiet with skeletons alone) are built, and the milestone closed 2026-10-12 (D-079 to D-082). The VHS camera milestone (M4 here, milestone 3 in the GDD) closed 2026-10-14 (D-083 to D-091): the camera station and battery, four auto-panning cameras, the fullscreen feed held at 12 pictures a second, the engine's VHS look in palette space (render-api `vhs`, matched exactly by the retro GPU path), damage and repair, and synthesized placeholder sounds. Jerry (M5, split into 4a and 4b in GDD 1.0, D-093): 4a closed 2026-11-01 (D-104): his rules, the ship's lights and switch, his figure and glow, his sounds, and the pacing check (D-094 to D-098); the look moved to a limited color depth with colored light, rewriting section 5 rule 2 (D-100), the night is darker (D-101), his glow lights up the sky and fog (D-102), centered on him, and he passes by instead of circling (D-103). Baked lighting (M6) is under way, designed in D-105: light baked at mesh corners on ~0.75 m cells for every setting (live lights only for the fire in 4b, since live light without shadows would see more in the dark). Built: the lights and switches as data (D-106), the ship's surfaces in cells (D-107), the baker `engine-light-bake` and the shipped bake (D-108), and baked light drawn by both renderers, with the render boundary carrying baked light on the mesh and its channels in the snapshot (D-109). Next: the grid of baked light for creatures, then the fire (4b) (D-099). Real storms come with the weather work, the skeletons' dripping water with baked lighting (M6), and tougher skeletons with endless deliveries (M8) (D-082).
 - **Later:** richer editor (beyond the inspector), scripting, asset pipeline tools, chunk streaming, Steam integration.
 
 ---
@@ -265,7 +265,7 @@ Deliver, in roughly this order:
 - **M3:** one skeleton (about 500 tris, chunky keyframed animation, climbs the hull with droplet particles), one weapon, limited ammo.
 - **M4:** VHS-style camera feed (low resolution, low fps, static; threat silhouettes always readable).
 - **M5:** Jerry encounter (orange glow visible in fog, lights-off response), split into 4a (Jerry and the lights) and 4b (fire and the extinguisher) in GDD 1.0 (D-093).
-- **M6:** baked lighting (per-light vertex data mixed by on/off state) and a light-probe grid for creatures, with optional live lighting on high-end settings.
+- **M6:** baked lighting (per-light vertex data mixed by on/off state) and a light-probe grid for creatures, with optional live lighting on high-end settings. **Decided in D-105:** every setting bakes; live lights come only with the fire, added on top; whether a high setting gets anything more is decided later.
 - **M7:** audio (real recorded-style sound, creaking, steam, distant thuds).
 - **M8:** endless deliveries (difficulty from routes, ship age, and enemies; retry on failure; no economy or upgrades, per GDD 0.3), intro and arrival video playback, Steam integration.
 - **Weather and sky (with the milestones above, GDD 0.5 and 0.6):** sea state and visibility (fog) vary independently: a calm night can be foggy. Occasional meteor showers on clear nights: when they happen comes from the sim's seeded weather, and the retro path draws the streaks in the existing stars pass at essentially no cost. **Clouds:** blocky like Minecraft's, but with depth, thicker in the middle and thinning to the edges (GDD 18.1). In the retro path they are low-poly box meshes in palette ramps, built from a seeded grid (more layers toward each cloud's middle), drifting, lit faintly by the stars (there is no moon, GDD 1.0), and occluding the stars and meteors. Heavier and lower in storms, and a distant storm shows as a cloud wall with heavy LOD (GDD 10). Hatch covers come later too (GDD 6.6).
@@ -352,7 +352,7 @@ The egui inspector is excluded from release builds (feature flag) and does not c
 
 - Engine working name: `engine` (placeholder).
 - CI on GitHub Actions.
-- Sim rate 60 Hz; default internal resolution 320x180; palette is a placeholder 32 colors to be art-directed later.
+- Sim rate 60 Hz; default internal resolution 320x180; palette is a placeholder 32 colors to be art-directed later (since D-100, a limited color depth: a 6-level color cube plus those 32 shades, with light in a few colors).
 - Gamepad supported from Phase 1; touch controls deferred.
 - Reflection library chosen by a short spike in Phase 0.
 - Rayon behind a small job interface, replaceable later.

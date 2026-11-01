@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
-> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, and the cameras are playable on the greybox; Jerry and the ship's lights are mostly built, with a limited color depth and colored light)  
-> **Version:** 1.0  
+> **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, the cameras, and Jerry are playable on the greybox, with a limited color depth and colored light; the lighting pass is under way, with the ship's light baked and drawn)  
+> **Version:** 1.1  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -23,6 +23,7 @@
 | 0.8 | Decisions from playing milestones 1 and 2 (D-078 to D-081). The delivery report on arrival, then sailing again: the next delivery, or the same night again after a failure. The first skeleton goes for the cargo, swings at anyone who gets close (a wind-up of 0.4 to 0.7 s), and never chases. Health with no number: three hits black the player out where they fall for a counted-down 30 seconds, then a few seconds' grace. Both weapons, a pouch refilled at a locker on the bridge, and holstering (work needs free hands). The COMPASS™ holds true for a while after calibrating and has a warning lamp. Each crate's lashing wears at its own pace. Pacing: an interim 40% quiet with skeletons alone. Melee weapons and more enemy types noted as future ideas. |
 | 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 2 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. Built and played (milestone 3 closed 2026-10-14): flip static clears in 1 second, the battery lasts 2 minutes and recharges in about 2.7, a skeleton sometimes goes for the electrical panel and an ignored boiler that vents trips the electrics, and a feed cut that way shows "NO SIGNAL". |
 | 1.0 | Designed Jerry (Wayne, 2026-10-17; section 9). He doesn't seek out light, but a lit ship can be seen from far off, a dark one only up close, and a gunshot gives the ship away for a moment. A hidden suspicion builds slowly while he can see the ship (time to reach the lights, not time to relax) and shows only in what he does. If he sees the ship he breathes fire along it: everything breaks (the electrics, cargo lashings, the COMPASS™), anyone on deck blacks out briefly, and a fire starts that spreads and destroys what it reaches until it is put out with an extinguisher from the boiler room. It is harsh because it can be avoided, and never the end of a delivery if handled well. There is no moon: starlight shows shapes only, so the ship's lights matter (one switch on the bridge for now). Milestone 4 is split into 4a (Jerry and the lights) and 4b (fire and the extinguisher). Melee noted for later: quiet, but 3 to 5 hits per skeleton. |
+| 1.1 | Decisions from playing milestone 4a (Wayne, 2026-10-17 to 2026-11-01; D-099 to D-105). The look moves to a limited color depth so light can have color (cold starlight, warm lamps, fire); color depth is part of the look, never a setting. The dark is darker: with the lights out the player goes off almost nothing, the ship a near-black shape against the sky. Jerry's glow lights up the sky and the fogged sea around him, centered on him. **Jerry passes by** in a straight line, near or far, and never circles: circling would mean he had seen the ship. 4a closed 2026-11-01. The lighting pass (milestone 5) bakes light for every setting (live lights only for the fire, since live light without shadows would see more in the dark), lights creatures from a grid of baked light, and gives the ship two switches: the bridge's (the deck lanterns, the bridge, the cabin) and one below deck, whose lights show less from outside. Fire (4b) comes after the lighting, with heavy smoke. |
 
 ---
 
@@ -371,13 +372,15 @@ Lighting is a minor world/gameplay element rather than a central mystery.
 
 Some situations may require lights to be turned off, particularly when dealing with Jerry. Turning lights off should be a clear, immediate, meaningful decision.
 
-Lighting also serves readability: lantern glow, darkness, and Jerry's fire should all remain clearly distinguishable in the game's limited-palette look.
+Lighting also serves readability: lantern glow, darkness, and Jerry's fire should all remain clearly distinguishable in the game's limited color depth (light has a few fixed colors: cold starlight, warm lamplight, fire; D-100).
 
 #### The Lights (1.0)
 
 - **There is no moon.** At night only starlight remains, and in starlight, as in real life, the player makes out shapes and little else: outlines against the sky, the rail, a figure moving. With the ship's lights off the decks are nearly black. That is the cost of hiding from Jerry, and the reason the lights exist: they are how the player sees skeletons, work, and the way around the ship.
-- **For now (milestone 4a): one switch** on the bridge for all of the ship's lights. Pressing it (not holding) flips them at once, so the effect is immediate and clear (section 18.2). The bridge is where the player sees Jerry's glow, and the run there from below is part of the pressure.
-- **After the lighting pass (milestone 5):** a few lanterns and a main light in the cabin under the quarterdeck, plus lights below deck. All are part of the decision. The lights below deck show less from outside: with only those on, Jerry's suspicion still falls, just a little more slowly than with the ship fully dark.
+- **Two switches** (milestone 5, D-105, D-106). Pressing one (not holding) flips its lights at once, so the effect is immediate and clear (section 18.2).
+  - **The bridge switch,** by the bridge door: the lanterns along the deck rails, on the mast and quarterdeck, the bridge's own light, and the main light in the cabin under the quarterdeck. The bridge is where the player sees Jerry's glow, and the run there from below is part of the pressure.
+  - **The switch below deck,** by the aft hatch ladder: the lights in the hold and the boiler room. They show less from outside: with only those on, Jerry's suspicion still falls, just a little more slowly than with the ship fully dark.
+- **Light falls where it would** (D-109): each lamp lights what it can reach, and decks and walls cast shadows. Below deck only the hatches let in any starlight, so with the lights out the hold is near black.
 - **The cameras** see by the same light: with the lights off, the feeds are nearly black too.
 
 ---
@@ -600,7 +603,7 @@ Decided with Wayne, 2026-10-17. Every number here is a starting point, to be tun
 - **The extinguisher** hangs in the boiler room. While it is in hand the player can't use a weapon or work on anything. It has a limited charge, enough for a fire handled decently, refilled at its place in the boiler room. Putting it down (the same button as putting a weapon away) leaves it where the player stands, so it may need fetching later.
 - **Skeletons don't climb aboard while the main deck burns.** Now and then, rarely, one tries anyway: it climbs up into the flames, catches fire, and drops back into the sea (section 8). A burning skeleton that makes it aboard and spreads the fire is a possible later joke, not planned.
 
-**Still to decide:** what Jerry finally looks like (for now, a blocky greybox dragon shape in the fire colors, with a glow that reads through the fog bands), how his visits change across deliveries (milestone 7), and his path at sea.
+**Still to decide:** what Jerry finally looks like (for now, a blocky greybox dragon shape in the fire colors, with a glow that reads through the fog bands) and how his visits change across deliveries (milestone 7). His path is decided (1.1): he passes by.
 
 ---
 
@@ -829,7 +832,7 @@ These two are references for the **look only**. They do not describe how the gam
 **The style is a deliberate choice, not a limitation.** It should be obvious that the game looks this way on purpose. To achieve that, the look follows a small set of consistent rules:
 
 - **One low internal resolution** for the whole picture, scaled up cleanly with sharp pixels.
-- **One limited color palette**, with each material having a light-to-dark range.
+- **One limited color depth** (a few levels per color channel plus hand-picked shades, D-100), with each material having a light-to-dark range per light color.
 - **Banded lighting and fog** (stepped, dithered transitions rather than smooth gradients).
 - **Intentionally low-poly models.** Models may be fairly detailed, but it is the low resolution that produces the style. A skeleton is around 500 triangles at most.
 - **One consistent pixel density** for art and in-game UI, including a pixel font and chunky gauges.
@@ -976,7 +979,7 @@ Once the feel questions are answered, the first full voyage adds the original pr
 4. **Jerry encounter** (designed in 1.0, section 9), in two parts:
    - **4a, Jerry:** **Done** (2026-11-01). no moon and starlight, the ship's lights and the switch, Jerry's visit (glow, sounds, path), what he sees and the hidden suspicion, and the attack breaking the systems and blacking out anyone on deck. After playing (Wayne, 2026-10-17), still in 4a: the look moves from one hand-picked palette to a limited color depth (its own step, so light can have color), then Jerry's glow lights up the whole horizon in his direction, and the dark gets darker (the sky and sea brighter than the ship, which shows as a near-black shape against them). Built: the color depth (D-100), the darker night (D-101), and the glow over the sky and the fogged sea (D-102), centered on Jerry, who now passes by instead of circling (D-103).
    - **4b, fire:** the spreading fire, the extinguisher, skeletons kept off a burning deck (and the rare one that tries). **Comes after the lighting pass (5)** (Wayne, 2026-10-17): fire is mostly light (its glow, light spreading orange across the deck, smoke in the dark), so it is built once the lighting exists.
-5. **Lighting pass:** Designed 2026-11-01 (D-105): baked at mesh corners on ~0.75 m cells for every setting; live lights come with the fire (4b); a bridge switch and a below-deck switch. per-light lighting and consistent creature lighting (baked per light on lower settings and toggled while playing, live on higher settings at the same brightness, since darkness is gameplay; creatures lit from a grid of baked light; fire always lit live), and the dripping water on climbing skeletons (0.8).
+5. **Lighting pass:** Designed 2026-11-01 (D-105): baked at mesh corners on ~0.75 m cells for every setting; live lights come with the fire (4b); a bridge switch and a below-deck switch. **Built so far:** the lights and switches (D-106), the bake and its tools (D-107, D-108), and baked light drawn, with the ship's lamps placed (D-109). Planned in full: per-light lighting and consistent creature lighting (baked per light on lower settings and toggled while playing, live on higher settings at the same brightness, since darkness is gameplay; creatures lit from a grid of baked light; fire always lit live), and the dripping water on climbing skeletons (0.8).
 6. **Audio pass.**
 7. **Endless deliveries:** rising difficulty across deliveries (routes, ship age, enemies), including tougher skeletons and other enemy types (0.8) and melee weapons (1.0: quiet, so a way to deal with skeletons while Jerry is about, but a skeleton takes 3 to 5 hits and tougher ones many more; each hit should stagger it and cancel its swing, or melee is a trap), retry on failure, intro and arrival videos, and a Steam-ready build.
 8. **Sky and weather extras** (with the weather work): real storms, seen on the horizon before they arrive (the "one storm" of 22.3, 0.8); fog that varies on its own (section 10), blocky clouds (section 18.1), and occasional meteor showers on clear nights (section 18.1). Hatch covers (section 6.6) also come in a later milestone.
@@ -1022,7 +1025,7 @@ These are intentionally undecided and should be resolved during development.
 - Skeleton types and behaviors
 - Melee weapons (Wayne, 2026-10-10): each weapon with its own specialty; melee for close work, the flintlock for the middle distance, the musket for long shots. In 1.0: quiet (no gunshot to give the ship away to Jerry), but 3 to 5 hits per skeleton and many more for tougher ones; planned with milestone 7
 - More enemy types beyond the skeletons and Jerry (Wayne, 2026-10-10), for example more durable skeletons, which would give the musket's power a reason to exist
-- Jerry's final look and his path at sea (his detection and attack were designed in 1.0)
+- Jerry's final look (his detection and attack were designed in 1.0, his path in 1.1)
 - How many packages each delivery requires, and how that scales
 - How routes differ from one delivery to the next
 - How ship aging works (what breaks, how much more often)
@@ -1037,7 +1040,7 @@ These are intentionally undecided and should be resolved during development.
 - Whether every delivery has its own intro and arrival, or they are shared
 
 **Presentation and audio**
-- Final palette and art direction details
+- Final colors and art direction details (the color depth itself is set: D-100)
 - Audio sourcing and whether any retro-style sound is mixed in
 - Final title (TCS is a working shorthand)
 
@@ -1059,6 +1062,8 @@ These are intentionally undecided and should be resolved during development.
 **Resolved in 0.9:** how the cameras work (a station on the electrical deck, a battery charged by the boiler, a boot delay, fullscreen feeds that auto-pan, static on flipping and on a low battery, electrical damage repaired by hand) and the final ship's decks (3 full decks plus the quarterdeck).
 
 **Resolved in 1.0:** Jerry's detection, suspicion, and attack; fire and the extinguisher; no moon (starlight shows shapes only); the ship's lights (one switch for now, lanterns and a cabin light later).
+
+**Resolved in 1.1:** color depth instead of one palette (light has color); how dark the night is; Jerry passes by and never circles; his glow centers on him; how the ship is lit (baked for every setting, live only for fire) and its two light switches.
 
 **Resolved in 0.7:** how the night clock works (dusk to dawn, read on the bridge, a bell each hour; arrival by progress, so only mistakes make a voyage late), how often the boiler acts up (2 or 3 times per voyage), and the pacing (threats are the heart of the night, about 10% of it quiet; chores add pressure, never busywork).
 
