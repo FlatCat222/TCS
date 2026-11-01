@@ -103,6 +103,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
             intensity: 0.4,
         }),
         tint: 0,
+        channels: Default::default(),
     };
     let fog = Fog {
         start: 10.0,
@@ -178,6 +179,7 @@ fn per_draw_light_and_fog_match_the_cpu_reference() {
             intensity: 0.12,
         }),
         tint: 0,
+        channels: Default::default(),
     };
     let fog = Fog {
         start: 10.0,

@@ -8,7 +8,7 @@ use engine_core::math::{Mat4, Vec2, Vec3, Vec4};
 use engine_render_api::look::light_level;
 use engine_render_api::{Lighting, Water, WaterGrid};
 
-use crate::raster::{ScreenTri, setup_triangle, trivially_outside};
+use crate::raster::{ScreenTri, TriShade, setup_triangle, trivially_outside};
 
 /// Triangle batches set up in parallel (each one job).
 const BATCHES: usize = 32;
@@ -160,17 +160,8 @@ impl WaterMesh {
                     n = -n;
                 }
                 let light = light_level(n, lighting);
-                setup_triangle(
-                    clip,
-                    size,
-                    false,
-                    water.ramp,
-                    lighting.tint,
-                    light,
-                    1.0,
-                    true,
-                    out,
-                );
+                let shade = TriShade::flat(water.ramp, lighting.tint, light, 1.0, true);
+                setup_triangle(clip, [[0.0; 8]; 3], size, false, shade, out);
             }
         });
     }

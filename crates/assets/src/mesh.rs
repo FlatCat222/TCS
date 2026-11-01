@@ -76,6 +76,11 @@ pub struct Mesh {
     pub indices: Vec<u16>,
     /// Quantization range for `Vertex::position`.
     pub bounds: Aabb,
+    /// Light baked at each vertex (D-109): empty for a mesh that isn't
+    /// baked, else one entry per vertex, a level per channel
+    /// (`crate::light`). Renderers mix the channels by the snapshot's
+    /// `Lighting::channels`.
+    pub light: Vec<crate::light::VertexLight>,
     /// Lower-detail versions, nearest first. Saved files reference LODs by
     /// path later, so handles are not serialized.
     #[serde(skip)]
@@ -85,6 +90,11 @@ pub struct Mesh {
 impl Mesh {
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3
+    }
+
+    /// It carries baked light, one entry per vertex.
+    pub fn is_baked(&self) -> bool {
+        !self.light.is_empty() && self.light.len() == self.vertices.len()
     }
 
     /// Decodes a vertex position back to mesh space.
@@ -101,6 +111,7 @@ impl Mesh {
     pub fn byte_size(&self) -> usize {
         std::mem::size_of_val(self.vertices.as_slice())
             + std::mem::size_of_val(self.indices.as_slice())
+            + std::mem::size_of_val(self.light.as_slice())
     }
 }
 
@@ -187,6 +198,7 @@ impl MeshBuilder {
             vertices,
             indices: self.indices.into_iter().map(|i| i as u16).collect(),
             bounds,
+            light: Vec::new(),
             lods: Vec::new(),
         })
     }

@@ -94,6 +94,7 @@ fn matches_cpu_reference_on_a_facing_plane() {
             intensity: 0.4,
         }),
         tint: 0,
+        channels: Default::default(),
     };
     let fog = Fog {
         start: 10.0,

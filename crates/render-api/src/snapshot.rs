@@ -98,6 +98,20 @@ pub struct Lighting {
     pub directional: Option<DirectionalLight>,
     /// The color of the scene's light (a look tint; 0 is white).
     pub tint: u8,
+    /// How bright each channel of baked light is now, and its color
+    /// (D-109). A baked mesh (`Mesh::light`) is lit by these instead of
+    /// `ambient` and `directional`: see `look::baked_light`. All dark by
+    /// default.
+    pub channels: [ChannelLight; engine_assets::LIGHT_CHANNELS],
+}
+
+/// One channel of baked light as it is now (D-109).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ChannelLight {
+    /// Multiplies the channel's baked levels: 0 when its lights are off.
+    pub scale: f32,
+    /// Its light's color (a look tint).
+    pub tint: u8,
 }
 
 impl Default for Lighting {
@@ -109,6 +123,7 @@ impl Default for Lighting {
                 intensity: 0.65,
             }),
             tint: 0,
+            channels: [ChannelLight::default(); engine_assets::LIGHT_CHANNELS],
         }
     }
 }

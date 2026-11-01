@@ -964,3 +964,38 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - The light bake file round trip.
 - The game's two bake tests.
 - fmt, clippy (also the shipping build), the workspace tests, dependency rules, and cargo deny pass.
+
+### D-109: Baked light drawn, step 4 of the lighting pass (2026-11-01)
+**Render boundary change (laid out and approved by Wayne):**
+- **`Mesh::light`:** baked light per vertex, 8 levels each, empty when not baked. Mesh files are now version 2; version 1 files still read, as unbaked.
+- **`Lighting::channels`:** 8 `ChannelLight`s (scale and tint), the channels as they are this frame.
+- **The `Renderer` trait and `DrawItem` are unchanged.**
+**How a baked surface is shaded** (`look::baked_light`, the reference):
+- Each channel's level is interpolated across the triangle with perspective correction.
+- Per pixel, each level is multiplied by its channel's scale; they are summed and clamped, and the tint comes from the channel giving the most. Then `draw_light` adds the draw's own light, and the ramp, dither, and fog are as before.
+- Unbaked meshes are shaded exactly as before (the golden images are unchanged).
+**Changed from the plan:** the plan mixed the channels at each corner and took the tint from a triangle's first corner. On OpenGL, 1,054 of 57,600 pixels differed, because OpenGL takes flat values from a different corner than DX12 and the CPU. Mixing per pixel removes any dependence on corner order. It is also finer: tint boundaries fall per pixel instead of per triangle. Software and GPU now match exactly, 0 of 57,600 pixels, on DX12 and OpenGL.
+**In the renderers:**
+- **GPU:** a second vertex buffer per mesh (zeros when not baked), a baked flag in the draw uniform, and the channels in the frame uniform (400 to 464 bytes). The fragment shader mixes the levels.
+- **Software renderer:** the clipper and rasterizer carry a baked triangle's 8 levels over w (`TriShade`).
+**The game:**
+- **What is baked:** the solids and the ladders. Baked surfaces get no flat `ship_light`.
+- **Channels:** channel 0 is the sky at `sky_light` (0.06) in starlight. Channel `1 + i` is switch `i`'s lamps at `lamp_light` (1.8) in lamplight while the switch is on.
+- **Lamps placed now** (pulled forward from step 6, as recommended):
+  - On the bridge switch: the bridge lantern, a lamp in the bridge, the cabin's main light, four rail lanterns, one on the mast, and one on the quarterdeck.
+  - On the below-deck switch: two in the hold, and two in the boiler room, one of them over the valve.
+  - Only the bridge lantern is drawn; the fixtures come in step 6.
+- **Not baked yet:** instruments, crates, figures, and the weapon in hand keep the flat `ship_light` while any switch is on, until the grid of baked light (step 5). For now they look brighter than what's around them.
+**Looked at** (`render_views`):
+- **Lights on:** pools of warm light on the deck, bridge, cabin, hold, and boiler room, fading into shadow where decks and walls block it.
+- **Lights out:** the deck is a silhouette under the stars, and the bridge, hold, and boiler room are near black (a little sky shows under the hatches). That is what D-101 asked for, now with occlusion.
+- **One fix while looking:** the boiler room lamp was off to one side, so the boiler's valve side got no light at all. It now hangs over the walkway beside the valve.
+**Measured** (`time_views`, 2 threads of an i5-9400, release):
+- **Averages:** the bridge 7.1 to 7.3 ms (was 6.4), the deck 5.7 to 6.0, the hold 5.8.
+- **Worst frames:** usually 6.5 to 9.3 ms. Over three runs, two single frames of 18 and 29 ms in 600 did not repeat; I take them for the machine, not the renderer.
+- `soft_bench` (with Jerry's glow) averages 6.3 ms, 9.0 ms worst. Budget 10 ms.
+- **Memory:** about 90 KB for baked light on the CPU, and the same again on the GPU.
+**Checked:**
+- New tests: the mesh format v1 upgrade and a baked mesh round trip; `baked_light` mixing; perspective-correct baked light in the software rasterizer; a baked parity scene (exact on both backends); the bake's sanity test.
+- fmt, clippy (also the shipping build), the workspace tests (GPU tests on DX12 and OpenGL), and dependency rules pass.
+**To judge by playing:** how bright the lamps are (`lamp_light`, and each lamp's strength and reach in `ship.ron`), and whether the dark is still dark enough. After changing lamps, `UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake` ships a new bake (the game bakes at startup meanwhile).

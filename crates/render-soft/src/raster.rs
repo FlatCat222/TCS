@@ -4,11 +4,19 @@
 //! Every triangle carries what its pixels need to be shaded: its ramp and
 //! its light level (flat shading: one normal per triangle), and whether it
 //! is water (water pixels inside the dry box are skipped). Per pixel the
-//! rasterizer interpolates only NDC depth and `1 / w` (both linear in screen
+//! rasterizer interpolates NDC depth and `1 / w` (both linear in screen
 //! space); the fog distance is rebuilt from them, exactly like the GPU's
-//! perspective-correct position.
+//! perspective-correct position. A baked triangle (D-109) also carries its
+//! corners' baked levels (every channel), interpolated as `level / w` and
+//! divided by the interpolated `1 / w` per pixel: perspective-correct, like
+//! the GPU's. The channels are mixed per pixel (`look::baked_light`).
 
 use engine_core::math::{Vec2, Vec3, Vec4, Vec4Swizzles};
+use engine_render_api::ChannelLight;
+use engine_render_api::look::{baked_light, draw_light};
+
+/// A corner's (or pixel's) baked levels, 0 to 1, one per channel.
+pub(crate) type Levels = [f32; engine_assets::LIGHT_CHANNELS];
 
 /// A clip-space vertex after the projection (`x, y, z, w`, wgpu conventions:
 /// `-w <= x, y <= w`, `0 <= z <= w`).
@@ -20,38 +28,77 @@ pub(crate) type ClipVert = Vec4;
 pub(crate) struct ScreenTri {
     /// `(screen x, screen y, depth, 1 / w)` for each corner.
     pub v: [Vec4; 3],
-    pub ramp: u8,
-    /// The light's tint: with `ramp` (the material), picks the ramp row.
-    pub tint: u8,
-    pub light: f32,
-    /// Scales the fog factor (1 as usual, 0 none; `DrawItem::fog`).
-    pub fog: f32,
-    pub water: bool,
+    /// Each corner's baked levels times its `1 / w` (zero when not baked).
+    pub lw: [Levels; 3],
+    pub shade: TriShade,
     /// Rows the triangle can touch, for skipping bands quickly.
     pub y_min: u32,
     pub y_max: u32,
 }
 
+/// How a triangle's pixels are shaded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TriShade {
+    pub ramp: u8,
+    /// The light's tint: with `ramp` (the material), picks the ramp row.
+    /// Unused for a baked triangle (its pixels mix their own).
+    pub tint: u8,
+    /// The light level; for a baked triangle, the draw's own light, added
+    /// to the baked level per pixel (`look::draw_light`).
+    pub light: f32,
+    /// Scales the fog factor (1 as usual, 0 none; `DrawItem::fog`).
+    pub fog: f32,
+    pub water: bool,
+    /// Baked (D-109): the light is per pixel from `ScreenTri::lw`.
+    pub baked: bool,
+    /// For a baked triangle, the draw's own light's tint.
+    pub draw_tint: u8,
+}
+
+impl TriShade {
+    /// Lit by one level and tint across the whole triangle.
+    pub fn flat(ramp: u8, tint: u8, light: f32, fog: f32, water: bool) -> Self {
+        Self {
+            ramp,
+            tint,
+            light,
+            fog,
+            water,
+            baked: false,
+            draw_tint: 0,
+        }
+    }
+
+    /// The light level and tint at a pixel whose interpolated `levels / w`
+    /// and `1 / w` are `lw` and `inv_w`, with the frame's `channels`.
+    pub fn light_at(&self, lw: &Levels, inv_w: f32, channels: &[ChannelLight]) -> (f32, u8) {
+        if self.baked {
+            let levels = lw.map(|v| v / inv_w);
+            let (level, tint) = baked_light(&levels, channels);
+            draw_light(level, tint, self.light, self.draw_tint)
+        } else {
+            (self.light, self.tint)
+        }
+    }
+}
+
 /// Clips a triangle against the view volume and appends the visible part (a
 /// fan of up to 7 triangles) to `out`. `cull_back` drops triangles facing
-/// away (counter-clockwise is the front, as on the GPU).
-#[allow(clippy::too_many_arguments)]
+/// away (counter-clockwise is the front, as on the GPU). `levels` are the
+/// corners' baked levels (ignored unless `shade.baked`).
 pub(crate) fn setup_triangle(
     clip: [ClipVert; 3],
+    levels: [Levels; 3],
     size: (u32, u32),
     cull_back: bool,
-    ramp: u8,
-    tint: u8,
-    light: f32,
-    fog: f32,
-    water: bool,
+    shade: TriShade,
     out: &mut Vec<ScreenTri>,
 ) {
     if trivially_outside(&clip) {
         return;
     }
     // Clip only when needed (most triangles are fully inside).
-    let mut poly = Poly::from(clip);
+    let mut poly = Poly::from(clip, levels);
     if clip.iter().any(|&c| PLANES.iter().any(|p| p(c) < 0.0)) {
         for plane in PLANES {
             poly = poly.clip(plane);
@@ -63,8 +110,12 @@ pub(crate) fn setup_triangle(
 
     let (w, h) = (size.0 as f32, size.1 as f32);
     let mut screen = [Vec4::ZERO; Poly::CAP];
-    for (s, c) in screen.iter_mut().zip(&poly.verts[..poly.len]) {
+    let mut lw = [[0.0f32; engine_assets::LIGHT_CHANNELS]; Poly::CAP];
+    for (i, (s, c)) in screen.iter_mut().zip(&poly.verts[..poly.len]).enumerate() {
         let inv_w = 1.0 / c.w;
+        if shade.baked {
+            lw[i] = poly.levels[i].map(|l| l * inv_w);
+        }
         let ndc = c.xyz() * inv_w;
         *s = Vec4::new(
             (ndc.x * 0.5 + 0.5) * w,
@@ -80,6 +131,7 @@ pub(crate) fn setup_triangle(
     }
     for i in 1..poly.len - 1 {
         let v = [screen[0], screen[i], screen[i + 1]];
+        let corner_lw = [lw[0], lw[i], lw[i + 1]];
         if signed_area(v[0], v[1], v[2]) == 0.0 {
             continue;
         }
@@ -93,11 +145,8 @@ pub(crate) fn setup_triangle(
         }
         out.push(ScreenTri {
             v,
-            ramp,
-            tint,
-            light,
-            fog,
-            water,
+            lw: corner_lw,
+            shade,
             y_min,
             y_max: y_max as u32,
         });
@@ -129,63 +178,82 @@ const PLANES: [fn(Vec4) -> f32; 6] = [
 ];
 
 /// A small convex polygon on the stack (clipping a triangle by six planes
-/// gives at most nine corners).
+/// gives at most nine corners), with baked levels at each corner.
 struct Poly {
     verts: [Vec4; Poly::CAP],
+    levels: [Levels; Poly::CAP],
     len: usize,
 }
 
 impl Poly {
     const CAP: usize = 9;
 
-    fn from(tri: [Vec4; 3]) -> Self {
+    fn from(tri: [Vec4; 3], tri_levels: [Levels; 3]) -> Self {
         let mut verts = [Vec4::ZERO; Self::CAP];
         verts[..3].copy_from_slice(&tri);
-        Self { verts, len: 3 }
+        let mut levels = [[0.0; engine_assets::LIGHT_CHANNELS]; Self::CAP];
+        levels[..3].copy_from_slice(&tri_levels);
+        Self {
+            verts,
+            levels,
+            len: 3,
+        }
     }
 
     /// Sutherland-Hodgman against one plane.
     fn clip(&self, plane: fn(Vec4) -> f32) -> Self {
         let mut out = Self {
             verts: [Vec4::ZERO; Self::CAP],
+            levels: [[0.0; engine_assets::LIGHT_CHANNELS]; Self::CAP],
             len: 0,
         };
         for i in 0..self.len {
-            let a = self.verts[i];
-            let b = self.verts[(i + 1) % self.len];
+            let j = (i + 1) % self.len;
+            let (a, b) = (self.verts[i], self.verts[j]);
+            let (la, lb) = (self.levels[i], self.levels[j]);
             let (da, db) = (plane(a), plane(b));
             if da >= 0.0 {
-                out.push(a);
+                out.push(a, la);
             }
             if (da >= 0.0) != (db >= 0.0) {
-                out.push(a + (b - a) * (da / (da - db)));
+                // Clip-space attributes interpolate linearly along the edge.
+                let t = da / (da - db);
+                let mut l = la;
+                for (k, v) in l.iter_mut().enumerate() {
+                    *v += (lb[k] - la[k]) * t;
+                }
+                out.push(a + (b - a) * t, l);
             }
         }
         out
     }
 
-    fn push(&mut self, v: Vec4) {
+    fn push(&mut self, v: Vec4, level: Levels) {
         if self.len < Self::CAP {
             self.verts[self.len] = v;
+            self.levels[self.len] = level;
             self.len += 1;
         }
     }
 }
 
-/// Calls `pixel(x, y, depth, inv_w)` for every pixel center of rows
+/// Calls `pixel(x, y, depth, inv_w, lw)` for every pixel center of rows
+/// (`lw` only interpolated for a baked triangle)
 /// `rows.0..rows.1` inside `tri`. Shared edges are filled exactly once (the
 /// top-left rule).
 pub(crate) fn fill(
     tri: &ScreenTri,
     width: u32,
     rows: (u32, u32),
-    mut pixel: impl FnMut(u32, u32, f32, f32),
+    mut pixel: impl FnMut(u32, u32, f32, f32, &Levels),
 ) {
     let [a, mut b, mut c] = tri.v;
+    let [la, mut lb, mut lc] = tri.lw;
     // Wind the corners so the area is positive (edge functions are then
     // positive inside).
     if signed_area(a, b, c) < 0.0 {
         std::mem::swap(&mut b, &mut c);
+        std::mem::swap(&mut lb, &mut lc);
     }
     let area = signed_area(a, b, c);
     if area <= 0.0 {
@@ -235,7 +303,13 @@ pub(crate) fn fill(
                 let l = Vec3::new(e[0], e[1], e[2]) * inv_area;
                 let depth = l.x * a.z + l.y * b.z + l.z * c.z;
                 let inv_w = l.x * a.w + l.y * b.w + l.z * c.w;
-                pixel(x, y, depth, inv_w);
+                let mut lw = [0.0; engine_assets::LIGHT_CHANNELS];
+                if tri.shade.baked {
+                    for (k, v) in lw.iter_mut().enumerate() {
+                        *v = l.x * la[k] + l.y * lb[k] + l.z * lc[k];
+                    }
+                }
+                pixel(x, y, depth, inv_w, &lw);
             }
             for (v, edge) in e.iter_mut().zip(&edges) {
                 *v += edge.step_x;
@@ -281,14 +355,15 @@ mod tests {
 
     fn tris(clip: [ClipVert; 3], cull: bool) -> Vec<ScreenTri> {
         let mut out = Vec::new();
-        setup_triangle(clip, (8, 8), cull, 0, 0, 1.0, 1.0, false, &mut out);
+        let shade = TriShade::flat(0, 0, 1.0, 1.0, false);
+        setup_triangle(clip, [[0.0; 8]; 3], (8, 8), cull, shade, &mut out);
         out
     }
 
     fn covered(tris: &[ScreenTri]) -> Vec<(u32, u32)> {
         let mut px = Vec::new();
         for t in tris {
-            fill(t, 8, (0, 8), |x, y, _, _| px.push((x, y)));
+            fill(t, 8, (0, 8), |x, y, _, _, _| px.push((x, y)));
         }
         px.sort();
         px
@@ -359,6 +434,58 @@ mod tests {
         assert!(t.is_empty());
     }
 
+    /// Baked light interpolates with perspective correction (D-109): along
+    /// a floor going into the distance, the level halfway in screen space is
+    /// not halfway between the corners; in the world it is.
+    #[test]
+    fn baked_light_is_perspective_correct() {
+        let projection = engine_core::math::Mat4::perspective_rh(1.5, 1.0, 0.1, 100.0);
+        // A wall-like quad strip: near corner level 0, far corner level 1.
+        let near = Vec3::new(0.0, 0.0, -1.0);
+        let far = Vec3::new(0.0, 0.0, -9.0);
+        let tri = [
+            near + Vec3::new(-1.0, -1.0, 0.0),
+            far + Vec3::new(1.0, -1.0, 0.0),
+            far + Vec3::new(0.0, 1.0, 0.0),
+        ];
+        let clip = tri.map(|p| projection * p.extend(1.0));
+        let shade = TriShade {
+            baked: true,
+            ..TriShade::flat(0, 0, 0.0, 1.0, false)
+        };
+        let mut out = Vec::new();
+        let channels = [ChannelLight {
+            scale: 1.0,
+            tint: 0,
+        }; 8];
+        let level = |v: f32| [v, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        setup_triangle(
+            clip,
+            [level(0.0), level(1.0), level(1.0)],
+            (64, 64),
+            false,
+            shade,
+            &mut out,
+        );
+        assert!(!out.is_empty());
+        // At each pixel, the level matches the world position's share of the
+        // way from near to far (w is the view depth).
+        let mut checked = 0;
+        for t in &out {
+            fill(t, 64, (0, 64), |_, _, _, inv_w, lw| {
+                let level = t.shade.light_at(lw, inv_w, &channels).0;
+                let depth = 1.0 / inv_w;
+                let share = (depth - 1.0) / 8.0;
+                assert!(
+                    (level - share).abs() < 0.02,
+                    "level {level} at depth {depth}"
+                );
+                checked += 1;
+            });
+        }
+        assert!(checked > 20);
+    }
+
     #[test]
     fn depth_interpolates_linearly_in_screen_space() {
         let t = tris(
@@ -371,7 +498,7 @@ mod tests {
         );
         let mut depths = Vec::new();
         for tri in &t {
-            fill(tri, 8, (0, 8), |x, y, d, _| {
+            fill(tri, 8, (0, 8), |x, y, d, _, _| {
                 if y == 7 {
                     depths.push((x, d));
                 }

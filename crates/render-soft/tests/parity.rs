@@ -265,3 +265,133 @@ fn software_and_wgpu_draw_the_same_horizon_glow() {
         "{differing} of {total} pixels differ (allowed 1%)"
     );
 }
+
+/// Baked light (D-109): meshes lit from their corners' baked levels, mixed by
+/// the snapshot's channels, look the same on both renderers.
+#[test]
+fn software_and_wgpu_draw_the_same_baked_light() {
+    let Some(gpu) = Gpu::headless() else {
+        eprintln!("SKIPPED: no GPU or fallback adapter available");
+        return;
+    };
+    let look = tcs_look();
+    let ramp = |name| look.ramp_id(name).unwrap();
+    let starlight = look.tint_id("starlight").unwrap();
+    let lamplight = look.tint_id("lamplight").unwrap();
+    // A floor, a wall, and a box on the floor, split into cells, with
+    // made-up light: the sky (channel 0) brighter toward +x, a lamp
+    // (channel 1) falling off around a point, channel 2 everywhere.
+    let lamp = Vec3::new(0.5, 1.5, -6.0);
+    let bake = |mut mesh: engine_assets::Mesh, at: Vec3| {
+        let ext = mesh.bounds.extent() / 65535.0;
+        mesh.light = mesh
+            .vertices
+            .iter()
+            .map(|v| {
+                let q = Vec3::new(
+                    f32::from(v.position[0]),
+                    f32::from(v.position[1]),
+                    f32::from(v.position[2]),
+                );
+                let p = at + mesh.bounds.min + q * ext;
+                let sky = ((p.x + 4.0) / 8.0).clamp(0.0, 1.0);
+                let near = (1.0 - p.distance(lamp) / 3.0).clamp(0.0, 1.0);
+                let mut l = [0u8; engine_assets::LIGHT_CHANNELS];
+                l[0] = (sky * 255.0) as u8;
+                l[1] = (near * 255.0) as u8;
+                l[2] = 200;
+                l
+            })
+            .collect();
+        mesh
+    };
+    let cells = |size: Vec3, material: &'static str| {
+        let mut b = engine_assets::MeshBuilder::new();
+        b.add_box_cells(Vec3::ZERO, size, ramp(material), 0.75);
+        b.build().unwrap()
+    };
+    let mut meshes = Assets::new();
+    let floor_at = Vec3::new(0.0, -0.1, -6.0);
+    let wall_at = Vec3::new(0.0, 1.5, -10.0);
+    let box_at = Vec3::new(-1.5, 0.5, -5.0);
+    let floor = meshes.insert(bake(cells(Vec3::new(8.0, 0.2, 8.0), "wood"), floor_at));
+    let wall = meshes.insert(bake(cells(Vec3::new(8.0, 3.0, 0.2), "canvas"), wall_at));
+    let crate_ = meshes.insert(bake(cells(Vec3::new(1.0, 1.0, 1.0), "bone"), box_at));
+    let eye = DVec3::new(0.0, 1.6, 0.0);
+    let mut lighting = Lighting::default();
+    lighting.channels[0] = engine_render_api::ChannelLight {
+        scale: 0.3,
+        tint: starlight,
+    };
+    lighting.channels[1] = engine_render_api::ChannelLight {
+        scale: 0.9,
+        tint: lamplight,
+    };
+    // Channel 2 is off: its 200s give no light.
+    let snapshot = RenderSnapshot {
+        camera: Camera {
+            world_position: eye,
+            rotation: Quat::from_euler(EulerRot::YXZ, 0.1, -0.15, 0.0),
+            fov_y: 70f32.to_radians(),
+            near: 0.05,
+            far: 200.0,
+        },
+        draws: vec![
+            DrawItem::new(floor, Mat4::from_translation(floor_at - eye.as_vec3())),
+            DrawItem::new(wall, Mat4::from_translation(wall_at - eye.as_vec3())),
+            // The box has a light of its own on top (a draw light).
+            DrawItem {
+                light: 0.2,
+                tint: lamplight,
+                ..DrawItem::new(crate_, Mat4::from_translation(box_at - eye.as_vec3()))
+            },
+        ],
+        lighting,
+        fog: Fog {
+            start: 6.0,
+            end: 30.0,
+            color: look.ramp(ramp("sea"), 0).colors.last().copied().unwrap(),
+        },
+        clear_color: 0,
+        water: None,
+        sky: None,
+        glow: None,
+        ui: Default::default(),
+        vhs: None,
+    };
+    let mut soft = SoftRenderer::new(&look, SIZE);
+    soft.render(&snapshot, &meshes).unwrap();
+    let mut wgpu = WgpuRenderer::new(&gpu, &look, SIZE);
+    wgpu.render(&snapshot, &meshes).unwrap();
+    let gpu_pixels = readback::read_texture(&gpu, wgpu.frame_texture(), 1);
+    let cpu_pixels = soft.frame().0;
+
+    // Guard against a vacuous match: lamplit and starlit wood both show.
+    let wood = ramp("wood");
+    let lamp_wood = &look.ramp(wood, lamplight).colors;
+    let star_wood = &look.ramp(wood, starlight).colors;
+    let lamplit = cpu_pixels
+        .iter()
+        .filter(|p| lamp_wood.contains(p) && !star_wood.contains(p))
+        .count();
+    let starlit = cpu_pixels
+        .iter()
+        .filter(|p| star_wood.contains(p) && !lamp_wood.contains(p))
+        .count();
+    eprintln!("lamplit wood {lamplit}, starlit wood {starlit}");
+    assert!(lamplit > 300, "lamplit wood: {lamplit}");
+    assert!(starlit > 300, "starlit wood: {starlit}");
+    let differing = gpu_pixels
+        .iter()
+        .zip(cpu_pixels)
+        .filter(|(a, b)| a != b)
+        .count();
+    let total = cpu_pixels.len();
+    eprintln!(
+        "baked, software vs wgpu: {differing} of {total} pixels differ ({lamplit} lamplit, {starlit} starlit)"
+    );
+    assert!(
+        differing * 100 <= total,
+        "{differing} of {total} pixels differ (allowed 1%)"
+    );
+}

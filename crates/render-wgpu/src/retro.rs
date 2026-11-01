@@ -20,7 +20,7 @@ use crate::ui::UiPass;
 use crate::vhs::VhsPass;
 use crate::water::WaterPass;
 
-const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16 + 16 * 2;
+const FRAME_UNIFORM_SIZE: u64 = 64 + 16 * 3 + 16 * 16 + 16 * 2 + 16 * 4;
 const RAMP_TABLE_WIDTH: u32 = 2 + MAX_RAMP_LEN as u32;
 
 pub(crate) struct RetroPath {
@@ -290,6 +290,10 @@ impl RetroPath {
         ]);
         w.f32s(&self.bayer);
         w.f32s(&self.glow_params(snapshot));
+        // The baked light's channels (D-109): eight scales, then eight tints.
+        let channels = &snapshot.lighting.channels;
+        w.f32s(&channels.map(|c| c.scale));
+        w.u32s(&channels.map(|c| u32::from(c.tint)));
         gpu.queue.write_buffer(&self.frame_uniform, 0, &bytes);
         view_proj
     }

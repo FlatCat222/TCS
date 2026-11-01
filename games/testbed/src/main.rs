@@ -213,6 +213,7 @@ impl Game for Testbed {
                 intensity: 0.9,
             }),
             tint: 0,
+            channels: Default::default(),
         };
         snapshot.fog = Fog {
             start: 200.0,

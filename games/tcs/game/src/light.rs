@@ -5,7 +5,7 @@
 //! Channel 0 is the sky; each light switch in `voyage.ron` has channel
 //! `1 + its index`, holding the light of every lamp it works. The bake is
 //! shipped in `assets/light/ship.bake` with a key: a hash of everything it
-//! depends on (the layout's solids and lamps, the switches, the cell size,
+//! depends on (the layout's solids, ladders, and lamps, the switches, the cell size,
 //! the bake settings, and [`BAKE_VERSION`]). When the key no longer matches
 //! (or the file is missing), the game bakes at startup instead, and says so
 //! in the log. `UPDATE_BAKE=1 cargo test -p tcs-game shipped_light_bake`
@@ -63,8 +63,8 @@ pub enum BakeSource {
 pub fn key(layout: &ShipLayout, switches: &LightsConfig, cell: f32, config: &BakeConfig) -> u64 {
     let names: Vec<&str> = switches.switches.iter().map(|s| s.name.as_str()).collect();
     let inputs = format!(
-        "{BAKE_VERSION} {:?} {:?} {names:?} {cell:?} {config:?}",
-        layout.solids, layout.lamps
+        "{BAKE_VERSION} {:?} {:?} {:?} {names:?} {cell:?} {config:?}",
+        layout.solids, layout.ladders, layout.lamps
     );
     engine_assets::light::stable_hash(inputs.as_bytes())
 }

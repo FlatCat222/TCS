@@ -15,8 +15,8 @@ use engine_core::math::{DVec3, Mat4, Vec3};
 use engine_core::memory::{self, Category};
 use engine_ecs::{Entity, World};
 use engine_render_api::{
-    Camera, DirectionalLight, DrawLight, DryBox, Fog, Glow, Hidden, Lighting, Look, MeshInstance,
-    RenderSnapshot, Sky, Stars, Water, extract_meshes,
+    Camera, ChannelLight, DirectionalLight, DrawLight, DryBox, Fog, Glow, Hidden, Lighting, Look,
+    MeshInstance, RenderSnapshot, Sky, Stars, Water, extract_meshes,
 };
 use engine_scene::{
     GlobalTransform, Name, PreviousGlobalTransform, Transform, TransformPropagation,
@@ -45,6 +45,11 @@ pub struct LookTestConfig {
     /// Light the ship's own lights add to everything drawn on the ship
     /// while they are on (not the sea or sky).
     pub ship_light: f32,
+    /// Baked light (D-109): how bright the open sky is on the ship's
+    /// surfaces (their share of the sky times this), and how bright the
+    /// lamps are while their switch is on (their baked light times this).
+    pub sky_light: f32,
+    pub lamp_light: f32,
     /// The colors of starlight and of the ship's lights: tint names from
     /// `look.ron` (D-100).
     pub starlight_tint: String,
@@ -77,6 +82,8 @@ impl Default for LookTestConfig {
             starlight_direction: (0.2, -1.0, 0.3),
             starlight_intensity: 0.05,
             ship_light: 0.55,
+            sky_light: 0.06,
+            lamp_light: 1.0,
             starlight_tint: "starlight".into(),
             ship_light_tint: "lamplight".into(),
             sky_gradient_degrees: 35.0,
@@ -137,12 +144,14 @@ pub struct LookTest {
     ship_light_tint: u8,
     fog_color: u8,
     sky_color: u8,
-    /// The solids baked light falls on, in layout order: mesh and center in
-    /// ship space (D-108). And their bake, once there is one.
-    baked: Vec<(engine_core::Handle<Mesh>, Vec3)>,
+    /// What baked light falls on, in layout order (solids but lanterns, then
+    /// ladders): entity, mesh, and center in ship space (D-108). And their
+    /// bake, once there is one.
+    baked: Vec<(Entity, engine_core::Handle<Mesh>, Vec3)>,
     light_bake: Option<engine_assets::LightBake>,
-    /// The ship's lights are on (copied from the sim each tick).
-    lights_on: bool,
+    /// Which light switches are on, a bit each (copied from the sim each
+    /// tick, D-105), and for each lantern the switch that lights it.
+    switches_on: u32,
     /// The lanterns (layout solids of the "lantern" material): each with its
     /// lit and its dark mesh, shown by the lights.
     lanterns: Vec<(Entity, engine_core::Handle<Mesh>, engine_core::Handle<Mesh>)>,
@@ -181,8 +190,9 @@ impl LookTest {
             set_parent(world, e, ship).expect("freshly spawned entities");
             (e, mesh)
         };
-        // The solids baked light falls on (all but the glowing lanterns), in
-        // layout order: their meshes and centers in ship space (D-108).
+        // What baked light falls on (D-108, D-109): every solid but the
+        // glowing lanterns, then every ladder, in layout order: entity,
+        // mesh, and center in ship space.
         let mut baked = Vec::new();
         for solid in &layout.solids {
             let (min, max) = (Vec3::from(solid.min), Vec3::from(solid.max));
@@ -200,13 +210,15 @@ impl LookTest {
             if solid.material == "lantern" {
                 lanterns.push((e, lit, max - min));
             } else {
-                baked.push((lit, (min + max) * 0.5));
+                baked.push((e, lit, (min + max) * 0.5));
             }
         }
         for ladder in &layout.ladders {
             let (min, max) = (Vec3::from(ladder.min), Vec3::from(ladder.max));
             let mesh = ladder_mesh(max - min, ramp("wood"));
-            part(&mut world, &ladder.name, (min + max) * 0.5, mesh);
+            let center = (min + max) * 0.5;
+            let (e, mesh) = part(&mut world, &ladder.name, center, mesh);
+            baked.push((e, mesh, center));
         }
         // Each lantern's dark glass, for when the lights are out.
         let lanterns: Vec<_> = lanterns
@@ -247,7 +259,7 @@ impl LookTest {
             ship_light_tint: look.tint_id(&config.ship_light_tint).unwrap_or(0),
             fog_color: color(&config.fog_color),
             sky_color: color(&config.sky_color),
-            lights_on: true,
+            switches_on: u32::MAX,
             lanterns,
             baked,
             light_bake: None,
@@ -269,16 +281,35 @@ impl LookTest {
         &self.meshes
     }
 
-    /// The solids baked light falls on, in layout order (lanterns left out):
-    /// each mesh and its center in ship space (D-108).
+    /// What baked light falls on, in layout order (the solids but the
+    /// lanterns, then the ladders): each mesh and its center in ship space
+    /// (D-108).
     pub fn baked_surfaces(&self) -> impl Iterator<Item = (&Mesh, Vec3)> {
         self.baked
             .iter()
-            .filter_map(|&(mesh, center)| Some((self.meshes.get(mesh)?, center)))
+            .filter_map(|&(_, mesh, center)| Some((self.meshes.get(mesh)?, center)))
     }
 
-    /// The ship's light bake, matching `baked_surfaces`.
+    /// The ship's light bake, matching `baked_surfaces` (D-109): each
+    /// surface's mesh takes its baked light, and is lit by it (and the
+    /// frame's channels) instead of `ship_light`. A bake that doesn't match
+    /// the surfaces is kept for the inspector but not drawn.
     pub fn set_light_bake(&mut self, bake: engine_assets::LightBake) {
+        if bake.meshes.len() == self.baked.len() {
+            for (&(e, mesh, _), light) in self.baked.iter().zip(&bake.meshes) {
+                let Some(m) = self.meshes.get_mut(mesh) else {
+                    continue;
+                };
+                if light.len() != m.vertices.len() {
+                    continue;
+                }
+                m.light = light.clone();
+                // Lit by its bake alone: no `ship_light` on top.
+                self.world.insert(e, DrawLight::NONE);
+            }
+        } else {
+            tracing::warn!("the light bake doesn't match the ship's surfaces; not drawn");
+        }
         self.light_bake = Some(bake);
     }
 
@@ -330,14 +361,23 @@ impl LookTest {
         }
     }
 
-    /// Follows the sim's ship lights (GDD 6.4).
+    /// All of the ship's lights on or off (the views in tests).
+    #[cfg(test)]
     pub fn set_lights(&mut self, on: bool) {
-        if on == self.lights_on {
+        self.set_switches(if on { u32::MAX } else { 0 });
+    }
+
+    /// Which light switches are on, a bit each (`ShipLights::on`, D-105):
+    /// the baked light's channels follow them, and the lanterns glow while
+    /// any is on.
+    pub fn set_switches(&mut self, on: u32) {
+        let was = self.switches_on != 0;
+        self.switches_on = on;
+        if was == (on != 0) {
             return;
         }
-        self.lights_on = on;
         for &(e, lit, dark) in &self.lanterns {
-            let mesh = if on { lit } else { dark };
+            let mesh = if on != 0 { lit } else { dark };
             self.world.insert(e, MeshInstance { mesh });
         }
     }
@@ -347,7 +387,7 @@ impl LookTest {
     /// drawn on the ship.
     pub fn ship_light(&self) -> DrawLight {
         DrawLight {
-            light: if self.lights_on {
+            light: if self.switches_on != 0 {
                 self.config.ship_light
             } else {
                 0.0
@@ -355,6 +395,25 @@ impl LookTest {
             fog: 1.0,
             tint: self.ship_light_tint,
         }
+    }
+
+    /// The baked light's channels now (D-109): channel 0, the sky, at
+    /// `sky_light` in starlight; channel `1 + i`, switch `i`'s lamps, at
+    /// `lamp_light` in the ship's light color while it is on.
+    fn channels(&self) -> [ChannelLight; engine_assets::LIGHT_CHANNELS] {
+        let mut channels = [ChannelLight::default(); engine_assets::LIGHT_CHANNELS];
+        channels[0] = ChannelLight {
+            scale: self.config.sky_light,
+            tint: self.starlight_tint,
+        };
+        for (i, c) in channels.iter_mut().enumerate().skip(1) {
+            let on = self.switches_on & (1 << (i - 1)) != 0;
+            *c = ChannelLight {
+                scale: if on { self.config.lamp_light } else { 0.0 },
+                tint: self.ship_light_tint,
+            };
+        }
+        channels
     }
 
     /// The scene's entities.
@@ -402,6 +461,7 @@ impl LookTest {
                 intensity: c.starlight_intensity,
             }),
             tint: self.starlight_tint,
+            channels: self.channels(),
         };
         snapshot.fog = Fog {
             start: sea.fog_start,

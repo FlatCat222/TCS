@@ -540,7 +540,17 @@ mod tests {
                 light_cell: cell,
                 ..base.clone()
             };
+            let bake_config = config.bake.clone();
             let mut scene = LookTest::new(config, &look, &ship.layout);
+            let (bake, _) = crate::light::load_or_bake(
+                Some(&config_dir().join("../assets")),
+                &scene,
+                &ship.layout,
+                &sim.voyage_config().lights,
+                cell,
+                &bake_config,
+            );
+            scene.set_light_bake(bake);
             let mut instruments = Instruments::new(
                 load("instruments.ron"),
                 &mut scene,
@@ -616,7 +626,19 @@ mod tests {
             seed: 5,
         })
         .unwrap();
-        let mut scene = LookTest::new(load::<LookTestConfig>("look_test.ron"), &look, &ship.layout);
+        let scene_config: LookTestConfig = load("look_test.ron");
+        let (cell, bake_config) = (scene_config.light_cell, scene_config.bake.clone());
+        let mut scene = LookTest::new(scene_config, &look, &ship.layout);
+        // The ship's baked light, as the game has it (D-109).
+        let (bake, _) = crate::light::load_or_bake(
+            Some(&config_dir().join("../assets")),
+            &scene,
+            &ship.layout,
+            &sim.voyage_config().lights,
+            cell,
+            &bake_config,
+        );
+        scene.set_light_bake(bake);
         let mut instruments = Instruments::new(
             load("instruments.ron"),
             &mut scene,
@@ -1093,7 +1115,7 @@ mod tests {
             }
             for _ in 0..2 {
                 jerry.tick(&mut scene, &sim);
-                scene.set_lights(sim.lights_on());
+                scene.set_switches(sim.ship_lights().on);
                 scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
             }
             let at = sim.jerry().unwrap().position(sim.jerry_config());
@@ -1116,7 +1138,7 @@ mod tests {
         sim.tick(1.0 / 60.0);
         for _ in 0..2 {
             instruments.tick(&mut scene, &sim.voyage_status(), &sim);
-            scene.set_lights(sim.lights_on());
+            scene.set_switches(sim.ship_lights().on);
             scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
         }
         // Both switches with their prompts: on the bridge, and below deck by

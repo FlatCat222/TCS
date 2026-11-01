@@ -32,7 +32,7 @@ use engine_render_api::{
     clamp_internal_resolution,
 };
 
-use crate::raster::{ClipVert, ScreenTri, fill, setup_triangle};
+use crate::raster::{ClipVert, ScreenTri, TriShade, fill, setup_triangle};
 use crate::rays::Rays;
 use crate::sky::{SkyFrame, StarField, StarPixel};
 use crate::water::WaterMesh;
@@ -151,11 +151,29 @@ impl SoftRenderer {
                 );
                 to_clip * q.extend(1.0)
             }));
+            let baked = mesh.is_baked();
             for tri in mesh.indices.as_chunks::<3>().0 {
                 let [a, b, c] = [0, 1, 2].map(|i| usize::from(tri[i]));
+                let first = &mesh.vertices[a];
+                let clip = [
+                    self.clip_scratch[a],
+                    self.clip_scratch[b],
+                    self.clip_scratch[c],
+                ];
+                if baked {
+                    // Baked light (D-109): each corner's levels, mixed per
+                    // pixel by the frame's channels.
+                    let levels = [a, b, c].map(|i| mesh.light[i].map(|l| f32::from(l) / 255.0));
+                    let shade = TriShade {
+                        baked: true,
+                        draw_tint: draw.tint,
+                        ..TriShade::flat(first.ramp, 0, draw.light, draw.fog, false)
+                    };
+                    setup_triangle(clip, levels, self.size, true, shade, &mut self.tris);
+                    continue;
+                }
                 // Flat shading: the first corner's normal (the GPU's
                 // provoking vertex), snorm-decoded.
-                let first = &mesh.vertices[a];
                 let n = Vec3::new(
                     snorm(first.normal[0]),
                     snorm(first.normal[1]),
@@ -168,21 +186,8 @@ impl SoftRenderer {
                     draw.light,
                     draw.tint,
                 );
-                setup_triangle(
-                    [
-                        self.clip_scratch[a],
-                        self.clip_scratch[b],
-                        self.clip_scratch[c],
-                    ],
-                    self.size,
-                    true,
-                    first.ramp,
-                    tint,
-                    light,
-                    draw.fog,
-                    false,
-                    &mut self.tris,
-                );
+                let shade = TriShade::flat(first.ramp, tint, light, draw.fog, false);
+                setup_triangle(clip, [[0.0; 8]; 3], self.size, true, shade, &mut self.tris);
             }
         }
     }
@@ -212,6 +217,8 @@ struct FrameInput<'a> {
     /// rotation, which turns a view ray into a world direction for it.
     glow: Option<GlowFrame>,
     view_to_world: Quat,
+    /// The baked light's channels as they are this frame (D-109).
+    channels: [engine_render_api::ChannelLight; engine_assets::LIGHT_CHANNELS],
 }
 
 impl FrameInput<'_> {
@@ -259,14 +266,15 @@ fn draw_band(band: &mut Band, input: &FrameInput<'_>) {
         if tri.y_max < rows.0 || tri.y_min >= rows.1 {
             continue;
         }
-        fill(tri, width, rows, |x, y, depth, inv_w| {
+        let shade = &tri.shade;
+        fill(tri, width, rows, |x, y, depth, inv_w, lw| {
             let i = ((y - band.y0) * width + x) as usize;
             if depth >= band.depth[i] {
                 return;
             }
             // The view-space position under this pixel center, from w.
             let view = input.rays.at(x, y) / inv_w;
-            if tri.water
+            if shade.water
                 && let Some(to_dry) = &input.view_to_dry
             {
                 let q = *to_dry * Vec4::new(view.x, view.y, view.z, 1.0);
@@ -274,14 +282,15 @@ fn draw_band(band: &mut Band, input: &FrameInput<'_>) {
                     return; // inside the hull: no sea here
                 }
             }
-            let fog = fog_factor(view.length(), &input.fog) * tri.fog;
+            let fog = fog_factor(view.length(), &input.fog) * shade.fog;
             // The fog takes the glow's colors where there is one (D-102).
             let fog_color = if fog > 0.0 {
                 input.glow_over(view, input.fog.color, x, y)
             } else {
                 input.fog.color
             };
-            band.color[i] = shade::shade(look, tri.ramp, tri.tint, tri.light, fog, fog_color, x, y);
+            let (light, tint) = shade.light_at(lw, inv_w, &input.channels);
+            band.color[i] = shade::shade(look, shade.ramp, tint, light, fog, fog_color, x, y);
             band.depth[i] = depth;
         });
     }
@@ -390,6 +399,7 @@ impl Renderer for SoftRenderer {
             view_to_dry,
             glow: snapshot.glow.map(|g| g.prepare()),
             view_to_world: camera.rotation,
+            channels: snapshot.lighting.channels,
         };
         {
             engine_core::profile_scope!("soft_bands");

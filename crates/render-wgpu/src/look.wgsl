@@ -23,6 +23,9 @@ struct Frame {
     // x: strength 0..1 (0: no glow); y: the glow ramp's row; z: the sine of
     // its center's elevation.
     glow_s: vec4<f32>,
+    // The baked light's channels (D-109): their scales, then their tints.
+    channel_scale: array<vec4<f32>, 2>,
+    channel_tint: array<vec4<u32>, 2>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -110,17 +113,51 @@ fn shade_lit(ramp_in: u32, light_in: f32, fog: f32, fog_color: u32, frag: vec4<f
     return lit;
 }
 
+// Baked light at a pixel (`look::baked_light`, D-109): from its eight
+// interpolated levels (0..1), the sum of each channel's scale times its level, clamped,
+// and the tint of the channel giving the most (channel 0's when none does).
+struct Baked {
+    level: f32,
+    tint: u32,
+};
+
+fn baked_light(l0: vec4<f32>, l1: vec4<f32>) -> Baked {
+    var sum = 0.0;
+    var most = 0.0;
+    var tint = frame.channel_tint[0].x;
+    for (var c = 0u; c < 8u; c = c + 1u) {
+        var level = l0[c % 4u];
+        if (c >= 4u) {
+            level = l1[c % 4u];
+        }
+        let light = frame.channel_scale[c / 4u][c % 4u] * level;
+        sum = sum + light;
+        if (light > most) {
+            most = light;
+            tint = frame.channel_tint[c / 4u][c % 4u];
+        }
+    }
+    return Baked(clamp(sum, 0.0, 1.0), tint);
+}
+
 // Palette index for a surface of `material` with world-space unit `normal`,
 // at camera-relative position `world`, drawn at framebuffer position `frag`.
 // `draw.x` is light added to the scene's (`DrawItem::light`), `draw.y` scales
 // the fog (`DrawItem::fog`), `draw.z` is that light's tint (`DrawItem::tint`).
 fn shade(material: u32, normal: vec3<f32>, world: vec3<f32>, frag: vec4<f32>, draw: vec3<f32>) -> u32 {
     // 1. Light level: ambient + intensity * max(0, dot(n, -dir)), clamped
-    // like `look::light_level`, plus the draw's own; the draw's tint where
-    // its light is the stronger (`look::draw_light`).
+    // like `look::light_level`.
     let scene = clamp(frame.params.x + frame.light.w * max(dot(normal, -frame.light.xyz), 0.0), 0.0, 1.0);
+    return shade_scene(material, scene, frame.iparams.w >> 16u, world, frag, draw);
+}
+
+// `shade` from the scene's light level `scene` in tint `scene_tint` (a baked
+// surface's interpolated baked level and its tint, D-109): the draw's own
+// light is added, and its tint wins where it is the stronger
+// (`look::draw_light`).
+fn shade_scene(material: u32, scene: f32, scene_tint: u32, world: vec3<f32>, frag: vec4<f32>, draw: vec3<f32>) -> u32 {
     let light = scene + draw.x;
-    let tint = select(frame.iparams.w >> 16u, u32(draw.z), draw.x > scene);
+    let tint = select(scene_tint, u32(draw.z), draw.x > scene);
     let ramp = ramp_row(material, tint);
     // Fog factor from distance (linear between start and end).
     let range = frame.params.z - frame.params.y;

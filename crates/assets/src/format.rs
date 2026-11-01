@@ -42,7 +42,8 @@ impl AssetKind {
     /// The version this build writes.
     pub const fn current_version(self) -> u16 {
         match self {
-            Self::Mesh => 1,
+            // 2: meshes carry baked light (D-109).
+            Self::Mesh => 2,
             Self::LightBake => 1,
         }
     }
@@ -80,9 +81,27 @@ pub fn write_mesh(mesh: &Mesh) -> Result<Vec<u8>, FormatError> {
 pub fn read_mesh(bytes: &[u8]) -> Result<Mesh, FormatError> {
     let (version, body) = read_header(bytes, AssetKind::Mesh)?;
     match version {
-        1 => Ok(postcard::from_bytes(body)?),
-        // Future: `0 => upgrade_mesh_v0(postcard::from_bytes(body)?)`.
+        1 => Ok(upgrade_mesh_v1(postcard::from_bytes(body)?)),
+        2 => Ok(postcard::from_bytes(body)?),
         _ => unreachable!("read_header rejects unknown versions"),
+    }
+}
+
+/// A mesh as version 1 wrote it: no baked light.
+#[derive(serde::Deserialize)]
+struct MeshV1 {
+    vertices: Vec<crate::mesh::Vertex>,
+    indices: Vec<u16>,
+    bounds: crate::mesh::Aabb,
+}
+
+fn upgrade_mesh_v1(m: MeshV1) -> Mesh {
+    Mesh {
+        vertices: m.vertices,
+        indices: m.indices,
+        bounds: m.bounds,
+        light: Vec::new(),
+        lods: Vec::new(),
     }
 }
 
@@ -156,6 +175,43 @@ mod tests {
         ));
     }
 
+    /// A version 1 file (before baked light) still reads, unbaked.
+    #[test]
+    fn a_version_1_mesh_reads_without_light() {
+        #[derive(Serialize)]
+        struct V1<'a> {
+            vertices: &'a [crate::mesh::Vertex],
+            indices: &'a [u16],
+            bounds: crate::mesh::Aabb,
+        }
+        let mesh = sample();
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&MAGIC);
+        bytes.extend_from_slice(&(AssetKind::Mesh as u16).to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        let bytes = postcard::to_extend(
+            &V1 {
+                vertices: &mesh.vertices,
+                indices: &mesh.indices,
+                bounds: mesh.bounds,
+            },
+            bytes,
+        )
+        .unwrap();
+        let read = read_mesh(&bytes).unwrap();
+        assert_eq!(read, mesh);
+        assert!(!read.is_baked());
+    }
+
+    #[test]
+    fn a_baked_mesh_round_trips() {
+        let mut mesh = sample();
+        mesh.light = vec![[9; crate::LIGHT_CHANNELS]; mesh.vertices.len()];
+        let read = read_mesh(&write_mesh(&mesh).unwrap()).unwrap();
+        assert!(read.is_baked());
+        assert_eq!(read, mesh);
+    }
+
     #[test]
     fn mesh_round_trips() {
         let mesh = sample();
@@ -185,7 +241,7 @@ mod tests {
                 err,
                 FormatError::TooNew {
                     version: 99,
-                    supported: 1,
+                    supported: 2,
                     ..
                 }
             ),

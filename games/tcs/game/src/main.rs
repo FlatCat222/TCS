@@ -425,7 +425,7 @@ impl Game for Tcs {
         self.camera_props.tick(&mut self.scene, &self.sim);
         self.skeletons.tick(&mut self.scene, &self.sim);
         self.jerry.tick(&mut self.scene, &self.sim);
-        self.scene.set_lights(self.sim.lights_on());
+        self.scene.set_switches(self.sim.ship_lights().on);
         self.scene
             .tick(&ship_pose(&self.sim), &player_pose(&self.sim));
         self.update_bob(&view, dt as f32);

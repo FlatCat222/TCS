@@ -31,7 +31,9 @@ pub use glow::{Glow, GlowFrame};
 pub use look::{Look, LookConfig, LookError, RampId};
 pub use renderer::{RenderError, Renderer};
 pub use sky::{Sky, Stars};
-pub use snapshot::{Camera, DirectionalLight, DrawItem, Fog, Lighting, RenderSnapshot};
+pub use snapshot::{
+    Camera, ChannelLight, DirectionalLight, DrawItem, Fog, Lighting, RenderSnapshot,
+};
 pub use ui::{Anchor, UiItem, UiLayer};
 pub use upscale::{MAX_INTERNAL_RESOLUTION, Viewport, clamp_internal_resolution, integer_viewport};
 pub use vhs::Vhs;

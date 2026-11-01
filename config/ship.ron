@@ -103,14 +103,28 @@
         // The ship's lamps (D-105): where its light comes from, for baking
         // the light. tint: a light color in look.ron; strength: the light
         // right beside it (0 to 1); reach: meters until it is gone; switch:
-        // the switch that works it (voyage.ron, lights). More lanterns and
-        // the cabin's main light come later in the lighting pass.
+        // the switch that works it (voyage.ron, lights). Only the bridge
+        // lantern is drawn so far; the other fixtures come later in the
+        // lighting pass (D-109).
         lamps: [
-            // The bridge lantern, by the bridge door (the solid above).
+            // On the bridge switch: the bridge lantern by its door, a lamp in
+            // the bridge, the cabin under the quarterdeck, and lanterns along
+            // the main deck's rails and on the mast.
             (name: "bridge_lantern", position: (3.3, 6.8, 11.5), tint: "lamplight", strength: 0.6, reach: 8.0, switch: "bridge"),
-            // Below deck: under the main deck in the hold and the boiler room.
-            (name: "hold_lamp", position: (0.0, 1.4, -7.0), tint: "lamplight", strength: 0.5, reach: 7.0, switch: "below deck"),
-            (name: "boiler_room_lamp", position: (2.5, 1.4, 3.0), tint: "lamplight", strength: 0.5, reach: 7.0, switch: "below deck"),
+            (name: "bridge_lamp", position: (0.0, 7.2, 14.5), tint: "lamplight", strength: 0.6, reach: 6.0, switch: "bridge"),
+            (name: "cabin_lamp", position: (0.0, 4.5, 12.5), tint: "lamplight", strength: 0.6, reach: 8.0, switch: "bridge"),
+            (name: "rail_lantern_port_fore", position: (-4.3, 3.4, -12.5), tint: "lamplight", strength: 0.6, reach: 9.0, switch: "bridge"),
+            (name: "rail_lantern_starboard_fore", position: (4.3, 3.4, -12.5), tint: "lamplight", strength: 0.6, reach: 9.0, switch: "bridge"),
+            (name: "rail_lantern_port_aft", position: (-4.3, 3.4, 1.0), tint: "lamplight", strength: 0.6, reach: 9.0, switch: "bridge"),
+            (name: "rail_lantern_starboard_aft", position: (4.3, 3.4, 1.0), tint: "lamplight", strength: 0.6, reach: 9.0, switch: "bridge"),
+            (name: "mast_lantern", position: (0.0, 5.0, -5.2), tint: "lamplight", strength: 0.6, reach: 9.0, switch: "bridge"),
+            (name: "quarterdeck_lantern", position: (-3.5, 6.0, 10.0), tint: "lamplight", strength: 0.6, reach: 8.0, switch: "bridge"),
+            // On the switch below deck: under the main deck in the hold (fore
+            // and aft) and the boiler room (fore and aft).
+            (name: "hold_lamp_fore", position: (0.0, 1.4, -15.0), tint: "lamplight", strength: 0.7, reach: 7.0, switch: "below deck"),
+            (name: "hold_lamp", position: (0.0, 1.4, -7.0), tint: "lamplight", strength: 0.7, reach: 7.0, switch: "below deck"),
+            (name: "boiler_room_lamp", position: (3.0, 1.4, 6.5), tint: "lamplight", strength: 0.8, reach: 7.0, switch: "below deck"),
+            (name: "boiler_room_lamp_aft", position: (-2.5, 1.4, 8.0), tint: "lamplight", strength: 0.7, reach: 6.0, switch: "below deck"),
         ],
         markers: [
             (name: "bridge", position: (0.0, 5.0, 14.6)),

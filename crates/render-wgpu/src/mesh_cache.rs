@@ -12,6 +12,9 @@ use wgpu::util::DeviceExt;
 
 pub(crate) struct GpuMesh {
     pub vertices: wgpu::Buffer,
+    /// Each vertex's baked light, zeros if the mesh isn't baked (D-109).
+    pub light: wgpu::Buffer,
+    pub baked: bool,
     pub indices: wgpu::Buffer,
     pub index_count: u32,
     /// Maps quantized positions (0..1 per axis) back to mesh space.
@@ -62,6 +65,19 @@ pub(crate) fn upload(gpu: &Gpu, mesh: &Mesh) -> GpuMesh {
             contents: bytemuck::cast_slice(&mesh.vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
+    // Baked light, or zeros so every mesh binds the same layout (D-109).
+    let light_bytes: Vec<u8> = if mesh.is_baked() {
+        mesh.light.iter().flatten().copied().collect()
+    } else {
+        vec![0; mesh.vertices.len() * engine_assets::LIGHT_CHANNELS]
+    };
+    let light = gpu
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh light"),
+            contents: &light_bytes,
+            usage: wgpu::BufferUsages::VERTEX,
+        });
     // Index data must be a multiple of 4 bytes; pad an odd u16 count.
     let mut indices = mesh.indices.clone();
     if indices.len() % 2 == 1 {
@@ -78,6 +94,8 @@ pub(crate) fn upload(gpu: &Gpu, mesh: &Mesh) -> GpuMesh {
     let extent = mesh.bounds.extent();
     GpuMesh {
         vertices,
+        light,
+        baked: mesh.is_baked(),
         indices: index_buffer,
         index_count: mesh.indices.len() as u32,
         dequantize: Mat4::from_translation(mesh.bounds.min) * Mat4::from_scale(extent),

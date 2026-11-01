@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use engine_core::math::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::snapshot::{Fog, Lighting};
+use crate::snapshot::{ChannelLight, Fog, Lighting};
 
 /// Index of a material in the look definition (what mesh vertices store).
 pub type RampId = u8;
@@ -505,6 +505,32 @@ pub fn draw_light(scene_light: f32, scene_tint: TintId, light: f32, tint: TintId
     (scene_light + light, tint)
 }
 
+/// Step 1 on a baked mesh (D-109), instead of [`light_level`], per pixel:
+/// `levels` are the baked levels (0 to 1, a corner's level is its stored
+/// byte over 255) interpolated across the triangle with perspective
+/// correction. The level is the sum over channels of the channel's `scale`
+/// times its level, clamped to `[0, 1]` like `light_level`; the tint is the
+/// tint of the channel giving the most light there (the lowest channel on a
+/// tie; channel 0's when none gives any). Then on through [`draw_light`].
+/// Mixing per pixel (not per corner) means nothing depends on which corner
+/// comes first, which graphics APIs disagree about.
+pub fn baked_light(
+    levels: &[f32; engine_assets::LIGHT_CHANNELS],
+    channels: &[ChannelLight],
+) -> (f32, TintId) {
+    let mut sum = 0.0;
+    let (mut most, mut tint) = (0.0, channels.first().map_or(0, |c| c.tint));
+    for (level, channel) in levels.iter().zip(channels) {
+        let light = channel.scale * level;
+        sum += light;
+        if light > most {
+            most = light;
+            tint = channel.tint;
+        }
+    }
+    (sum.clamp(0.0, 1.0), tint)
+}
+
 /// Step 3 input: unbanded fog factor for a point `distance` from the camera.
 /// Linear from 0 at `fog.start` to 1 at `fog.end`.
 pub fn fog_factor(distance: f32, fog: &Fog) -> f32 {
@@ -735,6 +761,7 @@ mod tests {
                 intensity: 0.6,
             }),
             tint: 0,
+            channels: Default::default(),
         };
         assert!((light_level(Vec3::Y, &lighting) - 0.8).abs() < 1e-6);
         assert!((light_level(Vec3::NEG_Y, &lighting) - 0.2).abs() < 1e-6);
@@ -830,5 +857,39 @@ mod tests {
             assert!(look.tint_id(name).is_some(), "missing tint {name}");
         }
         assert!(look.ramp(look.ramp_id("fire").unwrap(), 0).emissive);
+    }
+
+    /// Baked light (D-109): channels add up by their scales, and the one
+    /// giving the most light picks the tint.
+    #[test]
+    fn baked_light_mixes_channels_by_scale() {
+        let mut channels = [ChannelLight::default(); engine_assets::LIGHT_CHANNELS];
+        channels[0] = ChannelLight {
+            scale: 0.1,
+            tint: 1,
+        }; // the sky
+        channels[1] = ChannelLight {
+            scale: 1.0,
+            tint: 2,
+        }; // a lamp, on
+        channels[2] = ChannelLight {
+            scale: 0.0,
+            tint: 2,
+        }; // a lamp, off
+        let open_deck = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let (light, tint) = baked_light(&open_deck, &channels);
+        assert!((light - 0.1).abs() < 1e-6 && tint == 1);
+        let by_lamp = [1.0, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let (light, tint) = baked_light(&by_lamp, &channels);
+        assert!((light - 0.5).abs() < 1e-3, "{light}");
+        assert_eq!(tint, 2, "the lamp gives more");
+        let lamp_off = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert_eq!(
+            baked_light(&lamp_off, &channels),
+            (0.0, 1),
+            "dark: the sky's tint"
+        );
+        let bright = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert_eq!(baked_light(&bright, &channels).0, 1.0, "clamped");
     }
 }

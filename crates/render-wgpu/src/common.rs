@@ -22,6 +22,19 @@ pub(crate) fn mesh_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     }
 }
 
+/// Each vertex's baked light (D-109), in a second buffer: eight levels as
+/// two `Unorm8x4` (zeros for a mesh that isn't baked).
+pub(crate) const LIGHT_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
+    wgpu::vertex_attr_array![3 => Unorm8x4, 4 => Unorm8x4];
+
+pub(crate) fn light_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: engine_assets::LIGHT_CHANNELS as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &LIGHT_ATTRIBUTES,
+    }
+}
+
 pub(crate) fn uniform_entry(
     binding: u32,
     visibility: wgpu::ShaderStages,
@@ -154,7 +167,9 @@ impl DrawUniforms {
             let mut w = Writer(&mut self.staging[i * stride..(i + 1) * stride], 0);
             w.f32s(&model.to_cols_array());
             w.f32s(&draw.model.to_cols_array());
-            w.f32s(&[draw.light, draw.fog, f32::from(draw.tint), 0.0]);
+            // w: 1 for a baked mesh, lit by its baked light (D-109).
+            let baked = if mesh.baked { 1.0 } else { 0.0 };
+            w.f32s(&[draw.light, draw.fog, f32::from(draw.tint), baked]);
         }
         gpu.queue.write_buffer(&self.buffer, 0, &self.staging);
     }
@@ -173,6 +188,7 @@ impl DrawUniforms {
             let offset = (i as u64 * self.stride) as u32;
             pass.set_bind_group(1, &self.bind_group, &[offset]);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, mesh.light.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
@@ -225,7 +241,7 @@ pub(crate) fn mesh_pipeline(
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(mesh_vertex_layout())],
+                buffers: &[Some(mesh_vertex_layout()), Some(light_vertex_layout())],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
