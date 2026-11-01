@@ -144,6 +144,7 @@ cargo run -p testbed                     # the engine testbed (no TCS code)
 - **Working on things:** hold **E** while facing one, with your hands free (put your weapon away with **F**). The screen says what it will do ("HOLD E TO TURN THE VALVE"; on a gamepad it names X or □), a bar fills, and you hear the work.
 - **Skeletons:** they climb the hull, wander the main deck, then go down to the hold and smash crates. Shoot them with the flintlock (about 25 m, quick) or the musket (about 60 m, slow to reload). Reloading takes shot from your pouch; refill it at the ammunition chest on the bridge.
 - **Getting hit:** a skeleton that gets close winds up a swing (you hear it rattle: step back). Hits flash the screen red; a thin red border means one more will black you out. Then the night goes on without you for 30 seconds (counted down on screen), and you come to where you fell, with a few seconds before they notice you again.
+- **The cameras:** at the console in the cabin under the quarterdeck, hold **E** to start the cameras. After a few seconds' boot the view goes fullscreen to grainy video from four cameras (the deck, the hold, the boiler room, and a top-down view from the mast); the left and right mouse buttons flip between them, and walking away switches them off. The battery, charged by the boiler, gives about 2 minutes of watching, with more static as it runs low. A skeleton smashing the electrical panel in the cabin, or a boiler left to vent, knocks out the electrics: the feed cuts to NO SIGNAL, and the cameras stay dead until you hold **E** at the panel to repair them.
 - **Jerry and the lights:** there is no moon, so the ship's lights are how you see. Some nights (not all) Jerry the fire dragon passes: first an orange glow on the horizon, then he flies past the ship, near or far, and is gone over the other horizon in about a minute and a half. His glow lights up the sky around him. With the lights on he sees the ship from far off and grows suspicious; press **E** at the switch by the bridge door (it works with a weapon out) to put out the lights on deck, on the bridge, and in the cabin, and he only notices you if he passes close. A second switch below deck, by the aft hatch ladder, works the lights down there: they don't show from outside, but with only those on he takes longer to forget the ship. A gunshot gives the ship away for a moment. If he spots you he breathes fire along the ship: the electrics break, cargo lashings come loose, the COMPASS™ is thrown off course, and anyone out on deck blacks out for 15 seconds. (The fire it starts comes later.)
 - **Arriving:** mistakes slow the ship, and the clock slows with it, so dawn always comes on arrival; the night just lasts longer.
 
@@ -157,7 +158,8 @@ You also hear waves against the hull (more often and louder in rougher seas), ti
 | **R** | Reload from your pouch (gamepad: B / right face button) |
 | **Q** | Switch between the flintlock and the musket, and draw it (gamepad: Y / top face button) |
 | **F** | Put your weapon away or draw it again. You start each night with your hands free; work (E) needs free hands (gamepad: left bumper) |
-| **E** (hold) | Work on what you face: calibrate the COMPASS™ on the bridge, fix the boiler valve, tighten a crate's lashings, take shot from the ammunition locker on the bridge (gamepad: X / left face button). A quick **press** works a light switch: by the bridge door, or below deck by the aft hatch ladder |
+| **E** (hold) | Work on what you face: calibrate the COMPASS™ on the bridge, fix the boiler valve, tighten a crate's lashings, take shot from the ammunition locker on the bridge, start the cameras at the console, repair the electrics at the panel (gamepad: X / left face button). A quick **press** works a light switch: by the bridge door, or below deck by the aft hatch ladder |
+| **Left / right mouse** at the camera console | Next / previous camera (gamepad: right / left bumper); move to step away |
 | Ladders | Walk into one and press forward to climb; look down (or press back) to climb down |
 | **Escape** | Release the mouse (click to capture it again) |
 | **F1** | Open the inspector (developer builds): scene tree, component editing, performance, memory, render path |
@@ -166,6 +168,7 @@ You also hear waves against the hull (more often and louder in rougher seas), ti
 | **F3** | Overview camera (shows the player as a red box) |
 | **F4** | Start a boiler problem now, for testing (developer builds) |
 | **F5** | Send a skeleton up the hull now, for testing (developer builds) |
+| **F6** | Damage the electrics now, for testing (developer builds) |
 | **F7** | Jerry shows on the horizon now, for testing (developer builds) |
 | **[** / **]** | Motion comfort down / up by 25% (scales view tilt, head bob, and stumbles) |
 
@@ -188,7 +191,9 @@ Settings live in `config/`:
 | `weapons.ron` | The flintlock and musket (range, spread, reload and raise times, aim drift), the pouch, and the ammunition locker |
 | `held.ron` | How the weapon in your hands looks and moves (position, recoil, flash, crosshair) |
 | `audio.ron` | The ship's sounds: which files, how often and how loud waves are per sea state, when timbers creak, footstep volumes; the cameras; Jerry (roar, wingbeats, breath, how they fade with distance) and the light switch |
-| `controls.ron` | The interact binding (a key and a gamepad button), until there is an options menu |
+| `cameras.ron` | The camera system: where the console, panel, and cameras are, boot time, battery and recharge times, static after a flip and on a low battery, how each camera pans, and damage and repair times |
+| `feed.ron` | How the camera feed looks: the snow, jitter, color bleed, and tracking band, normally, after a flip, and with a low battery |
+| `controls.ron` | The interact, weapon, and camera console bindings (a key and a gamepad button each), until there is an options menu |
 | `ui.ron` | The on-screen prompt's wording and colors, the progress bar, and the delivery report |
 
 Logs and crash logs are written to `%LOCALAPPDATA%\TCS\` on Windows, `~/Library/Application Support/TCS/` on macOS, and `~/.local/share/TCS/` on Linux.

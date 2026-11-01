@@ -261,6 +261,8 @@ Deliver, in roughly this order:
 
 ## 11. TCS Later Milestones (context only)
 
+These numbers are this file's own. The GDD (section 22.4), CLAUDE.md, and DECISIONS.md number the milestones from the systems core as 1: M2 here is milestone 1 there, M3 is 2, M4 (cameras) is 3, M5 (Jerry) is 4 (4a and 4b), M6 (lighting) is 5, M7 (audio) is 6, and M8 (endless deliveries) is 7.
+
 - **M2:** `sim` systems: night clock, boiler (one problem type), cargo tracking, plus a headless voyage runner in `tools`. The runner is also the Raspberry Pi Zero stress test (section 13).
 - **M3:** one skeleton (about 500 tris, chunky keyframed animation, climbs the hull with droplet particles), one weapon, limited ammo.
 - **M4:** VHS-style camera feed (low resolution, low fps, static; threat silhouettes always readable).
