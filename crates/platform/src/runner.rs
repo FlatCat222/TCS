@@ -10,8 +10,8 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::PhysicalKey;
-use winit::window::{Window, WindowId};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::input::{GamepadId, InputEvent, InputState, MouseButton};
 use crate::labels::GamepadStyle;
@@ -27,6 +27,10 @@ pub struct WindowConfig {
     /// Frames per second cap while there is no vsync'd renderer. `0` means
     /// uncapped.
     pub frame_limit_hz: f64,
+    /// Start in borderless fullscreen on the current monitor.
+    pub fullscreen: bool,
+    /// Toggles borderless fullscreen. Alt+Enter always does too.
+    pub fullscreen_key: KeyCode,
 }
 
 impl Default for WindowConfig {
@@ -36,6 +40,8 @@ impl Default for WindowConfig {
             height: 720,
             resizable: true,
             frame_limit_hz: 60.0,
+            fullscreen: false,
+            fullscreen_key: KeyCode::F11,
         }
     }
 }
@@ -200,6 +206,9 @@ impl<A: PlatformApp> Runner<A> {
         let Some(window) = self.window.as_ref() else {
             return;
         };
+        if is_fullscreen_toggle(&event, &self.input, self.config.fullscreen_key) {
+            set_fullscreen(window, window.fullscreen().is_none());
+        }
         let platform = Platform {
             event_loop,
             window,
@@ -261,7 +270,12 @@ impl<A: PlatformApp> ApplicationHandler for Runner<A> {
         let attributes = Window::default_attributes()
             .with_title(self.title.clone())
             .with_inner_size(PhysicalSize::new(self.config.width, self.config.height))
-            .with_resizable(self.config.resizable);
+            .with_resizable(self.config.resizable)
+            .with_fullscreen(
+                self.config
+                    .fullscreen
+                    .then_some(Fullscreen::Borderless(None)),
+            );
         let window = match event_loop.create_window(attributes) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -405,6 +419,27 @@ impl<A: PlatformApp> ApplicationHandler for Runner<A> {
     }
 }
 
+/// Borderless fullscreen on the window's current monitor, or back to a
+/// window (D-092).
+fn set_fullscreen(window: &Window, fullscreen: bool) {
+    window.set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+    tracing::info!(fullscreen, "window mode changed");
+}
+
+/// The fullscreen key, or Alt+Enter, pressed (not a key repeat).
+fn is_fullscreen_toggle(event: &InputEvent, input: &InputState, key: KeyCode) -> bool {
+    let InputEvent::Key {
+        code,
+        pressed: true,
+        repeat: false,
+    } = *event
+    else {
+        return false;
+    };
+    let alt = input.key_down(KeyCode::AltLeft) || input.key_down(KeyCode::AltRight);
+    code == key || (alt && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter))
+}
+
 /// Whether an event starts something (a press or a wheel turn) rather than
 /// ending it. Only these may be swallowed by a developer tool.
 fn is_press(event: &InputEvent) -> bool {
@@ -448,5 +483,29 @@ impl winit::raw_window_handle::HasDisplayHandle for WindowTarget {
     ) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError>
     {
         self.0.display_handle()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: KeyCode, repeat: bool) -> InputEvent {
+        InputEvent::Key {
+            code,
+            pressed: true,
+            repeat,
+        }
+    }
+
+    #[test]
+    fn fullscreen_key_and_alt_enter_toggle() {
+        let mut input = InputState::default();
+        let toggles = |event, input: &InputState| is_fullscreen_toggle(&event, input, KeyCode::F11);
+        assert!(toggles(key(KeyCode::F11, false), &input));
+        assert!(!toggles(key(KeyCode::F11, true), &input));
+        assert!(!toggles(key(KeyCode::Enter, false), &input));
+        input.apply(&key(KeyCode::AltLeft, false));
+        assert!(toggles(key(KeyCode::Enter, false), &input));
     }
 }

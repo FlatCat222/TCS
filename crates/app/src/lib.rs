@@ -664,6 +664,11 @@ impl<G: Game> PlatformApp for MainLoop<G> {
         if let Some(g) = &mut self.graphics {
             g.resize(width, height);
         }
+        // Reconfiguring the surface, and the first frames at a new size
+        // (a fullscreen switch stalls about 0.2 s), aren't game time (D-055,
+        // D-092).
+        self.last_frame = Instant::now();
+        self.restart_frame_clock = true;
     }
 
     fn frame(&mut self, platform: &Platform) {

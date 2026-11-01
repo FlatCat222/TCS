@@ -13,6 +13,12 @@
         resizable: true,
         // Frame cap until a vsync'd renderer exists. 0 means uncapped.
         frame_limit_hz: 60.0,
+        // Start in borderless fullscreen (D-092). The key below, or Alt+Enter,
+        // switches live. The frame is scaled up by whole pixels only, so a
+        // window that isn't a multiple of 320x180 shows black bars; 1080p and
+        // 1440p screens are exact multiples, so fullscreen has none.
+        fullscreen: false,
+        fullscreen_key: F11,
     ),
     render: (
         // Auto: the GPU when one works, otherwise the CPU software renderer
