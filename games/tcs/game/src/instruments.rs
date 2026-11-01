@@ -494,6 +494,103 @@ mod tests {
         let _: InstrumentsConfig = load("instruments.ron");
     }
 
+    /// Times the software renderer on the game's own scene from a few
+    /// viewpoints, with the ship's faces whole and split into cells (D-107).
+    /// Run in release, with the threads of the machine to compare against:
+    /// `RAYON_NUM_THREADS=2 cargo test --release -p tcs-game time_views -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn time_views() {
+        let look = Look::new(&load::<LookConfig>("look.ron")).unwrap();
+        let ship: tcs_sim::ship::ShipConfig = load("ship.ron");
+        let seas = SeaStates::new(&load::<SeaStatesConfig>("sea_states.ron")).unwrap();
+        let mut sim = Sim::new(SimConfig {
+            seas,
+            ship: ship.clone(),
+            player: load("player.ron"),
+            voyage: load("voyage.ron"),
+            skeletons: load("skeletons.ron"),
+            weapons: load("weapons.ron"),
+            cameras: load("cameras.ron"),
+            jerry: load("jerry.ron"),
+            seed: 5,
+        })
+        .unwrap();
+        sim.tick(1.0 / 60.0);
+        let views = [
+            (
+                "bridge",
+                Vec3::new(0.0, 6.6, 15.5),
+                Vec3::new(0.0, 4.0, -18.0),
+            ),
+            (
+                "deck",
+                Vec3::new(1.5, 3.6, 6.5),
+                Vec3::new(-1.0, 2.0, -18.0),
+            ),
+            (
+                "hold",
+                Vec3::new(0.0, -0.2, -3.0),
+                Vec3::new(0.0, -1.0, -18.0),
+            ),
+        ];
+        let base: LookTestConfig = load("look_test.ron");
+        for cell in [0.0, base.light_cell] {
+            let config = LookTestConfig {
+                light_cell: cell,
+                ..base.clone()
+            };
+            let mut scene = LookTest::new(config, &look, &ship.layout);
+            let mut instruments = Instruments::new(
+                load("instruments.ron"),
+                &mut scene,
+                &look,
+                sim.voyage_config(),
+                sim.weapons_config(),
+            );
+            for _ in 0..2 {
+                instruments.tick(&mut scene, &sim.voyage_status(), &sim);
+                scene.tick(&crate::ship_pose(&sim), &crate::player_pose(&sim));
+            }
+            let mut renderer = SoftRenderer::new(&look, (320, 180));
+            let mut snapshot = RenderSnapshot::default();
+            for (name, eye, target) in views {
+                snapshot.clear();
+                let camera = view_camera(&sim, eye, target);
+                scene.extract(
+                    1.0,
+                    sim.elapsed_seconds(),
+                    sim.sea(),
+                    Some(camera),
+                    &mut snapshot,
+                );
+                let triangles: usize = snapshot
+                    .draws
+                    .iter()
+                    .filter_map(|d| scene.meshes().get(d.mesh))
+                    .map(|m| m.triangle_count())
+                    .sum();
+                for _ in 0..10 {
+                    renderer.render(&snapshot, scene.meshes()).unwrap();
+                }
+                let frames = 200;
+                let mut worst = 0.0f64;
+                let start = std::time::Instant::now();
+                for _ in 0..frames {
+                    let t = std::time::Instant::now();
+                    renderer.render(&snapshot, scene.meshes()).unwrap();
+                    worst = worst.max(t.elapsed().as_secs_f64());
+                }
+                let average = start.elapsed().as_secs_f64() / f64::from(frames);
+                eprintln!(
+                    "cell {cell} m, {name}: {triangles} triangles drawn, {:.2} ms average, {:.2} ms worst",
+                    average * 1000.0,
+                    worst * 1000.0
+                );
+            }
+        }
+    }
+
     /// Renders the instruments from three viewpoints with the software
     /// renderer and writes BMPs, for looking at by eye. Run with
     /// `TCS_VIEWS_DIR=<folder> cargo test -p tcs-game render_views -- --ignored`.

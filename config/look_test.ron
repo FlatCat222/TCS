@@ -35,4 +35,8 @@
     star_seed: 2026,
     star_min_elevation_degrees: 4.0,
     star_twinkle_hz: 0.6,
+    // The ship's surfaces are split into cells no bigger than this, meters,
+    // so baked light can change across them (D-105, D-107). 0 keeps each
+    // face whole.
+    light_cell: 0.75,
 )

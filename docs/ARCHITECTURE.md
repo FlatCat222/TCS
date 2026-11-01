@@ -133,7 +133,7 @@ Snapshots (D-067): `world.snapshot()` / `world.restore(&snapshot)` save and rest
 
 CPU-side data only.
 - `Assets<T>`: typed generational handles, `remove` unloads, async-ready `reserve` → `fill` / `fail` with `LoadState` (D-031).
-- `mesh`: `Mesh` (derives `TypePath` so `Handle<Mesh>` reflects); 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder` (with `add_box`, D-063), `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
+- `mesh`: `Mesh` (derives `TypePath` so `Handle<Mesh>` reflects); 16-byte `Vertex` (quantized `u16` position, `i8` normal, ramp index, D-033, D-034), `u16` indices, bounds, unused `lods`. `MeshBuilder` (with `add_box`, D-063, and `add_box_cells`, each face a grid of cells no bigger than a given size, D-107), `cuboid`, `grid`, and `water_grid` (fine near the center, coarser out to the horizon, D-051).
 - `format`: versioned container (`ENGA` header + `postcard` body, D-032).
 
 ## engine-render-api
@@ -235,7 +235,7 @@ Developer tool, compiled only with the app's `inspector` feature (`tcs-game`'s d
 | `config/ship.ron` | The ship: motion (position, heading, sample spacing, response times, tilt scale) and the greybox layout (solids, ladders, markers, the creatures' nav graph, including the cabin for the electrical panel, D-088; the lamps: position, tint, strength, reach, and switch, for baking the light, D-105) |
 | `config/player.ron` | The player: speeds, acceleration, ladders, capsule size, step height, tilt drift, stumbles, spawn marker; health (D-079): hits before blacking out, heal time, blackout time |
 | `config/view.ron` | Looking and seeing: mouse and gamepad sensitivity, deadzone, eye height, FOV, camera tilt, comfort, head bob |
-| `config/look_test.ron` | The presentation scene: overview camera, starlight (no moon, D-095), `ship_light` (added to every mesh draw while the ship's lights are on), sky gradient, stars (the name is historical) |
+| `config/look_test.ron` | The presentation scene: overview camera, starlight (no moon, D-095), `ship_light` (added to every mesh draw while the ship's lights are on), sky gradient, stars, and `light_cell`, the size of the cells the ship's surfaces are split into (D-107) (the name is historical) |
 | `config/audio.ron` | The ship's sounds: wave files, intervals, and volumes per sea state; creak thresholds; footstep volumes and ladder rung spacing; the voyage, skeleton, and weapon cues; the camera sounds (D-089); Jerry (D-097): `roar`, `attack_roar`, `wings` every `wings_every_seconds`, `breath`, and the distance falloff (`near_distance`, `far_distance`, `far_share`); the `light_switch` click |
 | `config/voyage.ron` | The voyage (D-076): length, clock, phases, progress floor, reach for interacting; the COMPASS™, boiler, and cargo (positions, rates, job times, the COMPASS™'s hold after calibrating, each crate's wear spread, D-081); the light switches (position, facing, seen from outside; D-105) |
 | `config/instruments.ron` | The bridge clock and boiler gauge as drawn: positions, sizes, dial ramp, needle gain |
@@ -271,5 +271,5 @@ The testbed has its own folder, `games/testbed/config` (`app.ron`, `look.ron`, a
 | Sim tick cost | about 0.12 ms in a release build with the ship, player, collision, and the voyage (budget 1 ms) |
 | Per-frame allocations | sim and extraction: none (tested); renderer: about 170 per frame inside wgpu (D-059) |
 | Software renderer (i5-9400, 320x180, `soft_bench`) | about 2.4 ms on 6 threads, 5.0 ms on 2, 9.0 ms on 1; budget 10 ms on an older dual-core (D-073). With Jerry's glow at full strength: 5.9 ms average on 2 threads, 8.9 ms worst (D-102) |
-| Software renderer in the game | 60 fps; working set 27 MB at 320x180, 25 MB in safe mode (budget 100 MB); game-owned 3.6 MB (D-073) |
+| Software renderer in the game | 60 fps; working set 27 MB at 320x180, 25 MB in safe mode (budget 100 MB); game-owned 3.6 MB (D-073). With the ship in 0.75 m cells (16,104 triangles, from 1,524): 5.3 to 6.4 ms average on 2 threads, 7.1 ms worst (`time_views`, D-107) |
 | Audio | 17 placeholder sounds decode to 2.0 MB; kira keeps its own stereo float copy of each sound played (audio budget 24 MB); 60 fps (D-074, D-076) |

@@ -925,3 +925,17 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - Voyage tests: the bridge switch puts out only its lights; the below-deck switch works only its own.
 - Audio test: the click for the switch below deck alone.
 - fmt, clippy, the workspace tests, and dependency rules pass.
+
+### D-107: The ship's surfaces in cells, step 2 of the lighting pass (2026-11-01)
+**Built:**
+- `MeshBuilder::add_box_cells` (engine-assets) splits each face of a box into a grid of cells no bigger than a given size. Vertices are shared within a face, and each face keeps its own normal.
+- The game builds every layout solid this way, with cells of `light_cell` (`look_test.ron`, 0.75 m; 0 keeps faces whole). Ladders, instruments, figures, and the weapon stay as they were: the baker only needs the ship's surfaces.
+**Measured** (`time_views`, a new ignored test that times the software renderer on the game's own scene; release build, 2 threads of an i5-9400):
+- **Triangles:** from 1,524 to 16,104.
+- **Bridge:** 5.07 to 6.41 ms average (worst 7.12).
+- **Deck:** 4.18 to 5.25 ms (worst 5.95).
+- **Hold:** 4.38 to 5.40 ms (worst 6.18).
+- **Budget:** 10 ms on an older dual-core. That leaves room for step 4's light interpolation and Jerry's glow (about 0.8 ms at full strength, D-102), but the margin is smaller. If it gets tight, a coarser cell (1 m) or cells only on the faces light reaches are the levers.
+- **Memory:** about 10,000 more vertices at 16 bytes, about 160 KB (meshes budget 8 MB).
+**Looked at:** `render_views` with and without cells are the same picture. Most views match byte for byte; the deck and hull views each differ by one pixel where cell edges meet. Flat shading is unchanged, so the cells are invisible until baked light is stored at their corners.
+**Checked:** a unit test (cells per edge, vertex and triangle counts, the same area facing each way as the whole box, no splitting at 0); fmt, clippy, the workspace tests, and dependency rules pass.

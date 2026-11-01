@@ -56,6 +56,10 @@ pub struct LookTestConfig {
     pub star_min_elevation_degrees: f32,
     /// Average twinkles per second.
     pub star_twinkle_hz: f32,
+    /// The ship's surfaces are split into cells no bigger than this, meters,
+    /// so baked light can change across them (D-105, D-107). 0 keeps each
+    /// face whole.
+    pub light_cell: f32,
 }
 
 impl Default for LookTestConfig {
@@ -78,6 +82,7 @@ impl Default for LookTestConfig {
             star_seed: 2026,
             star_min_elevation_degrees: 4.0,
             star_twinkle_hz: 0.6,
+            light_cell: 0.75,
         }
     }
 }
@@ -171,7 +176,16 @@ impl LookTest {
         };
         for solid in &layout.solids {
             let (min, max) = (Vec3::from(solid.min), Vec3::from(solid.max));
-            let mesh = cuboid(max - min, ramp(&solid.material));
+            let mesh = {
+                let mut b = MeshBuilder::new();
+                b.add_box_cells(
+                    Vec3::ZERO,
+                    max - min,
+                    ramp(&solid.material),
+                    config.light_cell,
+                );
+                b.build().expect("a box")
+            };
             let (e, lit) = part(&mut world, &solid.name, (min + max) * 0.5, mesh);
             if solid.material == "lantern" {
                 lanterns.push((e, lit, max - min));

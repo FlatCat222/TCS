@@ -253,6 +253,74 @@ impl MeshBuilder {
             ramp,
         ); // -Y
     }
+
+    /// Like [`add_box`](Self::add_box), with each face split into a grid of
+    /// cells no bigger than `cell` on a side (D-107), so light stored at
+    /// corners can change across a face. The vertices are shared within a
+    /// face (each face keeps its own normal). A `cell` of 0 or less, or one
+    /// bigger than the box, leaves the faces whole.
+    pub fn add_box_cells(&mut self, center: Vec3, size: Vec3, ramp: u8, cell: f32) {
+        let h = size / 2.0;
+        let corner = |x: f32, y: f32, z: f32| center + Vec3::new(x * h.x, y * h.y, z * h.z);
+        let faces = [
+            [(-1., -1., 1.), (1., -1., 1.), (1., 1., 1.), (-1., 1., 1.)], // +Z
+            [
+                (1., -1., -1.),
+                (-1., -1., -1.),
+                (-1., 1., -1.),
+                (1., 1., -1.),
+            ], // -Z
+            [(1., -1., 1.), (1., -1., -1.), (1., 1., -1.), (1., 1., 1.)], // +X
+            [
+                (-1., -1., -1.),
+                (-1., -1., 1.),
+                (-1., 1., 1.),
+                (-1., 1., -1.),
+            ], // -X
+            [(-1., 1., 1.), (1., 1., 1.), (1., 1., -1.), (-1., 1., -1.)], // +Y
+            [
+                (-1., -1., -1.),
+                (1., -1., -1.),
+                (1., -1., 1.),
+                (-1., -1., 1.),
+            ], // -Y
+        ];
+        for [a, b, _, d] in faces {
+            let a = corner(a.0, a.1, a.2);
+            let (u, v) = (corner(b.0, b.1, b.2) - a, corner(d.0, d.1, d.2) - a);
+            self.face_cells(a, u, v, ramp, cell);
+        }
+    }
+
+    /// The flat quad `a`, `a + u`, `a + u + v`, `a + v` (counter-clockwise),
+    /// split into a grid of cells no bigger than `cell` on a side.
+    fn face_cells(&mut self, a: Vec3, u: Vec3, v: Vec3, ramp: u8, cell: f32) {
+        let cells = |edge: Vec3| {
+            if cell > 0.0 {
+                ((edge.length() / cell).ceil() as u32).max(1)
+            } else {
+                1
+            }
+        };
+        let (nu, nv) = (cells(u), cells(v));
+        let normal = u.cross(v).normalize_or_zero();
+        let first = self.positions.len() as u32;
+        for j in 0..=nv {
+            for i in 0..=nu {
+                let p = a + u * (i as f32 / nu as f32) + v * (j as f32 / nv as f32);
+                self.vertex(p, normal, ramp);
+            }
+        }
+        let stride = nu + 1;
+        for j in 0..nv {
+            for i in 0..nu {
+                let k = first + j * stride + i;
+                // The same two triangles as `flat_quad`: a b c, then a c d.
+                self.triangle(k, k + 1, k + stride + 1);
+                self.triangle(k, k + stride + 1, k + stride);
+            }
+        }
+    }
 }
 
 /// A flat grid in the XZ plane, centered on the origin, with shared vertices
@@ -362,6 +430,49 @@ mod tests {
                 .abs_diff_eq(Vec3::new(-2.5, -0.5, -0.5), 1e-6)
         );
         assert!(mesh.bounds.max.abs_diff_eq(Vec3::new(2.5, 1.5, 0.5), 1e-6));
+    }
+
+    /// A box split into cells (D-107): each face a grid of cells no bigger
+    /// than asked, covering the same box and facing the same way as the
+    /// whole box's faces.
+    #[test]
+    fn boxes_split_into_cells() {
+        let size = Vec3::new(2.0, 1.0, 3.0);
+        let mut b = MeshBuilder::new();
+        b.add_box_cells(Vec3::ZERO, size, WOOD, 0.75);
+        let mesh = b.build().unwrap();
+        // Cells per edge: x 3, y 2, z 4.
+        let (x, y, z) = (3, 2, 4);
+        let quads = 2 * (x * y + y * z + x * z);
+        assert_eq!(mesh.triangle_count(), 2 * quads);
+        let verts = 2 * ((x + 1) * (y + 1) + (y + 1) * (z + 1) + (x + 1) * (z + 1));
+        assert_eq!(mesh.vertices.len(), verts);
+        assert!(mesh.bounds.min.abs_diff_eq(-size / 2.0, 1e-6));
+        assert!(mesh.bounds.max.abs_diff_eq(size / 2.0, 1e-6));
+        // The same total area facing each way as the whole box.
+        let area_by_normal = |m: &MeshBuilder| {
+            let mut sums = std::collections::BTreeMap::new();
+            for t in m.indices.chunks(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| m.positions[t[i] as usize]);
+                let n = (b - a).cross(c - a);
+                let key = n.normalize().to_array().map(|c| c.round() as i32);
+                *sums.entry(key).or_insert(0.0) += n.length() / 2.0;
+            }
+            sums
+        };
+        let mut split = MeshBuilder::new();
+        split.add_box_cells(Vec3::ZERO, size, WOOD, 0.75);
+        let mut whole = MeshBuilder::new();
+        whole.add_box(Vec3::ZERO, size, WOOD);
+        let (s, w) = (area_by_normal(&split), area_by_normal(&whole));
+        assert_eq!(s.len(), 6);
+        for (k, area) in &w {
+            assert!((s[k] - area).abs() < 1e-4, "{k:?}: {} vs {area}", s[k]);
+        }
+        // No cell size: whole faces, like `add_box`.
+        let mut b = MeshBuilder::new();
+        b.add_box_cells(Vec3::ZERO, size, WOOD, 0.0);
+        assert_eq!(b.build().unwrap().triangle_count(), 12);
     }
 
     #[test]
