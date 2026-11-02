@@ -1066,3 +1066,24 @@ The layout has three lists: **solids** (axis-aligned boxes you stand on and bump
 - New tests: drips off a climber at 30 and 60 Hz (the same count, falling into the sea, reused once landed); aboard, onto the deck, fewer and fewer, then none; `LightScale` scales the light from where a draw is and not its own `DrawLight`; the shipped `figures.ron` loads.
 - fmt, clippy (also the shipping build), the workspace tests, and dependency rules pass.
 **Played (Wayne):** the timing, size, and amount are good and look natural for the style. A small detail that can be left out on lower graphics settings if needed: `drips.max: 0` turns them off already (no drops are built, and none are started); a graphics setting can set that when there is one.
+
+### D-113: Playtesting the lighting pass: pacing (2026-11-02)
+**Context:** before closing milestone 5, I re-ran the pacing check (unchanged from D-098: about 39% quiet, 29 to 44% across seeds; no breaths with the lights out in time) and raised five worries. Wayne played and answered them.
+**Decisions (Wayne):**
+1. **The dark stays as it is.** The pacing check can't see the dark (the stand-in crew knows where everything is), but in play the risk is the player's own: they put the lights out, so it feels like having to be careful, not frustration.
+2. **The lights below deck get a cost later, through hatches.** Today leaving them on is free (Jerry can't see them from afar; they only make his suspicion fall over 60 s instead of 40 s, D-106). Hatches to the lower decks that are opened and closed will be where that cost comes from, and a place to tune pacing if it is off. This joins the hatch covers already planned (GDD 6.6, 22.4 item 8); not built now.
+3. **Crates are paced well.** Seeds where a crew in time saves only 6 of 8 (the bare minimum) are the stand-in crew's doing: it overestimates how long it takes to get places.
+4. **Dusk's quiet** (45 to 72% across seeds, against GDD 5.4's "short quiet stretches"): open. My recommendation below.
+5. **The quiet target is 20 to 30%** (was 10%; GDD 5.4, 1.2), and may move as the game is iterated on. The fire (4b) and storms are still expected to close most of the gap from 39%.
+**On dusk (my recommendation; tried in D-114):** the spread comes from dusk's 2 or 3 skeletons in 192 s, each at a random point in its own even slot, so on a 2-skeleton night the first can come 96 s in. Rather than more skeletons, the first one of the night could always come early (within the first ~30 to 45 s, a config value), keeping the counts. That opens every night with a visitor, narrows the spread, and leaves the end of dusk as the breather. Worth trying only if a slow start shows up in play.
+**Docs:** GDD 1.2 (5.4's target, 6.6's hatches, the history).
+
+### D-114: The night's first skeleton comes early (2026-11-02)
+**Built** (trying D-113's recommendation, Wayne's go-ahead): `first_within_seconds` (`skeletons.ron`, 40 s). The night's first skeleton comes within that long of dusk, and never later than it would have. It uses the same random draw over a narrower slot, so the rest of each seed's night is unchanged. A test checks it over 100 seeds.
+**What the pacing report showed** (5 seeds, crew in time; dusk quiet before, then after):
+- **Overall quiet is unchanged:** about 39%, 30 to 44%.
+- **Dusk barely moves:** seed 2 61 to 55%, seed 4 59 to 53%, the rest the same (seed 3 still 72%).
+- **Why:** moving the first skeleton earlier moves dusk's quiet stretch to its end without shortening it. Dusk's quiet comes from how many skeletons come, not when: 2 skeletons (seed 3) can't fill 192 s.
+- **Dusk at exactly 3** (`per_phase` (3, 3), was 2 or 3) narrows dusk to 44 to 52% (was 45 to 72%). The other phases shift by seed noise, because the random draws after dusk change: overall quiet 30 to 45%, about 38%.
+**So:** the early first skeleton does what it was for: every night opens with a visitor, and the breather comes at the end of dusk instead of the start. **Wayne chose exactly 3 at dusk as well**, so dusk is a short quiet stretch on every night (GDD 5.4), not a long one on some.
+**Checked:** fmt, clippy, the workspace tests (the sim's 93 unit and 30 voyage tests), and dependency rules pass.

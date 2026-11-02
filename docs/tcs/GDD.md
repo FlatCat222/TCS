@@ -1,7 +1,7 @@
 # The Cursed Sea (TCS) — Game Design Document
 
 > **Status:** Pre-production (design direction set; engine built through Phase 2; the first systems, the first enemy, the weapons, the cameras, and Jerry are playable on the greybox, with a limited color depth and colored light; the lighting pass is under way, with the ship's light baked and drawn)  
-> **Version:** 1.1  
+> **Version:** 1.2  
 > **Format:** Markdown  
 > **Genre:** Strategy / Survival / Light Horror / Simulation  
 > **Perspective:** First-person  
@@ -24,6 +24,7 @@
 | 0.9 | Designed the cameras (Wayne, 2026-10-12): a station on the electrical deck, a battery charged by the boiler (about 2 minutes of viewing), a 3-second boot, a fullscreen feed, static on flipping and as the battery runs down, four auto-panning cameras (deck, cargo hold, boiler room, and a fixed top-down view from the mast), and electrical damage repaired by hand (a wrench later). The final ship has 3 full decks plus the quarterdeck. Built and played (milestone 3 closed 2026-10-14): flip static clears in 1 second, the battery lasts 2 minutes and recharges in about 2.7, a skeleton sometimes goes for the electrical panel and an ignored boiler that vents trips the electrics, and a feed cut that way shows "NO SIGNAL". |
 | 1.0 | Designed Jerry (Wayne, 2026-10-17; section 9). He doesn't seek out light, but a lit ship can be seen from far off, a dark one only up close, and a gunshot gives the ship away for a moment. A hidden suspicion builds slowly while he can see the ship (time to reach the lights, not time to relax) and shows only in what he does. If he sees the ship he breathes fire along it: everything breaks (the electrics, cargo lashings, the COMPASS™), anyone on deck blacks out briefly, and a fire starts that spreads and destroys what it reaches until it is put out with an extinguisher from the boiler room. It is harsh because it can be avoided, and never the end of a delivery if handled well. There is no moon: starlight shows shapes only, so the ship's lights matter (one switch on the bridge for now). Milestone 4 is split into 4a (Jerry and the lights) and 4b (fire and the extinguisher). Melee noted for later: quiet, but 3 to 5 hits per skeleton. |
 | 1.1 | Decisions from playing milestone 4a (Wayne, 2026-10-17 to 2026-11-01; D-099 to D-105). The look moves to a limited color depth so light can have color (cold starlight, warm lamps, fire); color depth is part of the look, never a setting. The dark is darker: with the lights out the player goes off almost nothing, the ship a near-black shape against the sky. Jerry's glow lights up the sky and the fogged sea around him, centered on him. **Jerry passes by** in a straight line, near or far, and never circles: circling would mean he had seen the ship. 4a closed 2026-11-01. The lighting pass (milestone 5) bakes light for every setting (live lights only for the fire, since live light without shadows would see more in the dark), lights creatures from a grid of baked light, and gives the ship two switches: the bridge's (the deck lanterns, the bridge, the cabin) and one below deck, whose lights show less from outside. Fire (4b) comes after the lighting, with heavy smoke. |
+| 1.2 | Wayne's playtest of the lighting pass (2026-11-02, D-113). The lights-out risk stays as it is: the player chose to put the lights out, so the dark feels like care, not frustration. The quiet target moves to 20 to 30% (from 10%). Hatches to the lower decks, opened and closed, are where leaving the lights below on will get a cost, and a place to tune pacing. Crates are paced well (the stand-in crew is slower than a player). |
 
 ---
 
@@ -227,9 +228,9 @@ Each voyage runs from **dusk (8 PM) to dawn (6 AM)** of in-game time, spread ove
 
 ### 5.4 Pacing: Something Is Always Happening
 
-The enemies are the heart of the night. **Threats (skeletons, Jerry, storms, and the creatures still to come) should keep the player busy for most of the voyage**, with only about **10% of the night quiet** (tunable: as little as 5% if 10% feels slow in testing). The game should never feel like it is handing out busywork to fill the time.
+The enemies are the heart of the night. **Threats (skeletons, Jerry, storms, and the creatures still to come) should keep the player busy for most of the voyage**, with only about **20 to 30% of the night quiet** (Wayne's playtests, 1.2; it may move as the game is iterated on; the first aim was 10%). The game should never feel like it is handing out busywork to fill the time.
 
-**For now** (0.8): with skeletons as the only threat, the target is about **40% quiet**; Jerry, storms, and the camera will fill most of the rest, and then the target moves toward 10%. Skeletons arrive spread through each phase (the most in the witching hours), never bunched. With the cameras in (0.9), the measured quiet is unchanged: the cameras are a tool the player spends time on by choice, not a threat, and their electrics add one chore. With Jerry in (1.1), a crew that reacts to him in time still has about 39% of the night quiet (D-098, D-103), since no skeletons come while he is about. The next target, on the way to 10%, is still to be set; storms and the fire (4b) are expected to fill most of the gap.
+**For now** (0.8): with skeletons as the only threat, the target is about **40% quiet**; Jerry, storms, and the camera will fill most of the rest, and then the target moves toward 20 to 30%. Skeletons arrive spread through each phase (the most in the witching hours), never bunched, and the first comes soon after dusk, so every night opens with a visitor (D-114). With the cameras in (0.9), the measured quiet is unchanged: the cameras are a tool the player spends time on by choice, not a threat, and their electrics add one chore. With Jerry in (1.1), a crew that reacts to him in time still has about 39% of the night quiet (D-098, D-103), since no skeletons come while he is about. The next target, on the way to 20 to 30%, is still to be set; storms and the fire (4b) are expected to fill most of the gap.
 
 **A director, not a script.** The night has phases that set how much happens:
 
@@ -432,6 +433,7 @@ Walk speed, run speed, and climb speed strongly shape the atmosphere of the game
 **Confirmed in the greybox (Phase 1):** the walking pace feels right as built: walking about 3 m/s, running about 5.5 m/s, ladders about 2.2 m/s, which makes the trip from the bridge down to the boiler room about 16 seconds at a walk. That is slower than the first paper estimate (about 8 seconds); the slower pace is the one that felt right.
 
 **Hatches (later):** open hatches let the player drop straight to the deck below, faster than the ladder. Hatch covers (and what opening or closing them costs) will be added later, so dropping through is not a free shortcut.
+Hatches that are opened and closed are also where leaving the lights below deck on gets a cost (Wayne, 1.2): today Jerry can't see those lights from afar, and nothing makes the player pay for them. How exactly (lights showing through open hatches, the time it takes to open and close them) is to be designed with the covers; it is also a good place to tune pacing if it is off.
 
 ---
 

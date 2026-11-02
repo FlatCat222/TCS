@@ -24,6 +24,10 @@ pub struct SkeletonConfig {
     /// How many skeletons come in each phase of the night (the voyage's
     /// phases, in order): a range, picked from the voyage's seed.
     pub per_phase: Vec<(u32, u32)>,
+    /// The night's first skeleton comes within this many seconds of dusk
+    /// (but never later than it would have), so every night opens with a
+    /// visitor (D-114).
+    pub first_within_seconds: f32,
     /// At most this many at once; the next waits until one is gone.
     pub max_aboard: u32,
     /// Where along the ship they climb (ship-space z range, the open main
@@ -72,7 +76,8 @@ pub struct SkeletonConfig {
 impl Default for SkeletonConfig {
     fn default() -> Self {
         Self {
-            per_phase: vec![(2, 3), (3, 5), (5, 7), (2, 3)],
+            per_phase: vec![(3, 3), (3, 5), (5, 7), (2, 3)],
+            first_within_seconds: 40.0,
             max_aboard: 3,
             board_z: (-16.0, 6.0),
             hull_x: 5.25,
@@ -199,15 +204,18 @@ pub struct Surroundings<'a> {
 
 /// When skeletons come (points in the night, progress 0 to 1, sorted): a
 /// count per phase from `config.per_phase`, spread through it (one at a
-/// random point in each even slot).
+/// random point in each even slot), the first of the night within
+/// `first_within_seconds` of dusk on a voyage of `length_seconds`.
 pub fn schedule(
     config: &SkeletonConfig,
     phases: &[PhaseConfig],
     night_hours: f32,
+    length_seconds: f64,
     rng: &mut SimRng,
 ) -> Vec<f64> {
     let mut times = Vec::new();
     let mut start = 0.0;
+    let first = f64::from(config.first_within_seconds.max(0.0)) / length_seconds.max(1.0);
     for (phase, &(lo, hi)) in phases.iter().zip(&config.per_phase) {
         let end = (f64::from(phase.ends_after_hours) / f64::from(night_hours.max(0.1))).min(0.97);
         let count = lo + (rng.next_u64() % u64::from(hi.saturating_sub(lo) + 1)) as u32;
@@ -215,7 +223,14 @@ pub fn schedule(
         // out, never bunched, still unpredictable.
         let slot = (end - start).max(0.0) / f64::from(count.max(1));
         for i in 0..count {
-            times.push(start + slot * (f64::from(i) + f64::from(rng.next_f32())));
+            // The night's first comes early (the same draw, a narrower slot,
+            // so the rest of the night is as it was).
+            let width = if times.is_empty() {
+                slot.min(first)
+            } else {
+                slot
+            };
+            times.push(start + slot * f64::from(i) + width * f64::from(rng.next_f32()));
         }
         start = end;
     }
@@ -565,12 +580,14 @@ mod tests {
                 &config,
                 &voyage.phases,
                 voyage.night_hours,
+                voyage.length_seconds,
                 &mut SimRng::new(seed),
             );
             let b = schedule(
                 &config,
                 &voyage.phases,
                 voyage.night_hours,
+                voyage.length_seconds,
                 &mut SimRng::new(seed),
             );
             assert_eq!(a, b);
@@ -585,6 +602,8 @@ mod tests {
             let dusk = a.iter().filter(|&&t| t < 0.2).count() as u32;
             let (lo, hi) = config.per_phase[0];
             assert!((lo..=hi).contains(&dusk), "{dusk} at dusk");
+            // The first comes within first_within_seconds of dusk.
+            assert!(a[0] * voyage.length_seconds <= f64::from(config.first_within_seconds));
         }
     }
 }

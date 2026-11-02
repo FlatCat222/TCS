@@ -1953,8 +1953,13 @@ fn night(
 ) -> Night {
     let mut rng = SimRng::new(seed);
     let mut voyage = Voyage::new(config, &mut rng);
-    voyage.skeleton_times =
-        skeleton::schedule(skeletons, &config.phases, config.night_hours, &mut rng);
+    voyage.skeleton_times = skeleton::schedule(
+        skeletons,
+        &config.phases,
+        config.night_hours,
+        config.length_seconds,
+        &mut rng,
+    );
     // Jerry draws from his own stream, so the rest of a seed's night stays
     // as it was before him.
     voyage.jerry_at = jerry.schedule(&mut SimRng::new(seed ^ JERRY_STREAM));
